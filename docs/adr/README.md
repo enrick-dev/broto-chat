@@ -7,3 +7,5 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0001](0001-registrar-decisoes.md) | Registrar decisões em ADRs |
 | [0002](0002-stack.md) | Stack: Bun, Hono, React, Postgres |
 | [0003](0003-licenca-e-cla.md) | AGPL-3.0 com acordo de contribuição |
+| [0004](0004-local-primeiro-sqlite.md) | Local primeiro: SQLite no lugar do Postgres |
+| [0005](0005-motor-de-agentes.md) | Motor de agentes: execuções, ferramentas, aprovações e rotinas |
