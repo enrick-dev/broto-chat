@@ -1,0 +1,25 @@
+body {
+  margin: 0;
+  background: var(--papel);
+  color: var(--tinta);
+  font-family: var(--fonte-texto);
+}
+
+.inicio {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+}
+
+.inicio h1 {
+  font-family: var(--fonte-marca);
+  font-size: 40px;
+  margin: 8px 0 0;
+}
+
+.inicio p {
+  color: var(--tinta-suave);
+  margin: 0;
+}
