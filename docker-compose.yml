@@ -1,32 +1,23 @@
-# broto.chat: o app e o Postgres com pgvector.
-#   cp .env.example .env   (preencha BROTO_SECRET e POSTGRES_PASSWORD)
+# broto.chat: um processo só, com os dados (SQLite, segredo, pastas dos agentes) num volume.
+#   cp .env.example .env   (opcional: BROTO_SECRET e chaves de provedores)
 #   docker compose up -d   (http://localhost:3000)
 services:
-  postgres:
-    image: pgvector/pgvector:pg17
-    environment:
-      POSTGRES_USER: broto
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}"
-      POSTGRES_DB: broto
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U broto -d broto"]
-      interval: 5s
-      retries: 10
-    restart: unless-stopped
-
   app:
     build: .
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: "postgres://broto:${POSTGRES_PASSWORD}@postgres:5432/broto"
+      DATA_DIR: /dados
+      # Ollama rodando no computador hospedeiro
+      OLLAMA_URL: "${OLLAMA_URL:-http://host.docker.internal:11434}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - dados:/dados
     ports:
       - "3000:3000"
-    depends_on:
-      postgres:
-        condition: service_healthy
     restart: unless-stopped
 
 volumes:
-  pgdata:
+  dados:
