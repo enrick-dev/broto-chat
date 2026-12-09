@@ -1,0 +1,90 @@
+import type { Chamada, Pedido, Provedor, Resposta, Turno } from '../historico'
+
+/**
+ * Provedor de demonstração, sem IA nem rede: decide por palavras-chave. Serve para testar o
+ * produto inteiro (ferramentas, aprovações, entregas) e para os testes automáticos.
+ */
+export function demo(): Provedor {
+  let n = 0
+  const chamada = (nome: string, argumentos: Record<string, unknown>): Chamada => ({
+    id: `demo-${++n}-${Date.now()}`,
+    nome,
+    argumentos,
+  })
+  return {
+    async responde(p: Pedido): Promise<Resposta> {
+      const ultimo = p.turnos[p.turnos.length - 1] as Turno
+      const tem = (nome: string) => p.ferramentas.some((f) => f.nome === nome)
+      const r = (texto: string, chamadas: Chamada[] = []): Resposta => ({
+        texto,
+        chamadas,
+        uso: { entrada: 0, saida: 0 },
+      })
+
+      if (ultimo.papel === 'ferramenta') {
+        const res = ultimo.resultados
+        if (res.some((x) => x.erro)) return r(`Não consegui: ${res.find((x) => x.erro)?.conteudo}`)
+        const nomes = res.map((x) => x.nome)
+        if (nomes.includes('escrever_arquivo') && tem('entregar')) {
+          const caminho = String(
+            (p.turnos.at(-2) as Extract<Turno, { papel: 'assistente' }>).chamadas[0]?.argumentos.caminho ??
+              'nota.md',
+          )
+          return r('', [chamada('entregar', { caminho, titulo: tituloDe(caminho) })])
+        }
+        if (nomes.includes('entregar')) return r('Pronto. Deixei o arquivo como entrega aqui embaixo.')
+        if (nomes.includes('rodar_comando'))
+          return r(`Rodei o comando. Saída:\n\n${res[0]?.conteudo.slice(0, 400)}`)
+        if (nomes.includes('criar_tarefa')) return r(`Criei a tarefa. ${res[0]?.conteudo}`)
+        if (nomes.includes('agendar_retorno')) return r(`Combinado. ${res[0]?.conteudo}`)
+        if (nomes.includes('listar_arquivos'))
+          return r(`Isto é o que tenho na minha pasta:\n\n${res[0]?.conteudo}`)
+        return r(`Feito. ${res[0]?.conteudo.slice(0, 300) ?? ''}`)
+      }
+
+      const pedido =
+        ultimo.papel === 'usuario' ? (ultimo.texto.split('Pedido:').pop() ?? ultimo.texto).trim() : ''
+      const baixo = pedido.toLowerCase()
+      const crase = pedido.match(/`([^`]+)`/)?.[1]
+
+      if (/\b(rode|roda|rodar|execute|comando)\b/.test(baixo) && tem('rodar_comando')) {
+        return r('Vou rodar isso no meu computador.', [
+          chamada('rodar_comando', { comando: crase ?? 'ls -la' }),
+        ])
+      }
+      if (
+        /\b(escreva|escrever|crie um arquivo|arquivo|relatório|documento)\b/.test(baixo) &&
+        tem('escrever_arquivo')
+      ) {
+        const caminho = baixo.includes('relatório') ? 'relatorio.md' : 'nota.md'
+        return r('', [
+          chamada('escrever_arquivo', {
+            caminho,
+            conteudo: `# ${tituloDe(caminho)}\n\nPedido: ${pedido}\n\nEscrito pelo agente de demonstração em ${new Date().toLocaleString('pt-BR')}.\n`,
+          }),
+        ])
+      }
+      if (/\btarefa\b/.test(baixo) && tem('criar_tarefa')) {
+        return r('', [
+          chamada('criar_tarefa', {
+            titulo: pedido.replace(/^.*tarefa( para)?:?\s*/i, '').slice(0, 80) || pedido,
+          }),
+        ])
+      }
+      if (/\b(lembre|retorno|volte|depois)\b/.test(baixo) && tem('agendar_retorno')) {
+        return r('', [chamada('agendar_retorno', { em_minutos: 60, motivo: pedido })])
+      }
+      if (/\b(pasta|arquivos)\b/.test(baixo) && tem('listar_arquivos')) {
+        return r('', [chamada('listar_arquivos', {})])
+      }
+      return r(
+        'Sou um agente de demonstração: não tenho IA ligada, mas sei escrever arquivos, rodar comandos (com o seu ok), criar tarefas e marcar retornos. Troque o provedor no meu perfil para conversar de verdade.',
+      )
+    },
+  }
+}
+
+function tituloDe(caminho: string) {
+  const base = caminho.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ')
+  return base.charAt(0).toUpperCase() + base.slice(1)
+}
