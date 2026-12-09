@@ -1,29 +1,73 @@
-/* Tokens da marca broto.chat como variáveis CSS. Fonte da verdade: src/index.ts. */
-:root {
-  --ouro: #f2c94c;
-  --ambar: #d99a1e;
-  --tinta: #2b2116;
-  --tinta-suave: #6b5a42;
-  --papel: #fffaf0;
-  --areia: #f5ead0;
-  --linha: #eadcb8;
-  --aviso: #2f8fe8;
-  --sucesso: #3f9a6b;
-  --erro: #d9573b;
-
-  --fonte-marca: "Bricolage Grotesque", "Inter", system-ui, sans-serif;
-  --fonte-texto: "Inter", system-ui, sans-serif;
-  --fonte-codigo: "JetBrains Mono", ui-monospace, monospace;
-
-  --raio-p: 8px;
-  --raio-m: 12px;
-  --raio-g: 20px;
+/* Tokens do broto.chat como variáveis CSS. Fonte da verdade: src/index.ts (um teste confere). */
+:root,
+[data-tema="escuro"] {
+  --fundo: #131110;
+  --superficie: #1b1916;
+  --elevada: #24211d;
+  --linha: #2f2b26;
+  --texto: #f4f0e8;
+  --texto-suave: #a69d90;
+  --texto-fraco: #7a7266;
+  --principal: #f4f0e8;
+  --sobre-principal: #131110;
+  --atencao: #f2c94c;
+  --ao-vivo: #5b9cf6;
+  --pronto: #3fb47a;
+  --risco: #f29a4a;
+  --erro: #f0605d;
+  --ia: #a78bfa;
+  --agendado: #4cc3d9;
+  color-scheme: dark;
 }
 
-:root[data-tema="escuro"] {
-  --tinta: #fbf3df;
-  --tinta-suave: #c9b896;
-  --papel: #17120b;
-  --areia: #221b11;
-  --linha: #3a2f1f;
+[data-tema="claro"] {
+  --fundo: #faf8f4;
+  --superficie: #ffffff;
+  --elevada: #f3efe7;
+  --linha: #e8e2d6;
+  --texto: #1d1a16;
+  --texto-suave: #675f54;
+  --texto-fraco: #8b8276;
+  --principal: #1d1a16;
+  --sobre-principal: #faf8f4;
+  --atencao: #8a5a00;
+  --ao-vivo: #2563d9;
+  --pronto: #1d7a50;
+  --risco: #b5560f;
+  --erro: #c93b37;
+  --ia: #6d4fd6;
+  --agendado: #0e7490;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-tema]) {
+    --fundo: #faf8f4;
+    --superficie: #ffffff;
+    --elevada: #f3efe7;
+    --linha: #e8e2d6;
+    --texto: #1d1a16;
+    --texto-suave: #675f54;
+    --texto-fraco: #8b8276;
+    --principal: #1d1a16;
+    --sobre-principal: #faf8f4;
+    --atencao: #8a5a00;
+    --ao-vivo: #2563d9;
+    --pronto: #1d7a50;
+    --risco: #b5560f;
+    --erro: #c93b37;
+    --ia: #6d4fd6;
+    --agendado: #0e7490;
+    color-scheme: light;
+  }
+}
+
+:root {
+  --broto: #f2c94c;
+  --fonte-texto: "Inter", system-ui, sans-serif;
+  --fonte-codigo: "JetBrains Mono", ui-monospace, monospace;
+  --raio-chip: 6px;
+  --raio-controle: 8px;
+  --raio-cartao: 12px;
+  --raio-painel: 16px;
 }
