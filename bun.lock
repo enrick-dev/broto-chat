@@ -40,6 +40,17 @@
         "zod": "4.1.12",
       },
     },
+    "packages/db": {
+      "name": "@broto/db",
+      "version": "0.0.0",
+      "dependencies": {
+        "@broto/tipos": "workspace:*",
+      },
+    },
+    "packages/tipos": {
+      "name": "@broto/tipos",
+      "version": "0.0.0",
+    },
     "packages/tokens": {
       "name": "@broto/tokens",
       "version": "0.0.0",
@@ -104,7 +115,11 @@
 
     "@broto/config": ["@broto/config@workspace:packages/config"],
 
+    "@broto/db": ["@broto/db@workspace:packages/db"],
+
     "@broto/server": ["@broto/server@workspace:apps/server"],
+
+    "@broto/tipos": ["@broto/tipos@workspace:packages/tipos"],
 
     "@broto/tokens": ["@broto/tokens@workspace:packages/tokens"],
 

@@ -1,0 +1,130 @@
+import { describe, expect, test } from 'bun:test'
+import { Banco, novoId } from './index'
+
+const prepara = () => {
+  const b = new Banco()
+  const p = b.criaPessoa('Ana@Ex.com', 'Ana', 'hash')
+  const w = b.criaWorkspace('Estúdio', p.id)
+  return { b, p, w }
+}
+
+test('ids ordenam pelo tempo', async () => {
+  const a = novoId()
+  await Bun.sleep(2)
+  expect(novoId() > a).toBe(true)
+})
+
+test('pessoa, workspace e cargo', () => {
+  const { b, p, w } = prepara()
+  expect(b.pessoaPorEmail('ana@ex.com')?.id).toBe(p.id)
+  expect(b.cargo(w.id, p.id)).toBe('dono')
+  expect(b.workspacesDe(p.id)).toHaveLength(1)
+  expect(b.workspace(w.id)?.ajustes.aprovacoes).toBe('arriscado')
+})
+
+test('sessão expira', () => {
+  const { b, p } = prepara()
+  b.criaSessao('t1', p.id, 1000)
+  b.criaSessao('t2', p.id, -1)
+  expect(b.pessoaDaSessao('t1')?.id).toBe(p.id)
+  expect(b.pessoaDaSessao('t2')).toBeNull()
+})
+
+describe('conversas', () => {
+  test('não lidas contam só mensagens dos outros', () => {
+    const { b, p, w } = prepara()
+    const a = b.criaAgente(w.id, {
+      nome: 'Lia',
+      funcao: 'Atendimento',
+      cor: 'ouro',
+      instrucoes: '',
+      provedor: 'demo',
+      modelo: 'demo',
+    })
+    const c = b.criaConversa(
+      w.id,
+      'direta',
+      'Lia',
+      [
+        { tipo: 'pessoa', id: p.id },
+        { tipo: 'agente', id: a.id },
+      ],
+      { agenteId: a.id },
+    )
+    b.criaMensagem({ conversaId: c.id, autorTipo: 'pessoa', autorId: p.id, texto: 'oi' })
+    b.criaMensagem({ conversaId: c.id, autorTipo: 'agente', autorId: a.id, texto: 'olá' })
+    expect(b.conversasDe(w.id, p.id)[0]?.naoLidas).toBe(1)
+    b.marcaLida(c.id, p.id)
+    expect(b.conversasDe(w.id, p.id)[0]?.naoLidas).toBe(0)
+    expect(b.diretaComAgente(w.id, p.id, a.id)?.id).toBe(c.id)
+  })
+
+  test('threads ficam fora do topo', () => {
+    const { b, p, w } = prepara()
+    const c = b.criaConversa(w.id, 'canal', 'geral', [{ tipo: 'pessoa', id: p.id }])
+    const m = b.criaMensagem({ conversaId: c.id, autorTipo: 'pessoa', autorId: p.id, texto: 'pergunta' })
+    b.criaMensagem({
+      conversaId: c.id,
+      threadId: m.id,
+      autorTipo: 'pessoa',
+      autorId: p.id,
+      texto: 'resposta',
+    })
+    const topo = b.mensagens(c.id)
+    expect(topo).toHaveLength(1)
+    expect(topo[0]?.respostas).toBe(1)
+    expect(b.mensagens(c.id, { threadId: m.id })).toHaveLength(2)
+  })
+})
+
+test('fila: um agente roda uma execução por vez', () => {
+  const { b, w } = prepara()
+  const a = b.criaAgente(w.id, {
+    nome: 'Teo',
+    funcao: 'Dev',
+    cor: 'turquoise',
+    instrucoes: '',
+    provedor: 'demo',
+    modelo: 'demo',
+  })
+  const e1 = b.criaExecucao({ workspaceId: w.id, agenteId: a.id, pedido: 'um' })
+  b.criaExecucao({ workspaceId: w.id, agenteId: a.id, pedido: 'dois' })
+  expect(b.proximaNaFila()?.id).toBe(e1.id)
+  b.atualizaExecucao(e1.id, { estado: 'rodando' })
+  expect(b.proximaNaFila()).toBeNull()
+  b.recuperaExecucoes()
+  expect(b.execucao(e1.id)?.estado).toBe('na_fila')
+})
+
+test('aprovação só se decide uma vez', () => {
+  const { b, p, w } = prepara()
+  const a = b.criaAgente(w.id, {
+    nome: 'Rui',
+    funcao: '',
+    cor: 'violet',
+    instrucoes: '',
+    provedor: 'demo',
+    modelo: 'demo',
+  })
+  const e = b.criaExecucao({ workspaceId: w.id, agenteId: a.id, pedido: 'x' })
+  const ap = b.criaAprovacao({
+    workspaceId: w.id,
+    execucaoId: e.id,
+    agenteId: a.id,
+    conversaId: null,
+    ferramenta: 'rodar_comando',
+    argumentos: { comando: 'ls' },
+    chamadaId: 'c1',
+    titulo: 'Rodar ls',
+    resumo: '',
+    risco: 'medio',
+  })
+  expect(b.decide(ap.id, 'aprovada', p.id)?.estado).toBe('aprovada')
+  expect(b.decide(ap.id, 'recusada', p.id)).toBeNull()
+})
+
+test('tarefas numeram por workspace', () => {
+  const { b, w } = prepara()
+  expect(b.criaTarefa({ workspaceId: w.id, titulo: 'a' }).numero).toBe(1)
+  expect(b.criaTarefa({ workspaceId: w.id, titulo: 'b' }).numero).toBe(2)
+})

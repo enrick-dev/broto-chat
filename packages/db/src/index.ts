@@ -1,0 +1,1002 @@
+import { Database } from 'bun:sqlite'
+import {
+  ACESSOS_PADRAO,
+  type Agente,
+  AJUSTES_PADRAO,
+  type AjustesWorkspace,
+  type Aprovacao,
+  type Cargo,
+  type Conversa,
+  type Entrega,
+  type EstadoAgente,
+  type EstadoExecucao,
+  type EstadoTarefa,
+  type Evento,
+  type Execucao,
+  type Id,
+  type Mensagem,
+  type Parte,
+  type Participante,
+  type Passo,
+  type Pessoa,
+  type Rotina,
+  type Tarefa,
+  type Workspace,
+} from '@broto/tipos'
+import { MIGRACOES } from './migracoes'
+
+type Linha = Record<string, unknown>
+
+/** Id curto que ordena pelo tempo: base36 do instante + aleatório. */
+export function novoId(): Id {
+  const t = Date.now().toString(36).padStart(9, '0')
+  const r = crypto.getRandomValues(new Uint8Array(6))
+  return t + Array.from(r, (b) => (b % 36).toString(36)).join('')
+}
+
+const json = <T>(v: unknown, padrao: T): T => {
+  if (typeof v !== 'string' || v === '') return padrao
+  try {
+    return JSON.parse(v) as T
+  } catch {
+    return padrao
+  }
+}
+const s = (v: unknown) => (v == null ? '' : String(v))
+const n = (v: unknown) => (v == null ? 0 : Number(v))
+const ou = <T>(v: unknown) => (v == null ? null : (v as T))
+
+const paraWorkspace = (l: Linha): Workspace => ({
+  id: s(l.id),
+  nome: s(l.nome),
+  criadoEm: n(l.criado_em),
+  ajustes: { ...AJUSTES_PADRAO, ...json<Partial<AjustesWorkspace>>(l.ajustes, {}) },
+})
+
+const paraAgente = (l: Linha): Agente => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  nome: s(l.nome),
+  funcao: s(l.funcao),
+  cor: s(l.cor),
+  instrucoes: s(l.instrucoes),
+  provedor: s(l.provedor) as Agente['provedor'],
+  modelo: s(l.modelo),
+  esforco: s(l.esforco) as Agente['esforco'],
+  acessos: { ...ACESSOS_PADRAO, ...json(l.acessos, {}) },
+  sempreAprovado: json(l.sempre_aprovado, []),
+  estado: s(l.estado) as EstadoAgente,
+  estadoDesde: n(l.estado_desde),
+  atividade: s(l.atividade),
+  responsavelId: ou(l.responsavel_id),
+  arquivado: Boolean(l.arquivado),
+  criadoEm: n(l.criado_em),
+})
+
+const paraConversa = (l: Linha): Conversa => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  tipo: s(l.tipo) as Conversa['tipo'],
+  nome: s(l.nome),
+  descricao: s(l.descricao),
+  agenteId: ou(l.agente_id),
+  criadoEm: n(l.criado_em),
+  ...(l.nao_lidas !== undefined ? { naoLidas: n(l.nao_lidas) } : {}),
+  ...(l.ultima_em !== undefined ? { ultimaEm: n(l.ultima_em) } : {}),
+})
+
+const paraMensagem = (l: Linha): Mensagem => ({
+  id: s(l.id),
+  conversaId: s(l.conversa_id),
+  threadId: ou(l.thread_id),
+  autorTipo: s(l.autor_tipo) as Mensagem['autorTipo'],
+  autorId: ou(l.autor_id),
+  texto: s(l.texto),
+  partes: json<Parte[]>(l.partes, []),
+  execucaoId: ou(l.execucao_id),
+  criadoEm: n(l.criado_em),
+  ...(l.respostas !== undefined ? { respostas: n(l.respostas) } : {}),
+})
+
+const paraExecucao = (l: Linha): Execucao => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  agenteId: s(l.agente_id),
+  conversaId: ou(l.conversa_id),
+  threadId: ou(l.thread_id),
+  tarefaId: ou(l.tarefa_id),
+  rotinaId: ou(l.rotina_id),
+  pedido: s(l.pedido),
+  titulo: s(l.titulo),
+  estado: s(l.estado) as EstadoExecucao,
+  passos: json<Passo[]>(l.passos, []),
+  tokensEntrada: n(l.tokens_entrada),
+  tokensSaida: n(l.tokens_saida),
+  erro: ou(l.erro),
+  criadoEm: n(l.criado_em),
+  atualizadoEm: n(l.atualizado_em),
+})
+
+const paraAprovacao = (l: Linha): Aprovacao & { chamadaId: string } => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  execucaoId: s(l.execucao_id),
+  agenteId: s(l.agente_id),
+  conversaId: ou(l.conversa_id),
+  ferramenta: s(l.ferramenta),
+  argumentos: json(l.argumentos, {}),
+  chamadaId: s(l.chamada_id),
+  titulo: s(l.titulo),
+  resumo: s(l.resumo),
+  risco: s(l.risco) as Aprovacao['risco'],
+  estado: s(l.estado) as Aprovacao['estado'],
+  decididaPor: ou(l.decidida_por),
+  decididaEm: ou(l.decidida_em),
+  criadoEm: n(l.criado_em),
+})
+
+const paraTarefa = (l: Linha): Tarefa => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  numero: n(l.numero),
+  titulo: s(l.titulo),
+  descricao: s(l.descricao),
+  estado: s(l.estado) as EstadoTarefa,
+  agenteId: ou(l.agente_id),
+  criadaPor: ou(l.criada_por),
+  conversaId: ou(l.conversa_id),
+  criadoEm: n(l.criado_em),
+  atualizadoEm: n(l.atualizado_em),
+})
+
+const paraRotina = (l: Linha): Rotina => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  agenteId: s(l.agente_id),
+  nome: s(l.nome),
+  quando: s(l.quando),
+  instrucao: s(l.instrucao),
+  conversaId: ou(l.conversa_id),
+  ativa: Boolean(l.ativa),
+  proximaEm: ou(l.proxima_em),
+  ultimaEm: ou(l.ultima_em),
+  ultimoEstado: ou(l.ultimo_estado),
+  criadoEm: n(l.criado_em),
+})
+
+const paraEntrega = (l: Linha): Entrega => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  agenteId: s(l.agente_id),
+  execucaoId: ou(l.execucao_id),
+  titulo: s(l.titulo),
+  formato: s(l.formato),
+  caminho: s(l.caminho),
+  tamanho: n(l.tamanho),
+  criadoEm: n(l.criado_em),
+})
+
+const paraEvento = (l: Linha): Evento => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  tipo: s(l.tipo),
+  atorTipo: s(l.ator_tipo) as Evento['atorTipo'],
+  atorId: ou(l.ator_id),
+  resumo: s(l.resumo),
+  dados: json(l.dados, {}),
+  criadoEm: n(l.criado_em),
+})
+
+/**
+ * O banco do broto.chat: um arquivo SQLite e os repositórios em cima dele. Use `:memory:`
+ * nos testes.
+ */
+export class Banco {
+  readonly sql: Database
+
+  constructor(caminho = ':memory:') {
+    this.sql = new Database(caminho, { create: true, strict: true })
+    this.sql.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
+    this.migra()
+  }
+
+  private migra() {
+    const versao = (this.sql.query('PRAGMA user_version').get() as { user_version: number }).user_version
+    for (let i = versao; i < MIGRACOES.length; i++) {
+      this.sql.transaction(() => {
+        this.sql.exec(MIGRACOES[i] as string)
+        this.sql.exec(`PRAGMA user_version = ${i + 1}`)
+      })()
+    }
+  }
+
+  private um(q: string, ...p: unknown[]) {
+    return this.sql.query(q).get(...(p as never[])) as Linha | null
+  }
+  private todos(q: string, ...p: unknown[]) {
+    return this.sql.query(q).all(...(p as never[])) as Linha[]
+  }
+  private roda(q: string, ...p: unknown[]) {
+    return this.sql.query(q).run(...(p as never[]))
+  }
+
+  fecha() {
+    this.sql.close()
+  }
+
+  // ---- pessoas e sessões
+
+  criaPessoa(email: string, nome: string, senhaHash: string): Pessoa {
+    const p = { id: novoId(), email: email.trim().toLowerCase(), nome: nome.trim(), criadoEm: Date.now() }
+    this.roda('INSERT INTO pessoas VALUES (?, ?, ?, ?, ?)', p.id, p.email, p.nome, senhaHash, p.criadoEm)
+    return p
+  }
+
+  pessoaPorEmail(email: string) {
+    const l = this.um('SELECT * FROM pessoas WHERE email = ?', email.trim().toLowerCase())
+    return l ? { ...this.paraPessoa(l), senhaHash: s(l.senha_hash) } : null
+  }
+
+  pessoa(id: Id): Pessoa | null {
+    const l = this.um('SELECT * FROM pessoas WHERE id = ?', id)
+    return l ? this.paraPessoa(l) : null
+  }
+
+  private paraPessoa(l: Linha): Pessoa {
+    return { id: s(l.id), email: s(l.email), nome: s(l.nome), criadoEm: n(l.criado_em) }
+  }
+
+  contaPessoas() {
+    return n(this.um('SELECT count(*) AS c FROM pessoas')?.c)
+  }
+
+  criaSessao(tokenHash: string, pessoaId: Id, duracaoMs: number) {
+    const agora = Date.now()
+    this.roda('INSERT INTO sessoes VALUES (?, ?, ?, ?)', tokenHash, pessoaId, agora + duracaoMs, agora)
+  }
+
+  pessoaDaSessao(tokenHash: string): Pessoa | null {
+    const l = this.um(
+      'SELECT p.* FROM sessoes s JOIN pessoas p ON p.id = s.pessoa_id WHERE s.token_hash = ? AND s.expira_em > ?',
+      tokenHash,
+      Date.now(),
+    )
+    return l ? this.paraPessoa(l) : null
+  }
+
+  apagaSessao(tokenHash: string) {
+    this.roda('DELETE FROM sessoes WHERE token_hash = ?', tokenHash)
+  }
+
+  // ---- workspaces e membros
+
+  criaWorkspace(nome: string, donoId: Id): Workspace {
+    const w: Workspace = {
+      id: novoId(),
+      nome: nome.trim(),
+      criadoEm: Date.now(),
+      ajustes: { ...AJUSTES_PADRAO },
+    }
+    this.sql.transaction(() => {
+      this.roda(
+        'INSERT INTO workspaces VALUES (?, ?, ?, ?)',
+        w.id,
+        w.nome,
+        JSON.stringify(w.ajustes),
+        w.criadoEm,
+      )
+      this.roda('INSERT INTO membros VALUES (?, ?, ?, ?)', w.id, donoId, 'dono', w.criadoEm)
+    })()
+    return w
+  }
+
+  workspace(id: Id): Workspace | null {
+    const l = this.um('SELECT * FROM workspaces WHERE id = ?', id)
+    return l ? paraWorkspace(l) : null
+  }
+
+  workspacesDe(pessoaId: Id): (Workspace & { cargo: Cargo })[] {
+    return this.todos(
+      'SELECT w.*, m.cargo FROM workspaces w JOIN membros m ON m.workspace_id = w.id WHERE m.pessoa_id = ? ORDER BY w.criado_em',
+      pessoaId,
+    ).map((l) => ({ ...paraWorkspace(l), cargo: s(l.cargo) as Cargo }))
+  }
+
+  todosWorkspaces(): Workspace[] {
+    return this.todos('SELECT * FROM workspaces').map(paraWorkspace)
+  }
+
+  cargo(workspaceId: Id, pessoaId: Id): Cargo | null {
+    const l = this.um(
+      'SELECT cargo FROM membros WHERE workspace_id = ? AND pessoa_id = ?',
+      workspaceId,
+      pessoaId,
+    )
+    return l ? (s(l.cargo) as Cargo) : null
+  }
+
+  atualizaWorkspace(id: Id, dados: { nome?: string; ajustes?: Partial<AjustesWorkspace> }) {
+    const w = this.workspace(id)
+    if (!w) return null
+    const nome = dados.nome?.trim() || w.nome
+    const ajustes = { ...w.ajustes, ...dados.ajustes }
+    this.roda('UPDATE workspaces SET nome = ?, ajustes = ? WHERE id = ?', nome, JSON.stringify(ajustes), id)
+    return this.workspace(id)
+  }
+
+  membros(workspaceId: Id) {
+    return this.todos(
+      'SELECT p.id, p.nome, p.email, m.cargo FROM membros m JOIN pessoas p ON p.id = m.pessoa_id WHERE m.workspace_id = ? ORDER BY p.nome',
+      workspaceId,
+    ).map((l) => ({ id: s(l.id), nome: s(l.nome), email: s(l.email), cargo: s(l.cargo) as Cargo }))
+  }
+
+  adicionaMembro(workspaceId: Id, pessoaId: Id, cargo: Cargo) {
+    this.roda('INSERT OR IGNORE INTO membros VALUES (?, ?, ?, ?)', workspaceId, pessoaId, cargo, Date.now())
+  }
+
+  // ---- agentes
+
+  criaAgente(
+    workspaceId: Id,
+    d: Pick<Agente, 'nome' | 'funcao' | 'cor' | 'instrucoes' | 'provedor' | 'modelo'> &
+      Partial<Pick<Agente, 'esforco' | 'acessos' | 'responsavelId'>>,
+  ): Agente {
+    const id = novoId()
+    const agora = Date.now()
+    this.roda(
+      `INSERT INTO agentes (id, workspace_id, nome, funcao, cor, instrucoes, provedor, modelo, esforco, acessos,
+        estado, estado_desde, responsavel_id, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'parado', ?, ?, ?)`,
+      id,
+      workspaceId,
+      d.nome.trim(),
+      d.funcao.trim(),
+      d.cor,
+      d.instrucoes,
+      d.provedor,
+      d.modelo,
+      d.esforco ?? 'medio',
+      JSON.stringify({ ...ACESSOS_PADRAO, ...d.acessos }),
+      agora,
+      d.responsavelId ?? null,
+      agora,
+    )
+    return this.agente(id) as Agente
+  }
+
+  agente(id: Id): Agente | null {
+    const l = this.um('SELECT * FROM agentes WHERE id = ?', id)
+    return l ? paraAgente(l) : null
+  }
+
+  agentes(workspaceId: Id, incluiArquivados = false): Agente[] {
+    return this.todos(
+      `SELECT * FROM agentes WHERE workspace_id = ? ${incluiArquivados ? '' : 'AND arquivado = 0'} ORDER BY criado_em`,
+      workspaceId,
+    ).map(paraAgente)
+  }
+
+  agentePorNome(workspaceId: Id, nome: string): Agente | null {
+    const l = this.um(
+      'SELECT * FROM agentes WHERE workspace_id = ? AND lower(nome) = lower(?) AND arquivado = 0',
+      workspaceId,
+      nome,
+    )
+    return l ? paraAgente(l) : null
+  }
+
+  atualizaAgente(id: Id, d: Partial<Omit<Agente, 'id' | 'workspaceId' | 'criadoEm'>>): Agente | null {
+    const colunas: Record<string, string> = {
+      nome: 'nome',
+      funcao: 'funcao',
+      cor: 'cor',
+      instrucoes: 'instrucoes',
+      provedor: 'provedor',
+      modelo: 'modelo',
+      esforco: 'esforco',
+      acessos: 'acessos',
+      sempreAprovado: 'sempre_aprovado',
+      estado: 'estado',
+      estadoDesde: 'estado_desde',
+      atividade: 'atividade',
+      responsavelId: 'responsavel_id',
+      arquivado: 'arquivado',
+    }
+    const sets: string[] = []
+    const vals: unknown[] = []
+    for (const [k, v] of Object.entries(d)) {
+      const c = colunas[k]
+      if (!c || v === undefined) continue
+      sets.push(`${c} = ?`)
+      vals.push(
+        typeof v === 'object' && v !== null ? JSON.stringify(v) : typeof v === 'boolean' ? Number(v) : v,
+      )
+    }
+    if (sets.length) this.roda(`UPDATE agentes SET ${sets.join(', ')} WHERE id = ?`, ...vals, id)
+    return this.agente(id)
+  }
+
+  defineEstado(id: Id, estado: EstadoAgente, atividade = '') {
+    this.roda(
+      'UPDATE agentes SET estado = ?, estado_desde = ?, atividade = ? WHERE id = ?',
+      estado,
+      Date.now(),
+      atividade,
+      id,
+    )
+    return this.agente(id)
+  }
+
+  // ---- conversas
+
+  criaConversa(
+    workspaceId: Id,
+    tipo: Conversa['tipo'],
+    nome: string,
+    participantes: Participante[],
+    d: { descricao?: string; agenteId?: Id | null } = {},
+  ) {
+    const c: Conversa = {
+      id: novoId(),
+      workspaceId,
+      tipo,
+      nome: nome.trim(),
+      descricao: d.descricao ?? '',
+      agenteId: d.agenteId ?? null,
+      criadoEm: Date.now(),
+    }
+    this.sql.transaction(() => {
+      this.roda(
+        'INSERT INTO conversas VALUES (?, ?, ?, ?, ?, ?, ?)',
+        c.id,
+        workspaceId,
+        tipo,
+        c.nome,
+        c.descricao,
+        c.agenteId,
+        c.criadoEm,
+      )
+      for (const p of participantes) this.adicionaParticipante(c.id, p)
+    })()
+    return c
+  }
+
+  adicionaParticipante(conversaId: Id, p: Participante) {
+    this.roda('INSERT OR IGNORE INTO participantes VALUES (?, ?, ?)', conversaId, p.tipo, p.id)
+  }
+
+  removeParticipante(conversaId: Id, p: Participante) {
+    this.roda(
+      'DELETE FROM participantes WHERE conversa_id = ? AND tipo = ? AND ref_id = ?',
+      conversaId,
+      p.tipo,
+      p.id,
+    )
+  }
+
+  conversa(id: Id): Conversa | null {
+    const l = this.um('SELECT * FROM conversas WHERE id = ?', id)
+    return l ? paraConversa(l) : null
+  }
+
+  participantes(conversaId: Id): Participante[] {
+    return this.todos('SELECT tipo, ref_id FROM participantes WHERE conversa_id = ?', conversaId).map(
+      (l) => ({
+        tipo: s(l.tipo) as Participante['tipo'],
+        id: s(l.ref_id),
+      }),
+    )
+  }
+
+  /** Conversas que a pessoa vê, com não lidas e a hora da última mensagem. */
+  conversasDe(workspaceId: Id, pessoaId: Id): Conversa[] {
+    return this.todos(
+      `SELECT c.*,
+        (SELECT max(criado_em) FROM mensagens m WHERE m.conversa_id = c.id AND m.thread_id IS NULL) AS ultima_em,
+        (SELECT count(*) FROM mensagens m WHERE m.conversa_id = c.id AND m.thread_id IS NULL
+          AND m.criado_em > coalesce((SELECT lida_em FROM leituras l WHERE l.conversa_id = c.id AND l.pessoa_id = ?), 0)
+          AND NOT (m.autor_tipo = 'pessoa' AND m.autor_id = ?)) AS nao_lidas
+      FROM conversas c
+      WHERE c.workspace_id = ? AND EXISTS (
+        SELECT 1 FROM participantes p WHERE p.conversa_id = c.id AND p.tipo = 'pessoa' AND p.ref_id = ?)
+      ORDER BY c.tipo, c.nome`,
+      pessoaId,
+      pessoaId,
+      workspaceId,
+      pessoaId,
+    ).map(paraConversa)
+  }
+
+  diretaComAgente(workspaceId: Id, pessoaId: Id, agenteId: Id): Conversa | null {
+    const l = this.um(
+      `SELECT c.* FROM conversas c JOIN participantes p ON p.conversa_id = c.id
+       WHERE c.workspace_id = ? AND c.tipo = 'direta' AND c.agente_id = ? AND p.tipo = 'pessoa' AND p.ref_id = ?`,
+      workspaceId,
+      agenteId,
+      pessoaId,
+    )
+    return l ? paraConversa(l) : null
+  }
+
+  marcaLida(conversaId: Id, pessoaId: Id) {
+    this.roda(
+      'INSERT INTO leituras VALUES (?, ?, ?) ON CONFLICT (conversa_id, pessoa_id) DO UPDATE SET lida_em = excluded.lida_em',
+      conversaId,
+      pessoaId,
+      Date.now(),
+    )
+  }
+
+  atualizaConversa(id: Id, d: { nome?: string; descricao?: string }) {
+    const c = this.conversa(id)
+    if (!c) return null
+    this.roda(
+      'UPDATE conversas SET nome = ?, descricao = ? WHERE id = ?',
+      d.nome?.trim() || c.nome,
+      d.descricao ?? c.descricao,
+      id,
+    )
+    return this.conversa(id)
+  }
+
+  // ---- mensagens
+
+  criaMensagem(
+    d: Omit<Mensagem, 'id' | 'criadoEm' | 'partes' | 'threadId' | 'execucaoId'> &
+      Partial<Pick<Mensagem, 'partes' | 'threadId' | 'execucaoId'>>,
+  ): Mensagem {
+    const m: Mensagem = {
+      id: novoId(),
+      conversaId: d.conversaId,
+      threadId: d.threadId ?? null,
+      autorTipo: d.autorTipo,
+      autorId: d.autorId,
+      texto: d.texto,
+      partes: d.partes ?? [],
+      execucaoId: d.execucaoId ?? null,
+      criadoEm: Date.now(),
+    }
+    this.roda(
+      'INSERT INTO mensagens VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      m.id,
+      m.conversaId,
+      m.threadId,
+      m.autorTipo,
+      m.autorId,
+      m.texto,
+      JSON.stringify(m.partes),
+      m.execucaoId,
+      m.criadoEm,
+    )
+    return m
+  }
+
+  mensagem(id: Id): Mensagem | null {
+    const l = this.um('SELECT * FROM mensagens WHERE id = ?', id)
+    return l ? paraMensagem(l) : null
+  }
+
+  atualizaMensagem(id: Id, d: { texto?: string; partes?: Parte[] }) {
+    const m = this.mensagem(id)
+    if (!m) return null
+    this.roda(
+      'UPDATE mensagens SET texto = ?, partes = ? WHERE id = ?',
+      d.texto ?? m.texto,
+      JSON.stringify(d.partes ?? m.partes),
+      id,
+    )
+    return this.mensagem(id)
+  }
+
+  /** Mensagens do topo (sem thread) ou de uma thread, da mais antiga para a mais nova. */
+  mensagens(
+    conversaId: Id,
+    opcoes: { threadId?: Id | null; antes?: number; limite?: number } = {},
+  ): Mensagem[] {
+    const limite = opcoes.limite ?? 100
+    const antes = opcoes.antes ?? Number.MAX_SAFE_INTEGER
+    const linhas = opcoes.threadId
+      ? this.todos(
+          'SELECT * FROM mensagens WHERE conversa_id = ? AND (thread_id = ? OR id = ?) ORDER BY criado_em',
+          conversaId,
+          opcoes.threadId,
+          opcoes.threadId,
+        )
+      : this.todos(
+          `SELECT m.*, (SELECT count(*) FROM mensagens r WHERE r.thread_id = m.id) AS respostas
+           FROM mensagens m WHERE m.conversa_id = ? AND m.thread_id IS NULL AND m.criado_em < ?
+           ORDER BY m.criado_em DESC LIMIT ?`,
+          conversaId,
+          antes,
+          limite,
+        ).reverse()
+    return linhas.map(paraMensagem)
+  }
+
+  // ---- execuções
+
+  criaExecucao(
+    d: Pick<Execucao, 'workspaceId' | 'agenteId' | 'pedido'> &
+      Partial<Pick<Execucao, 'conversaId' | 'threadId' | 'tarefaId' | 'rotinaId' | 'titulo'>>,
+  ): Execucao {
+    const id = novoId()
+    const agora = Date.now()
+    this.roda(
+      `INSERT INTO execucoes (id, workspace_id, agente_id, conversa_id, thread_id, tarefa_id, rotina_id, pedido, titulo, estado, criado_em, atualizado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'na_fila', ?, ?)`,
+      id,
+      d.workspaceId,
+      d.agenteId,
+      d.conversaId ?? null,
+      d.threadId ?? null,
+      d.tarefaId ?? null,
+      d.rotinaId ?? null,
+      d.pedido,
+      d.titulo ?? d.pedido.slice(0, 80),
+      agora,
+      agora,
+    )
+    return this.execucao(id) as Execucao
+  }
+
+  execucao(id: Id): Execucao | null {
+    const l = this.um('SELECT * FROM execucoes WHERE id = ?', id)
+    return l ? paraExecucao(l) : null
+  }
+
+  historico<T>(id: Id): T[] {
+    return json<T[]>(this.um('SELECT historico FROM execucoes WHERE id = ?', id)?.historico, [])
+  }
+
+  atualizaExecucao(
+    id: Id,
+    d: Partial<Pick<Execucao, 'estado' | 'passos' | 'titulo' | 'erro'>> & {
+      historico?: unknown[]
+      tokens?: { entrada: number; saida: number }
+    },
+  ) {
+    const e = this.execucao(id)
+    if (!e) return null
+    this.roda(
+      `UPDATE execucoes SET estado = ?, passos = ?, titulo = ?, erro = ?, historico = coalesce(?, historico),
+        tokens_entrada = tokens_entrada + ?, tokens_saida = tokens_saida + ?, atualizado_em = ? WHERE id = ?`,
+      d.estado ?? e.estado,
+      JSON.stringify(d.passos ?? e.passos),
+      d.titulo ?? e.titulo,
+      d.erro === undefined ? e.erro : d.erro,
+      d.historico ? JSON.stringify(d.historico) : null,
+      d.tokens?.entrada ?? 0,
+      d.tokens?.saida ?? 0,
+      Date.now(),
+      id,
+    )
+    return this.execucao(id)
+  }
+
+  execucoes(
+    workspaceId: Id,
+    filtro: { estados?: EstadoExecucao[]; agenteId?: Id; limite?: number } = {},
+  ): Execucao[] {
+    const cond = ['workspace_id = ?']
+    const p: unknown[] = [workspaceId]
+    if (filtro.estados?.length) {
+      cond.push(`estado IN (${filtro.estados.map(() => '?').join(', ')})`)
+      p.push(...filtro.estados)
+    }
+    if (filtro.agenteId) {
+      cond.push('agente_id = ?')
+      p.push(filtro.agenteId)
+    }
+    return this.todos(
+      `SELECT * FROM execucoes WHERE ${cond.join(' AND ')} ORDER BY criado_em DESC LIMIT ?`,
+      ...p,
+      filtro.limite ?? 50,
+    ).map(paraExecucao)
+  }
+
+  /** Próxima execução na fila de um agente que não esteja rodando outra. */
+  proximaNaFila(): Execucao | null {
+    const l = this.um(
+      `SELECT * FROM execucoes e WHERE e.estado = 'na_fila' AND NOT EXISTS (
+         SELECT 1 FROM execucoes o WHERE o.agente_id = e.agente_id AND o.estado = 'rodando')
+       ORDER BY e.criado_em LIMIT 1`,
+    )
+    return l ? paraExecucao(l) : null
+  }
+
+  /** Depois de reiniciar o servidor, o que estava rodando volta para a fila. */
+  recuperaExecucoes() {
+    this.roda(`UPDATE execucoes SET estado = 'na_fila' WHERE estado = 'rodando'`)
+  }
+
+  uso(workspaceId: Id, desde: number) {
+    return this.todos(
+      `SELECT agente_id, count(*) AS execucoes, sum(tokens_entrada) AS entrada, sum(tokens_saida) AS saida
+       FROM execucoes WHERE workspace_id = ? AND criado_em >= ? GROUP BY agente_id`,
+      workspaceId,
+      desde,
+    ).map((l) => ({
+      agenteId: s(l.agente_id),
+      execucoes: n(l.execucoes),
+      entrada: n(l.entrada),
+      saida: n(l.saida),
+    }))
+  }
+
+  // ---- aprovações
+
+  criaAprovacao(
+    d: Omit<Aprovacao, 'id' | 'estado' | 'decididaPor' | 'decididaEm' | 'criadoEm'> & { chamadaId: string },
+  ) {
+    const id = novoId()
+    this.roda(
+      `INSERT INTO aprovacoes (id, workspace_id, execucao_id, agente_id, conversa_id, ferramenta, argumentos, chamada_id,
+        titulo, resumo, risco, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      d.workspaceId,
+      d.execucaoId,
+      d.agenteId,
+      d.conversaId,
+      d.ferramenta,
+      JSON.stringify(d.argumentos),
+      d.chamadaId,
+      d.titulo,
+      d.resumo,
+      d.risco,
+      Date.now(),
+    )
+    return this.aprovacao(id) as Aprovacao & { chamadaId: string }
+  }
+
+  aprovacao(id: Id) {
+    const l = this.um('SELECT * FROM aprovacoes WHERE id = ?', id)
+    return l ? paraAprovacao(l) : null
+  }
+
+  aprovacoes(workspaceId: Id, estado?: Aprovacao['estado']) {
+    return (
+      estado
+        ? this.todos(
+            'SELECT * FROM aprovacoes WHERE workspace_id = ? AND estado = ? ORDER BY criado_em DESC',
+            workspaceId,
+            estado,
+          )
+        : this.todos(
+            'SELECT * FROM aprovacoes WHERE workspace_id = ? ORDER BY criado_em DESC LIMIT 100',
+            workspaceId,
+          )
+    ).map(paraAprovacao)
+  }
+
+  aprovacoesDaExecucao(execucaoId: Id) {
+    return this.todos('SELECT * FROM aprovacoes WHERE execucao_id = ? ORDER BY criado_em', execucaoId).map(
+      paraAprovacao,
+    )
+  }
+
+  decide(id: Id, estado: 'aprovada' | 'recusada', pessoaId: Id) {
+    const r = this.roda(
+      `UPDATE aprovacoes SET estado = ?, decidida_por = ?, decidida_em = ? WHERE id = ? AND estado = 'pendente'`,
+      estado,
+      pessoaId,
+      Date.now(),
+      id,
+    )
+    return r.changes > 0 ? this.aprovacao(id) : null
+  }
+
+  // ---- tarefas
+
+  criaTarefa(
+    d: Pick<Tarefa, 'workspaceId' | 'titulo'> &
+      Partial<Pick<Tarefa, 'descricao' | 'agenteId' | 'criadaPor' | 'conversaId' | 'estado'>>,
+  ): Tarefa {
+    const id = novoId()
+    const agora = Date.now()
+    const numero = n(
+      this.um('SELECT coalesce(max(numero), 0) + 1 AS n FROM tarefas WHERE workspace_id = ?', d.workspaceId)
+        ?.n,
+    )
+    this.roda(
+      'INSERT INTO tarefas VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id,
+      d.workspaceId,
+      numero,
+      d.titulo.trim(),
+      d.descricao ?? '',
+      d.estado ?? 'a_fazer',
+      d.agenteId ?? null,
+      d.criadaPor ?? null,
+      d.conversaId ?? null,
+      agora,
+      agora,
+    )
+    return this.tarefa(id) as Tarefa
+  }
+
+  tarefa(id: Id): Tarefa | null {
+    const l = this.um('SELECT * FROM tarefas WHERE id = ?', id)
+    return l ? paraTarefa(l) : null
+  }
+
+  tarefas(workspaceId: Id): Tarefa[] {
+    return this.todos('SELECT * FROM tarefas WHERE workspace_id = ? ORDER BY numero DESC', workspaceId).map(
+      paraTarefa,
+    )
+  }
+
+  atualizaTarefa(id: Id, d: Partial<Pick<Tarefa, 'titulo' | 'descricao' | 'estado' | 'agenteId'>>) {
+    const t = this.tarefa(id)
+    if (!t) return null
+    this.roda(
+      'UPDATE tarefas SET titulo = ?, descricao = ?, estado = ?, agente_id = ?, atualizado_em = ? WHERE id = ?',
+      d.titulo ?? t.titulo,
+      d.descricao ?? t.descricao,
+      d.estado ?? t.estado,
+      d.agenteId === undefined ? t.agenteId : d.agenteId,
+      Date.now(),
+      id,
+    )
+    return this.tarefa(id)
+  }
+
+  apagaTarefa(id: Id) {
+    this.roda('DELETE FROM tarefas WHERE id = ?', id)
+  }
+
+  // ---- rotinas
+
+  criaRotina(
+    d: Pick<Rotina, 'workspaceId' | 'agenteId' | 'nome' | 'quando' | 'instrucao'> &
+      Partial<Pick<Rotina, 'conversaId' | 'proximaEm'>>,
+  ): Rotina {
+    const id = novoId()
+    this.roda(
+      `INSERT INTO rotinas (id, workspace_id, agente_id, nome, quando, instrucao, conversa_id, ativa, proxima_em, criado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      id,
+      d.workspaceId,
+      d.agenteId,
+      d.nome.trim(),
+      d.quando.trim(),
+      d.instrucao,
+      d.conversaId ?? null,
+      d.proximaEm ?? null,
+      Date.now(),
+    )
+    return this.rotina(id) as Rotina
+  }
+
+  rotina(id: Id): Rotina | null {
+    const l = this.um('SELECT * FROM rotinas WHERE id = ?', id)
+    return l ? paraRotina(l) : null
+  }
+
+  rotinas(workspaceId: Id): Rotina[] {
+    return this.todos('SELECT * FROM rotinas WHERE workspace_id = ? ORDER BY proxima_em', workspaceId).map(
+      paraRotina,
+    )
+  }
+
+  rotinasVencidas(agora: number): Rotina[] {
+    return this.todos(
+      'SELECT * FROM rotinas WHERE ativa = 1 AND proxima_em IS NOT NULL AND proxima_em <= ?',
+      agora,
+    ).map(paraRotina)
+  }
+
+  atualizaRotina(
+    id: Id,
+    d: Partial<
+      Pick<
+        Rotina,
+        'nome' | 'quando' | 'instrucao' | 'ativa' | 'proximaEm' | 'ultimaEm' | 'ultimoEstado' | 'conversaId'
+      >
+    >,
+  ) {
+    const r = this.rotina(id)
+    if (!r) return null
+    const x = { ...r, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) }
+    this.roda(
+      `UPDATE rotinas SET nome = ?, quando = ?, instrucao = ?, ativa = ?, proxima_em = ?, ultima_em = ?, ultimo_estado = ?, conversa_id = ?
+       WHERE id = ?`,
+      x.nome,
+      x.quando,
+      x.instrucao,
+      Number(x.ativa),
+      x.proximaEm,
+      x.ultimaEm,
+      x.ultimoEstado,
+      x.conversaId,
+      id,
+    )
+    return this.rotina(id)
+  }
+
+  apagaRotina(id: Id) {
+    this.roda('DELETE FROM rotinas WHERE id = ?', id)
+  }
+
+  // ---- entregas
+
+  criaEntrega(d: Omit<Entrega, 'id' | 'criadoEm'>): Entrega {
+    const id = novoId()
+    this.roda(
+      'INSERT INTO entregas VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id,
+      d.workspaceId,
+      d.agenteId,
+      d.execucaoId,
+      d.titulo,
+      d.formato,
+      d.caminho,
+      d.tamanho,
+      Date.now(),
+    )
+    return this.entrega(id) as Entrega
+  }
+
+  entrega(id: Id): Entrega | null {
+    const l = this.um('SELECT * FROM entregas WHERE id = ?', id)
+    return l ? paraEntrega(l) : null
+  }
+
+  entregas(workspaceId: Id, limite = 30): Entrega[] {
+    return this.todos(
+      'SELECT * FROM entregas WHERE workspace_id = ? ORDER BY criado_em DESC LIMIT ?',
+      workspaceId,
+      limite,
+    ).map(paraEntrega)
+  }
+
+  // ---- segredos (já chegam cifrados)
+
+  guardaSegredo(workspaceId: Id, nome: string, valorCifrado: string) {
+    this.roda(
+      'INSERT INTO segredos VALUES (?, ?, ?, ?) ON CONFLICT (workspace_id, nome) DO UPDATE SET valor = excluded.valor, atualizado_em = excluded.atualizado_em',
+      workspaceId,
+      nome,
+      valorCifrado,
+      Date.now(),
+    )
+  }
+
+  segredo(workspaceId: Id, nome: string): string | null {
+    const l = this.um('SELECT valor FROM segredos WHERE workspace_id = ? AND nome = ?', workspaceId, nome)
+    return l ? s(l.valor) : null
+  }
+
+  nomesDeSegredos(workspaceId: Id): string[] {
+    return this.todos('SELECT nome FROM segredos WHERE workspace_id = ?', workspaceId).map((l) => s(l.nome))
+  }
+
+  apagaSegredo(workspaceId: Id, nome: string) {
+    this.roda('DELETE FROM segredos WHERE workspace_id = ? AND nome = ?', workspaceId, nome)
+  }
+
+  // ---- auditoria
+
+  registra(d: Omit<Evento, 'id' | 'criadoEm'>): Evento {
+    const e: Evento = { ...d, id: novoId(), criadoEm: Date.now() }
+    this.roda(
+      'INSERT INTO eventos VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      e.id,
+      e.workspaceId,
+      e.tipo,
+      e.atorTipo,
+      e.atorId,
+      e.resumo,
+      JSON.stringify(e.dados),
+      e.criadoEm,
+    )
+    return e
+  }
+
+  eventos(workspaceId: Id, limite = 100): Evento[] {
+    return this.todos(
+      'SELECT * FROM eventos WHERE workspace_id = ? ORDER BY criado_em DESC LIMIT ?',
+      workspaceId,
+      limite,
+    ).map(paraEvento)
+  }
+}

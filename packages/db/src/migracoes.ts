@@ -1,0 +1,185 @@
+/**
+ * Migrações em SQL puro, aplicadas em ordem na subida. Nunca edite uma que já saiu: crie a
+ * próxima. A versão aplicada fica em `PRAGMA user_version`.
+ */
+export const MIGRACOES: string[] = [
+  `
+  CREATE TABLE pessoas (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    nome TEXT NOT NULL,
+    senha_hash TEXT NOT NULL,
+    criado_em INTEGER NOT NULL
+  );
+  CREATE TABLE sessoes (
+    token_hash TEXT PRIMARY KEY,
+    pessoa_id TEXT NOT NULL REFERENCES pessoas(id) ON DELETE CASCADE,
+    expira_em INTEGER NOT NULL,
+    criado_em INTEGER NOT NULL
+  );
+  CREATE TABLE workspaces (
+    id TEXT PRIMARY KEY,
+    nome TEXT NOT NULL,
+    ajustes TEXT NOT NULL DEFAULT '{}',
+    criado_em INTEGER NOT NULL
+  );
+  CREATE TABLE membros (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    pessoa_id TEXT NOT NULL REFERENCES pessoas(id) ON DELETE CASCADE,
+    cargo TEXT NOT NULL,
+    criado_em INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, pessoa_id)
+  );
+  CREATE TABLE agentes (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    funcao TEXT NOT NULL DEFAULT '',
+    cor TEXT NOT NULL DEFAULT 'ouro',
+    instrucoes TEXT NOT NULL DEFAULT '',
+    provedor TEXT NOT NULL,
+    modelo TEXT NOT NULL,
+    esforco TEXT NOT NULL DEFAULT 'medio',
+    acessos TEXT NOT NULL DEFAULT '{}',
+    sempre_aprovado TEXT NOT NULL DEFAULT '[]',
+    estado TEXT NOT NULL DEFAULT 'parado',
+    estado_desde INTEGER NOT NULL,
+    atividade TEXT NOT NULL DEFAULT '',
+    responsavel_id TEXT REFERENCES pessoas(id) ON DELETE SET NULL,
+    arquivado INTEGER NOT NULL DEFAULT 0,
+    criado_em INTEGER NOT NULL
+  );
+  CREATE INDEX agentes_ws ON agentes(workspace_id);
+  CREATE TABLE conversas (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    tipo TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    descricao TEXT NOT NULL DEFAULT '',
+    agente_id TEXT REFERENCES agentes(id) ON DELETE CASCADE,
+    criado_em INTEGER NOT NULL
+  );
+  CREATE INDEX conversas_ws ON conversas(workspace_id);
+  CREATE TABLE participantes (
+    conversa_id TEXT NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+    tipo TEXT NOT NULL,
+    ref_id TEXT NOT NULL,
+    PRIMARY KEY (conversa_id, tipo, ref_id)
+  );
+  CREATE TABLE mensagens (
+    id TEXT PRIMARY KEY,
+    conversa_id TEXT NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+    thread_id TEXT,
+    autor_tipo TEXT NOT NULL,
+    autor_id TEXT,
+    texto TEXT NOT NULL DEFAULT '',
+    partes TEXT NOT NULL DEFAULT '[]',
+    execucao_id TEXT,
+    criado_em INTEGER NOT NULL
+  );
+  CREATE INDEX mensagens_conversa ON mensagens(conversa_id, criado_em);
+  CREATE INDEX mensagens_thread ON mensagens(thread_id);
+  CREATE TABLE leituras (
+    conversa_id TEXT NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+    pessoa_id TEXT NOT NULL REFERENCES pessoas(id) ON DELETE CASCADE,
+    lida_em INTEGER NOT NULL,
+    PRIMARY KEY (conversa_id, pessoa_id)
+  );
+  CREATE TABLE execucoes (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    agente_id TEXT NOT NULL REFERENCES agentes(id) ON DELETE CASCADE,
+    conversa_id TEXT,
+    thread_id TEXT,
+    tarefa_id TEXT,
+    rotina_id TEXT,
+    pedido TEXT NOT NULL,
+    titulo TEXT NOT NULL DEFAULT '',
+    estado TEXT NOT NULL,
+    historico TEXT NOT NULL DEFAULT '[]',
+    passos TEXT NOT NULL DEFAULT '[]',
+    tokens_entrada INTEGER NOT NULL DEFAULT 0,
+    tokens_saida INTEGER NOT NULL DEFAULT 0,
+    erro TEXT,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL
+  );
+  CREATE INDEX execucoes_estado ON execucoes(estado);
+  CREATE INDEX execucoes_agente ON execucoes(agente_id, criado_em);
+  CREATE TABLE aprovacoes (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    execucao_id TEXT NOT NULL REFERENCES execucoes(id) ON DELETE CASCADE,
+    agente_id TEXT NOT NULL REFERENCES agentes(id) ON DELETE CASCADE,
+    conversa_id TEXT,
+    ferramenta TEXT NOT NULL,
+    argumentos TEXT NOT NULL DEFAULT '{}',
+    chamada_id TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    resumo TEXT NOT NULL DEFAULT '',
+    risco TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'pendente',
+    decidida_por TEXT,
+    decidida_em INTEGER,
+    criado_em INTEGER NOT NULL
+  );
+  CREATE INDEX aprovacoes_ws ON aprovacoes(workspace_id, estado);
+  CREATE TABLE tarefas (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    numero INTEGER NOT NULL,
+    titulo TEXT NOT NULL,
+    descricao TEXT NOT NULL DEFAULT '',
+    estado TEXT NOT NULL DEFAULT 'a_fazer',
+    agente_id TEXT REFERENCES agentes(id) ON DELETE SET NULL,
+    criada_por TEXT,
+    conversa_id TEXT,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL,
+    UNIQUE (workspace_id, numero)
+  );
+  CREATE TABLE rotinas (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    agente_id TEXT NOT NULL REFERENCES agentes(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    quando TEXT NOT NULL,
+    instrucao TEXT NOT NULL,
+    conversa_id TEXT,
+    ativa INTEGER NOT NULL DEFAULT 1,
+    proxima_em INTEGER,
+    ultima_em INTEGER,
+    ultimo_estado TEXT,
+    criado_em INTEGER NOT NULL
+  );
+  CREATE TABLE entregas (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    agente_id TEXT NOT NULL REFERENCES agentes(id) ON DELETE CASCADE,
+    execucao_id TEXT,
+    titulo TEXT NOT NULL,
+    formato TEXT NOT NULL,
+    caminho TEXT NOT NULL,
+    tamanho INTEGER NOT NULL DEFAULT 0,
+    criado_em INTEGER NOT NULL
+  );
+  CREATE TABLE segredos (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    valor TEXT NOT NULL,
+    atualizado_em INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, nome)
+  );
+  CREATE TABLE eventos (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    tipo TEXT NOT NULL,
+    ator_tipo TEXT NOT NULL,
+    ator_id TEXT,
+    resumo TEXT NOT NULL,
+    dados TEXT NOT NULL DEFAULT '{}',
+    criado_em INTEGER NOT NULL
+  );
+  CREATE INDEX eventos_ws ON eventos(workspace_id, criado_em);
+  `,
+]
