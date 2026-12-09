@@ -11,6 +11,10 @@
   },
   "dependencies": {
     "@broto/config": "workspace:*",
-    "hono": "4.10.7"
+    "hono": "4.10.7",
+    "@broto/db": "workspace:*",
+    "@broto/motor": "workspace:*",
+    "@broto/tipos": "workspace:*",
+    "zod": "4.1.12"
   }
 }

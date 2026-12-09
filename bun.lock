@@ -15,7 +15,11 @@
       "version": "0.0.0",
       "dependencies": {
         "@broto/config": "workspace:*",
+        "@broto/db": "workspace:*",
+        "@broto/motor": "workspace:*",
+        "@broto/tipos": "workspace:*",
         "hono": "4.10.7",
+        "zod": "4.1.12",
       },
     },
     "apps/web": {
