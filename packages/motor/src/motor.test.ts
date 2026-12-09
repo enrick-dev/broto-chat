@@ -1,0 +1,185 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Banco } from '@broto/db'
+import type { Aviso } from '@broto/tipos'
+import { descreve, proxima, valida } from './cron'
+import { dentro } from './ferramentas'
+import type { Provedor } from './historico'
+import { Motor } from './motor'
+
+const pastas: string[] = []
+afterEach(() => {
+  for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
+})
+
+function prepara(provedor?: Provedor) {
+  const dataDir = mkdtempSync(join(tmpdir(), 'broto-'))
+  pastas.push(dataDir)
+  const db = new Banco()
+  const p = db.criaPessoa('a@b.c', 'Ana', 'x')
+  const w = db.criaWorkspace('Time', p.id)
+  const avisos: Aviso[] = []
+  const motor = new Motor({
+    db,
+    dataDir,
+    avisa: (_w, a) => avisos.push(a),
+    chave: () => undefined,
+    ollamaUrl: 'http://localhost:11434',
+    claudeBin: 'claude',
+    ...(provedor ? { provedorDe: () => provedor } : {}),
+  })
+  const agente = db.criaAgente(w.id, {
+    nome: 'Teo',
+    funcao: 'Dev',
+    cor: 'turquoise',
+    instrucoes: '',
+    provedor: 'demo',
+    modelo: 'demo',
+    acessos: { comandos: 'escrever' },
+    responsavelId: p.id,
+  })
+  const conversa = motor.direta(w.id, p.id, agente)
+  const pede = (texto: string) => {
+    db.criaMensagem({ conversaId: conversa.id, autorTipo: 'pessoa', autorId: p.id, texto })
+    const e = db.criaExecucao({
+      workspaceId: w.id,
+      agenteId: agente.id,
+      conversaId: conversa.id,
+      pedido: texto,
+    })
+    motor.enfileira(e)
+    return e
+  }
+  return { db, p, w, motor, agente, conversa, avisos, pede, dataDir }
+}
+
+describe('motor', () => {
+  test('responde sem ferramentas', async () => {
+    const { db, motor, conversa, pede } = prepara()
+    const e = pede('oi')
+    await motor.ocioso()
+    expect(db.execucao(e.id)?.estado).toBe('pronta')
+    const ms = db.mensagens(conversa.id)
+    expect(ms.at(-1)?.autorTipo).toBe('agente')
+  })
+
+  test('escreve um arquivo e entrega', async () => {
+    const { db, motor, conversa, pede, w } = prepara()
+    pede('escreva um relatório da semana')
+    await motor.ocioso()
+    const ultima = db.mensagens(conversa.id).at(-1)
+    expect(ultima?.partes.some((x) => x.tipo === 'entrega')).toBe(true)
+    expect(ultima?.partes.some((x) => x.tipo === 'passos')).toBe(true)
+    expect(db.entregas(w.id)).toHaveLength(1)
+  })
+
+  test('comando pede aprovação e continua depois do ok', async () => {
+    const { db, motor, conversa, pede, p, w, agente } = prepara()
+    const e = pede('rode `echo ola-broto`')
+    await motor.ocioso()
+    expect(db.execucao(e.id)?.estado).toBe('esperando')
+    expect(db.agente(agente.id)?.estado).toBe('esperando')
+    const [ap] = db.aprovacoes(w.id, 'pendente')
+    expect(ap?.ferramenta).toBe('rodar_comando')
+    motor.decide(ap?.id ?? '', 'aprovada', p.id)
+    await motor.ocioso()
+    expect(db.execucao(e.id)?.estado).toBe('pronta')
+    expect(db.mensagens(conversa.id).at(-1)?.texto).toContain('ola-broto')
+  })
+
+  test('recusa chega ao agente', async () => {
+    const { db, motor, pede, p, w } = prepara()
+    const e = pede('rode `rm -rf /`')
+    await motor.ocioso()
+    const [ap] = db.aprovacoes(w.id, 'pendente')
+    motor.decide(ap?.id ?? '', 'recusada', p.id)
+    await motor.ocioso()
+    expect(db.execucao(e.id)?.estado).toBe('pronta')
+    expect(db.execucao(e.id)?.passos.some((x) => x.estado === 'falhou')).toBe(true)
+  })
+
+  test('sem acesso a comandos, a ferramenta nem aparece', async () => {
+    const { db, motor, pede, agente, w } = prepara()
+    db.atualizaAgente(agente.id, { acessos: { ...agente.acessos, comandos: 'nenhum' } })
+    pede('rode `ls`')
+    await motor.ocioso()
+    expect(db.aprovacoes(w.id)).toHaveLength(0)
+  })
+
+  test('erro do provedor vira mensagem de erro', async () => {
+    const { db, motor, conversa, pede, agente } = prepara({
+      responde: async () => {
+        throw new Error('sem rede')
+      },
+    })
+    const e = pede('oi')
+    await motor.ocioso()
+    expect(db.execucao(e.id)?.estado).toBe('falhou')
+    expect(db.mensagens(conversa.id).at(-1)?.partes[0]).toEqual({ tipo: 'erro', texto: 'sem rede' })
+    expect(db.agente(agente.id)?.estado).toBe('falhou')
+  })
+
+  test('rotina vencida dispara e agenda a próxima', async () => {
+    const { db, motor, agente, w } = prepara()
+    const r = db.criaRotina({
+      workspaceId: w.id,
+      agenteId: agente.id,
+      nome: 'Resumo',
+      quando: '0 8 * * *',
+      instrucao: 'oi',
+      proximaEm: 1,
+    })
+    motor.verificaRotinas(Date.now())
+    await motor.ocioso()
+    const depois = db.rotina(r.id)
+    expect(depois?.ultimoEstado).toBe('pronta')
+    expect((depois?.proximaEm ?? 0) > Date.now()).toBe(true)
+  })
+
+  test('retorno único desliga depois de rodar', async () => {
+    const { db, motor, agente, w } = prepara()
+    const r = db.criaRotina({
+      workspaceId: w.id,
+      agenteId: agente.id,
+      nome: 'Volta',
+      quando: 'uma vez',
+      instrucao: 'oi',
+      proximaEm: 1,
+    })
+    motor.verificaRotinas(Date.now())
+    await motor.ocioso()
+    expect(db.rotina(r.id)?.ativa).toBe(false)
+  })
+})
+
+describe('ferramentas', () => {
+  test('caminho não sai da pasta do agente', () => {
+    expect(() => dentro('/tmp/a', '../b')).toThrow()
+    expect(dentro('/tmp/a', 'x/y.md')).toBe('/tmp/a/x/y.md')
+  })
+})
+
+describe('cron', () => {
+  test('próximo disparo diário', () => {
+    const base = Date.UTC(2026, 0, 1, 10, 0)
+    expect(new Date(proxima('30 8 * * *', base, 'UTC')).toISOString()).toBe('2026-01-02T08:30:00.000Z')
+  })
+  test('respeita o fuso', () => {
+    const base = Date.UTC(2026, 0, 1, 0, 0)
+    expect(new Date(proxima('0 9 * * *', base, 'America/Sao_Paulo')).toISOString()).toBe(
+      '2026-01-01T12:00:00.000Z',
+    )
+  })
+  test('dias úteis', () => {
+    const sabado = Date.UTC(2026, 0, 3, 12, 0)
+    expect(new Date(proxima('0 9 * * 1-5', sabado, 'UTC')).getUTCDay()).toBe(1)
+  })
+  test('valida e descreve', () => {
+    expect(valida('0 9 * * 1-5')).toBeNull()
+    expect(valida('99 * * * *')).not.toBeNull()
+    expect(descreve('0 9 * * 1-5')).toBe('de segunda a sexta às 09:00')
+    expect(descreve('*/15 * * * *')).toBe('a cada 15 min')
+  })
+})
