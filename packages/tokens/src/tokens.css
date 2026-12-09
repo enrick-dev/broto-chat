@@ -1,0 +1,29 @@
+/* Tokens da marca broto.chat como variáveis CSS. Fonte da verdade: src/index.ts. */
+:root {
+  --ouro: #f2c94c;
+  --ambar: #d99a1e;
+  --tinta: #2b2116;
+  --tinta-suave: #6b5a42;
+  --papel: #fffaf0;
+  --areia: #f5ead0;
+  --linha: #eadcb8;
+  --aviso: #2f8fe8;
+  --sucesso: #3f9a6b;
+  --erro: #d9573b;
+
+  --fonte-marca: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
+  --fonte-texto: 'Inter', system-ui, sans-serif;
+  --fonte-codigo: 'JetBrains Mono', ui-monospace, monospace;
+
+  --raio-p: 8px;
+  --raio-m: 12px;
+  --raio-g: 20px;
+}
+
+:root[data-tema='escuro'] {
+  --tinta: #fbf3df;
+  --tinta-suave: #c9b896;
+  --papel: #17120b;
+  --areia: #221b11;
+  --linha: #3a2f1f;
+}
