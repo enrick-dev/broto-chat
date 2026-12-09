@@ -281,3 +281,7 @@ export const GRUPOS_FERRAMENTAS: { id: string; nome: string; descricao: string; 
 export const ACESSOS_PADRAO: Record<string, Acesso> = Object.fromEntries(
   GRUPOS_FERRAMENTAS.map((g) => [g.id, g.padrao]),
 )
+
+/** Cores do Broto que um agente pode ter (nomes do motor do mascote). */
+export const CORES_BROTO = ['ouro', 'orange', 'rose', 'violet', 'bleu', 'turquoise', 'vert', 'ambre'] as const
+export type CorBroto = (typeof CORES_BROTO)[number]
