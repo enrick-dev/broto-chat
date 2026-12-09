@@ -1,0 +1,165 @@
+import type {
+  Agente,
+  AjustesWorkspace,
+  Aprovacao,
+  Cargo,
+  Conversa,
+  Entrega,
+  Evento,
+  Execucao,
+  GRUPOS_FERRAMENTAS,
+  Mensagem,
+  Participante,
+  Pessoa,
+  PROVEDORES,
+  Rotina,
+  Tarefa,
+  Workspace,
+} from '@broto/tipos'
+
+export class ErroApi extends Error {
+  constructor(
+    readonly status: number,
+    msg: string,
+  ) {
+    super(msg)
+  }
+}
+
+async function pede<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
+  const r = await fetch(`/api${caminho}`, {
+    method: metodo,
+    headers: corpo === undefined ? {} : { 'content-type': 'application/json' },
+    ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }),
+    credentials: 'same-origin',
+  })
+  const dados = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text()
+  if (!r.ok)
+    throw new ErroApi(r.status, (dados as { erro?: string })?.erro ?? 'Não deu certo. Tente de novo.')
+  return dados as T
+}
+
+export type WsComCargo = Workspace & { cargo: Cargo }
+export interface Conta {
+  pessoa: Pessoa | null
+  workspaces?: WsComCargo[]
+  primeiroAcesso?: boolean
+}
+export interface Membro {
+  id: string
+  nome: string
+  email: string
+  cargo: Cargo
+}
+export interface Painel {
+  workspace: Workspace
+  cargo: Cargo
+  membros: Membro[]
+  agentes: Agente[]
+  conversas: Conversa[]
+  aprovacoes: Aprovacao[]
+  provedores: typeof PROVEDORES
+  grupos: typeof GRUPOS_FERRAMENTAS
+}
+export type RotinaD = Rotina & { descricao: string }
+export interface Inicio {
+  aprovacoes: Aprovacao[]
+  ativas: Execucao[]
+  entregas: Entrega[]
+  rotinas: RotinaD[]
+}
+export interface Provedores {
+  segredos: { nome: string; guardado: boolean; noAmbiente: boolean }[]
+  ollama: { url: string; ligado: boolean; modelos: string[] }
+  claudeCode: { instalado: boolean }
+}
+export interface Arquivo {
+  nome: string
+  pasta: boolean
+  tamanho: number
+}
+
+const w = (ws: string, resto = '') => `/w/${ws}${resto}`
+
+export const api = {
+  conta: () => pede<Conta>('GET', '/conta'),
+  cadastro: (d: { nome: string; email: string; senha: string; workspace?: string }) =>
+    pede<Conta>('POST', '/conta/cadastro', d),
+  entrar: (d: { email: string; senha: string }) => pede<Conta>('POST', '/conta/entrar', d),
+  sair: () => pede('POST', '/conta/sair'),
+
+  painel: (ws: string) => pede<Painel>('GET', w(ws)),
+  ajusta: (ws: string, d: { nome?: string; ajustes?: Partial<AjustesWorkspace> }) =>
+    pede<Workspace>('PATCH', w(ws), d),
+  inicio: (ws: string) => pede<Inicio>('GET', w(ws, '/inicio')),
+
+  agente: (ws: string, id: string) =>
+    pede<{
+      agente: Agente
+      execucoes: Execucao[]
+      rotinas: RotinaD[]
+      uso: { execucoes: number; entrada: number; saida: number }
+    }>('GET', w(ws, `/agentes/${id}`)),
+  criaAgente: (ws: string, d: Partial<Agente>) =>
+    pede<{ agente: Agente; conversaId: string }>('POST', w(ws, '/agentes'), d),
+  mudaAgente: (ws: string, id: string, d: Partial<Agente>) =>
+    pede<Agente>('PATCH', w(ws, `/agentes/${id}`), d),
+  arquiva: (ws: string, id: string) => pede<Agente>('POST', w(ws, `/agentes/${id}/arquivar`)),
+  conversaCom: (ws: string, id: string) => pede<Conversa>('POST', w(ws, `/agentes/${id}/conversa`)),
+  arquivos: (ws: string, id: string, pasta = '.') =>
+    pede<Arquivo[]>('GET', w(ws, `/agentes/${id}/arquivos?pasta=${encodeURIComponent(pasta)}`)),
+  urlArquivo: (ws: string, id: string, caminho: string) =>
+    `/api${w(ws, `/agentes/${id}/arquivo?caminho=${encodeURIComponent(caminho)}`)}`,
+
+  conversa: (ws: string, id: string) =>
+    pede<{ conversa: Conversa; participantes: Participante[] }>('GET', w(ws, `/conversas/${id}`)),
+  criaCanal: (ws: string, d: { nome: string; descricao?: string; agentes?: string[] }) =>
+    pede<Conversa>('POST', w(ws, '/conversas'), d),
+  participante: (ws: string, id: string, d: Participante & { remover?: boolean }) =>
+    pede<Participante[]>('POST', w(ws, `/conversas/${id}/participantes`), d),
+  mensagens: (ws: string, id: string, thread?: string) =>
+    pede<Mensagem[]>('GET', w(ws, `/conversas/${id}/mensagens${thread ? `?thread=${thread}` : ''}`)),
+  envia: (ws: string, id: string, texto: string, threadId: string | null = null) =>
+    pede<Mensagem>('POST', w(ws, `/conversas/${id}/mensagens`), { texto, threadId }),
+  lida: (ws: string, id: string) => pede('POST', w(ws, `/conversas/${id}/lida`)),
+
+  execucoes: (ws: string, estados?: string) =>
+    pede<Execucao[]>('GET', w(ws, `/execucoes${estados ? `?estados=${estados}` : ''}`)),
+  para: (ws: string, id: string) => pede<Execucao>('POST', w(ws, `/execucoes/${id}/parar`)),
+  aprovacoes: (ws: string, estado?: string) =>
+    pede<Aprovacao[]>('GET', w(ws, `/aprovacoes${estado ? `?estado=${estado}` : ''}`)),
+  decide: (ws: string, id: string, decisao: 'aprovada' | 'recusada', sempre = false) =>
+    pede<Aprovacao>('POST', w(ws, `/aprovacoes/${id}`), { decisao, sempre }),
+
+  tarefas: (ws: string) => pede<Tarefa[]>('GET', w(ws, '/tarefas')),
+  criaTarefa: (ws: string, d: { titulo: string; descricao?: string; agenteId?: string | null }) =>
+    pede<Tarefa>('POST', w(ws, '/tarefas'), d),
+  mudaTarefa: (ws: string, id: string, d: Partial<Tarefa>) =>
+    pede<Tarefa>('PATCH', w(ws, `/tarefas/${id}`), d),
+  apagaTarefa: (ws: string, id: string) => pede('DELETE', w(ws, `/tarefas/${id}`)),
+  comecaTarefa: (ws: string, id: string) => pede<Execucao>('POST', w(ws, `/tarefas/${id}/comecar`)),
+
+  rotinas: (ws: string) => pede<RotinaD[]>('GET', w(ws, '/rotinas')),
+  criaRotina: (
+    ws: string,
+    d: { agenteId: string; nome: string; quando: string; instrucao: string; conversaId?: string | null },
+  ) => pede<RotinaD>('POST', w(ws, '/rotinas'), d),
+  mudaRotina: (ws: string, id: string, d: Partial<Rotina>) =>
+    pede<RotinaD>('PATCH', w(ws, `/rotinas/${id}`), d),
+  rodaRotina: (ws: string, id: string) => pede('POST', w(ws, `/rotinas/${id}/rodar`)),
+  apagaRotina: (ws: string, id: string) => pede('DELETE', w(ws, `/rotinas/${id}`)),
+
+  entregas: (ws: string) => pede<Entrega[]>('GET', w(ws, '/entregas')),
+  urlEntrega: (ws: string, id: string) => `/api${w(ws, `/entregas/${id}/arquivo`)}`,
+
+  provedores: (ws: string) => pede<Provedores>('GET', w(ws, '/provedores')),
+  salvaSegredo: (ws: string, nome: string, valor: string) =>
+    pede('PUT', w(ws, `/segredos/${nome}`), { valor }),
+  apagaSegredo: (ws: string, nome: string) => pede('DELETE', w(ws, `/segredos/${nome}`)),
+  uso: (ws: string, dias = 7) =>
+    pede<{ agenteId: string; execucoes: number; entrada: number; saida: number }[]>(
+      'GET',
+      w(ws, `/uso?dias=${dias}`),
+    ),
+  auditoria: (ws: string) => pede<Evento[]>('GET', w(ws, '/auditoria')),
+}
