@@ -36,6 +36,9 @@ WEB_DIR=apps/web/dist bun apps/server/src/main.ts
 
 Com Docker: `docker compose up -d` (os dados ficam no volume `dados`).
 
+Demonstração num arquivo só, sem servidor: `bun run --filter '@broto/web' demo` gera
+`apps/web/dist-demo/demo.html`, com a API em memória e agentes que seguem roteiros.
+
 ## Desenvolver
 
 ```bash

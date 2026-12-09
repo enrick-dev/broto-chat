@@ -1,0 +1,1924 @@
+import {
+  ACESSOS_PADRAO,
+  type Acesso,
+  type Agente,
+  AJUSTES_PADRAO,
+  type Aprovacao,
+  type Aviso,
+  type Conversa,
+  type Entrega,
+  type Evento,
+  type Execucao,
+  GRUPOS_FERRAMENTAS,
+  type Mensagem,
+  type Parte,
+  type Participante,
+  type Passo,
+  PROVEDORES,
+  type Risco,
+  type Rotina,
+  type Tarefa,
+  type Workspace,
+} from '@broto/tipos'
+import { descreve, proxima, valida } from '../../../../packages/motor/src/cron'
+
+/**
+ * Servidor de demonstração: a mesma API do apps/server, em memória, dentro do navegador.
+ * Os agentes seguem roteiros por palavra-chave (com passos, aprovações, entregas, tarefas e
+ * retornos), para a página funcionar inteira sem rede.
+ */
+
+// ---- tempo e ids
+
+const MIN = 60_000
+const HORA = 60 * MIN
+const DIA = 24 * HORA
+const agora = () => Date.now()
+const espera = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+let seq = 0
+const novoId = (p: string) => `${p}${(++seq).toString(36)}${Math.random().toString(36).slice(2, 6)}`
+
+class ErroPedido extends Error {
+  constructor(
+    readonly status: number,
+    msg: string,
+  ) {
+    super(msg)
+  }
+}
+
+// ---- estado
+
+interface PessoaD {
+  id: string
+  nome: string
+  email: string
+  cargo: 'dono' | 'admin' | 'membro'
+  criadoEm: number
+}
+
+const eu: PessoaD = {
+  id: 'p-enrick',
+  nome: 'Enrick Santos',
+  email: 'enrick@broto.chat',
+  cargo: 'dono',
+  criadoEm: agora() - 40 * DIA,
+}
+const pessoas: PessoaD[] = [
+  eu,
+  {
+    id: 'p-marina',
+    nome: 'Marina Costa',
+    email: 'marina@broto.chat',
+    cargo: 'admin',
+    criadoEm: agora() - 30 * DIA,
+  },
+  {
+    id: 'p-caio',
+    nome: 'Caio Lima',
+    email: 'caio@broto.chat',
+    cargo: 'membro',
+    criadoEm: agora() - 12 * DIA,
+  },
+]
+let logado = true
+
+const ws: Workspace = {
+  id: 'broto',
+  nome: 'Time Broto',
+  criadoEm: agora() - 40 * DIA,
+  ajustes: { ...AJUSTES_PADRAO },
+}
+
+const agentes: Agente[] = []
+const conversas: (Conversa & { lidaEm: number })[] = []
+const participantes = new Map<string, Participante[]>()
+const mensagens: Mensagem[] = []
+const execucoes: Execucao[] = []
+const aprovacoes: Aprovacao[] = []
+const tarefas: Tarefa[] = []
+const rotinas: Rotina[] = []
+const entregas: Entrega[] = []
+const eventos: Evento[] = []
+/** o "computador" de cada agente: caminho → conteúdo */
+const discos = new Map<string, Map<string, string>>()
+const segredos = new Set(['ANTHROPIC_API_KEY'])
+
+// ---- tempo real
+
+const ouvintes = new Set<(a: Aviso) => void>()
+const avisa = (a: Aviso) => {
+  for (const o of ouvintes) o(structuredClone(a))
+}
+
+/** EventSource de mentira: entrega os avisos do servidor em memória. */
+export class FonteDemo {
+  onerror: ((e: Event) => void) | null = null
+  private ls = new Map<string, Set<(e: MessageEvent) => void>>()
+  private ouvinte = (a: Aviso) => this.dispara('aviso', a)
+  constructor(_url: string) {
+    ouvintes.add(this.ouvinte)
+    setTimeout(() => this.dispara('pronto', {}), 30)
+  }
+  addEventListener(tipo: string, f: (e: MessageEvent) => void) {
+    if (!this.ls.has(tipo)) this.ls.set(tipo, new Set())
+    this.ls.get(tipo)?.add(f)
+  }
+  removeEventListener(tipo: string, f: (e: MessageEvent) => void) {
+    this.ls.get(tipo)?.delete(f)
+  }
+  close() {
+    ouvintes.delete(this.ouvinte)
+  }
+  private dispara(tipo: string, dados: unknown) {
+    const ev = new MessageEvent(tipo, { data: JSON.stringify(dados) })
+    for (const f of this.ls.get(tipo) ?? []) f(ev)
+  }
+}
+
+// ---- repositórios
+
+function registra(tipo: string, resumo: string, ator: { tipo: Evento['atorTipo']; id: string | null }) {
+  eventos.unshift({
+    id: novoId('ev'),
+    workspaceId: ws.id,
+    tipo,
+    atorTipo: ator.tipo,
+    atorId: ator.id,
+    resumo,
+    dados: {},
+    criadoEm: agora(),
+  })
+}
+
+const disco = (agenteId: string) => {
+  let d = discos.get(agenteId)
+  if (!d) {
+    d = new Map()
+    discos.set(agenteId, d)
+  }
+  return d
+}
+
+function criaAgente(d: Partial<Agente> & { nome: string }, criadoEm = agora()): Agente {
+  const a: Agente = {
+    id: novoId('ag'),
+    workspaceId: ws.id,
+    nome: d.nome,
+    funcao: d.funcao ?? '',
+    cor: d.cor ?? 'ouro',
+    instrucoes: d.instrucoes ?? '',
+    provedor: d.provedor ?? 'anthropic',
+    modelo: d.modelo ?? 'claude-sonnet-5-5',
+    esforco: d.esforco ?? 'medio',
+    acessos: { ...ACESSOS_PADRAO, ...(d.acessos ?? {}) },
+    sempreAprovado: d.sempreAprovado ?? [],
+    estado: d.estado ?? 'parado',
+    estadoDesde: criadoEm,
+    atividade: d.atividade ?? '',
+    responsavelId: eu.id,
+    arquivado: false,
+    criadoEm,
+  }
+  agentes.push(a)
+  return a
+}
+
+const agente = (id: string) => agentes.find((a) => a.id === id) ?? null
+const agentePorNome = (nome: string) =>
+  agentes.find((a) => !a.arquivado && a.nome.toLowerCase() === nome.toLowerCase()) ?? null
+
+function defineEstado(a: Agente, estado: Agente['estado'], atividade = '') {
+  a.estado = estado
+  a.estadoDesde = agora()
+  a.atividade = atividade
+  avisa({ tipo: 'agente', agente: a })
+  if (estado === 'respondeu' || estado === 'falhou') {
+    setTimeout(() => {
+      if (a.estado === estado) defineEstado(a, 'parado')
+    }, 8000)
+  }
+}
+
+function criaConversa(
+  tipo: Conversa['tipo'],
+  nome: string,
+  parts: Participante[],
+  extra: { descricao?: string; agenteId?: string | null; criadoEm?: number } = {},
+) {
+  const c = {
+    id: novoId('cv'),
+    workspaceId: ws.id,
+    tipo,
+    nome,
+    descricao: extra.descricao ?? '',
+    agenteId: extra.agenteId ?? null,
+    criadoEm: extra.criadoEm ?? agora(),
+    lidaEm: agora(),
+  }
+  conversas.push(c)
+  participantes.set(c.id, parts)
+  return c
+}
+
+function direta(a: Agente) {
+  const c = conversas.find((x) => x.tipo === 'direta' && x.agenteId === a.id)
+  if (c) return c
+  return criaConversa(
+    'direta',
+    a.nome,
+    [
+      { tipo: 'pessoa', id: eu.id },
+      { tipo: 'agente', id: a.id },
+    ],
+    { agenteId: a.id },
+  )
+}
+
+const adicionaParticipante = (conversaId: string, p: Participante) => {
+  const l = participantes.get(conversaId) ?? []
+  if (!l.some((x) => x.tipo === p.tipo && x.id === p.id)) l.push(p)
+  participantes.set(conversaId, l)
+}
+
+function criaMensagem(
+  d: Pick<Mensagem, 'conversaId' | 'autorTipo' | 'autorId' | 'texto'> &
+    Partial<Pick<Mensagem, 'threadId' | 'partes' | 'execucaoId' | 'criadoEm'>>,
+): Mensagem {
+  const m: Mensagem = {
+    id: novoId('m'),
+    threadId: null,
+    partes: [],
+    execucaoId: null,
+    criadoEm: agora(),
+    ...d,
+  }
+  mensagens.push(m)
+  return m
+}
+
+const comRespostas = (m: Mensagem): Mensagem => ({
+  ...m,
+  respostas: mensagens.filter((r) => r.threadId === m.id).length,
+})
+
+function conversaParaLista(c: (typeof conversas)[number]): Conversa {
+  const { lidaEm, ...resto } = c
+  const topo = mensagens.filter((m) => m.conversaId === c.id && !m.threadId)
+  return {
+    ...resto,
+    ultimaEm: topo.reduce((x, m) => Math.max(x, m.criadoEm), 0) || c.criadoEm,
+    naoLidas: topo.filter((m) => m.criadoEm > lidaEm && !(m.autorTipo === 'pessoa' && m.autorId === eu.id))
+      .length,
+  }
+}
+
+function criaExecucao(
+  d: Pick<Execucao, 'agenteId' | 'pedido'> &
+    Partial<Pick<Execucao, 'conversaId' | 'threadId' | 'tarefaId' | 'rotinaId' | 'titulo' | 'criadoEm'>>,
+): Execucao {
+  const e: Execucao = {
+    id: novoId('ex'),
+    workspaceId: ws.id,
+    conversaId: null,
+    threadId: null,
+    tarefaId: null,
+    rotinaId: null,
+    titulo: d.titulo ?? resumoDe(d.pedido),
+    estado: 'na_fila',
+    passos: [],
+    tokensEntrada: 0,
+    tokensSaida: 0,
+    erro: null,
+    criadoEm: agora(),
+    atualizadoEm: agora(),
+    ...d,
+  }
+  execucoes.unshift(e)
+  return e
+}
+
+const resumoDe = (t: string) => {
+  const s = t
+    .replace(/@[\p{L}\d_-]+/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return s.length > 60 ? `${s.slice(0, 57)}…` : s || 'Pedido'
+}
+
+function criaTarefa(d: Partial<Tarefa> & { titulo: string }): Tarefa {
+  const t: Tarefa = {
+    id: novoId('tf'),
+    workspaceId: ws.id,
+    numero: tarefas.reduce((x, y) => Math.max(x, y.numero), 0) + 1,
+    descricao: '',
+    estado: 'a_fazer',
+    agenteId: null,
+    criadaPor: eu.id,
+    conversaId: null,
+    criadoEm: agora(),
+    atualizadoEm: agora(),
+    ...d,
+  }
+  tarefas.push(t)
+  return t
+}
+
+function criaRotina(d: Partial<Rotina> & Pick<Rotina, 'agenteId' | 'nome' | 'quando' | 'instrucao'>): Rotina {
+  const r: Rotina = {
+    id: novoId('rt'),
+    workspaceId: ws.id,
+    conversaId: null,
+    ativa: true,
+    proximaEm: d.quando === 'uma vez' ? null : proxima(d.quando, agora(), ws.ajustes.fuso),
+    ultimaEm: null,
+    ultimoEstado: null,
+    criadoEm: agora(),
+    ...d,
+  }
+  rotinas.push(r)
+  return r
+}
+
+const comDescricao = (r: Rotina) => ({
+  ...r,
+  descricao: r.quando === 'uma vez' ? 'uma vez' : descreve(r.quando),
+})
+
+function criaEntrega(
+  a: Agente,
+  caminho: string,
+  titulo: string,
+  conteudo: string,
+  execucaoId: string | null,
+) {
+  disco(a.id).set(caminho, conteudo)
+  const e: Entrega = {
+    id: novoId('en'),
+    workspaceId: ws.id,
+    agenteId: a.id,
+    execucaoId,
+    titulo,
+    formato: caminho.split('.').pop() ?? 'md',
+    caminho,
+    tamanho: new Blob([conteudo]).size,
+    criadoEm: agora(),
+  }
+  entregas.unshift(e)
+  return e
+}
+
+// ---- conteúdo dos arquivos
+
+export function arquivoDeEntrega(id: string) {
+  const e = entregas.find((x) => x.id === id)
+  if (!e) return null
+  return { titulo: e.titulo, caminho: e.caminho, conteudo: disco(e.agenteId).get(e.caminho) ?? '' }
+}
+export function arquivoDeAgente(agenteId: string, caminho: string) {
+  const c = disco(agenteId).get(caminho)
+  return c === undefined ? null : { titulo: caminho.split('/').pop() ?? caminho, caminho, conteudo: c }
+}
+
+// ---- os agentes trabalhando
+
+interface Plano {
+  passos: string[]
+  /** ação que pede aprovação antes de seguir */
+  aprova?: {
+    ferramenta: string
+    titulo: string
+    resumo: string
+    risco: Risco
+    argumentos: Record<string, unknown>
+  }
+  /** o que a ação faz e o texto final */
+  conclui: (e: Execucao, a: Agente) => { texto: string; partes?: Parte[] }
+  textoAntes?: string
+}
+
+const continuacoes = new Map<string, () => void>()
+const paradas = new Set<string>()
+const filas = new Map<string, Promise<void>>()
+
+function enfileira(e: Execucao) {
+  const antes = filas.get(e.agenteId) ?? Promise.resolve()
+  const proxima = antes.then(() => roda(e)).catch(() => {})
+  filas.set(e.agenteId, proxima)
+}
+
+function salva(e: Execucao, d: Partial<Execucao>) {
+  Object.assign(e, d, { atualizadoEm: agora() })
+  avisa({ tipo: 'execucao', execucao: e })
+}
+
+function posta(e: Execucao, a: Agente, texto: string, partes: Parte[]) {
+  if (!e.conversaId) return
+  const m = criaMensagem({
+    conversaId: e.conversaId,
+    threadId: e.threadId,
+    autorTipo: 'agente',
+    autorId: a.id,
+    texto,
+    partes,
+    execucaoId: e.id,
+  })
+  avisa({ tipo: 'mensagem', conversaId: e.conversaId, mensagem: m })
+}
+
+async function anda(e: Execucao, a: Agente, textos: string[]) {
+  for (const t of textos) {
+    if (paradas.has(e.id)) return false
+    const p: Passo = { texto: t, estado: 'rodando', em: agora() }
+    salva(e, { passos: [...e.passos, p] })
+    defineEstado(a, 'trabalhando', t)
+    await espera(700 + Math.random() * 700)
+    if (paradas.has(e.id)) return false
+    salva(e, { passos: e.passos.map((x) => (x === p ? { ...x, estado: 'feito' } : x)) })
+  }
+  return true
+}
+
+async function roda(e: Execucao) {
+  const a = agente(e.agenteId)
+  if (!a || paradas.has(e.id)) return
+  salva(e, { estado: 'rodando' })
+  defineEstado(a, 'pensando', e.titulo)
+  await espera(900 + Math.random() * 600)
+  if (paradas.has(e.id)) return
+
+  const plano = planeja(e, a)
+  if (!(await anda(e, a, plano.passos))) return
+
+  if (plano.aprova && precisaAprovacao(a, plano.aprova.ferramenta, plano.aprova.risco)) {
+    const ap: Aprovacao = {
+      id: novoId('ap'),
+      workspaceId: ws.id,
+      execucaoId: e.id,
+      agenteId: a.id,
+      conversaId: e.conversaId,
+      ferramenta: plano.aprova.ferramenta,
+      argumentos: plano.aprova.argumentos,
+      titulo: plano.aprova.titulo,
+      resumo: plano.aprova.resumo,
+      risco: plano.aprova.risco,
+      estado: 'pendente',
+      decididaPor: null,
+      decididaEm: null,
+      criadoEm: agora(),
+    }
+    aprovacoes.unshift(ap)
+    avisa({ tipo: 'aprovacao', aprovacao: ap })
+    salva(e, {
+      estado: 'esperando',
+      passos: [...e.passos, { texto: ap.titulo, estado: 'esperando', em: agora() }],
+    })
+    posta(e, a, plano.textoAntes ?? 'Preciso do seu ok para continuar.', [
+      { tipo: 'aprovacao', aprovacaoId: ap.id },
+    ])
+    defineEstado(a, 'esperando', ap.titulo)
+    const decisao = await new Promise<'aprovada' | 'recusada'>((r) => {
+      continuacoes.set(e.id, () => r(ap.estado === 'aprovada' ? 'aprovada' : 'recusada'))
+    })
+    continuacoes.delete(e.id)
+    if (paradas.has(e.id)) return
+    salva(e, {
+      estado: 'rodando',
+      passos: e.passos.map((x) =>
+        x.estado === 'esperando' ? { ...x, estado: decisao === 'aprovada' ? 'feito' : 'falhou' } : x,
+      ),
+    })
+    if (decisao === 'recusada') {
+      defineEstado(a, 'pensando', e.titulo)
+      await espera(800)
+      termina(e, a, 'Tudo bem, não fiz. Se quiser outro caminho, é só pedir.', [])
+      return
+    }
+    defineEstado(a, 'trabalhando', plano.aprova.titulo)
+    await espera(1400)
+  }
+  if (paradas.has(e.id)) return
+  const r = plano.conclui(e, a)
+  termina(e, a, r.texto, r.partes ?? [])
+}
+
+function termina(e: Execucao, a: Agente, texto: string, partes: Parte[]) {
+  const entrada = 1800 + Math.round(Math.random() * 5000)
+  const saida = 300 + Math.round(Math.random() * 1500)
+  const comPassos: Parte[] = e.passos.length
+    ? [
+        {
+          tipo: 'passos',
+          itens: e.passos.map((p) => ({ ...p, estado: p.estado === 'rodando' ? 'feito' : p.estado })),
+        },
+        ...partes,
+      ]
+    : partes
+  posta(e, a, texto, comPassos)
+  salva(e, { estado: 'pronta', tokensEntrada: entrada, tokensSaida: saida })
+  defineEstado(a, 'respondeu')
+  if (e.tarefaId) {
+    const t = tarefas.find((x) => x.id === e.tarefaId)
+    if (t) {
+      Object.assign(t, { estado: 'revisao', atualizadoEm: agora() })
+      avisa({ tipo: 'tarefa', tarefa: t })
+    }
+  }
+  if (e.rotinaId) {
+    const r = rotinas.find((x) => x.id === e.rotinaId)
+    if (r) {
+      r.ultimoEstado = 'pronta'
+      avisa({ tipo: 'rotina', rotina: r })
+    }
+  }
+}
+
+function precisaAprovacao(a: Agente, ferramenta: string, risco: Risco) {
+  if (a.sempreAprovado.includes(ferramenta)) return false
+  const regra = ws.ajustes.aprovacoes
+  if (regra === 'nada') return false
+  if (regra === 'escrita') return true
+  return risco !== 'baixo'
+}
+
+const hora = (t: number) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+
+function planeja(e: Execucao, a: Agente): Plano {
+  const pedido = (e.pedido.split(/(?:^|\n)(?:Pedido|Tarefa #\d+|Rotina agendada): /).pop() ?? e.pedido).trim()
+  const baixo = pedido.toLowerCase()
+  const acesso = (g: string): Acesso => a.acessos[g] ?? 'nenhum'
+  const sem = (grupo: string, nome: string): Plano => ({
+    passos: [],
+    conclui: () => ({
+      texto: `Não tenho acesso a ${nome}. Se quiser que eu faça isso, libere em **${a.nome} › Acesso › ${GRUPOS_FERRAMENTAS.find((g) => g.id === grupo)?.nome}**.`,
+    }),
+  })
+
+  if (e.rotinaId) {
+    return {
+      passos: ['Li as instruções da rotina', 'Juntei o que mudou desde a última vez', 'Escrevi o resumo'],
+      conclui: () => ({
+        texto: `Rotina feita às ${hora(agora())}.\n\n- 3 tarefas andaram desde ontem (#2 foi para revisão)\n- 1 aprovação ainda espera você\n- Nenhum erro nas rotinas da noite\n\nSe quiser o detalhe de algum item, me chame na thread.`,
+      }),
+    }
+  }
+
+  if (/\b(rode|roda|rodar|execute|executar|comando|instale|instalar|deploy|build|testes?)\b/.test(baixo)) {
+    if (acesso('comandos') === 'nenhum') return sem('comandos', 'o terminal')
+    const comando =
+      pedido.match(/`([^`]+)`/)?.[1] ??
+      (/\btestes?\b/.test(baixo) ? 'bun test' : /deploy/.test(baixo) ? 'bun run deploy' : 'bun run build')
+    return {
+      passos: ['Abri a pasta do projeto', `Preparei o comando ${comando}`],
+      textoAntes: `Vou rodar \`${comando}\` no meu computador. Como roda programas, preciso do seu ok.`,
+      aprova: {
+        ferramenta: 'rodar_comando',
+        titulo: `Rodar ${comando}`,
+        resumo: `${comando}\n(na pasta do agente)`,
+        risco: 'alto',
+        argumentos: { comando },
+      },
+      conclui: () => ({
+        texto: /test/.test(comando)
+          ? `Rodei \`${comando}\`. Tudo passou:\n\n\`\`\`\n 36 pass\n 0 fail\n 102 expect() calls\nRan 36 tests across 5 files. [612ms]\n\`\`\``
+          : `Rodei \`${comando}\` sem erro:\n\n\`\`\`\n$ ${comando}\nvite v7.2.6 building for production...\n✓ 214 modules transformed.\ndist/index.html   0.62 kB\ndist/assets/index.js  241.18 kB │ gzip: 74.02 kB\n✓ built in 1.84s\n\`\`\``,
+      }),
+    }
+  }
+
+  if (
+    /\b(relat[oó]rio|documento|escreva|escrever|resumo|plano|proposta|ata|briefing|roteiro|arquivo)\b/.test(
+      baixo,
+    )
+  ) {
+    if (acesso('arquivos') !== 'escrever') return sem('arquivos', 'escrita de arquivos')
+    const assunto =
+      resumoDe(pedido)
+        .replace(
+          /^(por favor,?\s*)?(me\s+)?(escreva|escrever|escreve|faça|faz|crie|cria|monte|monta|prepare|prepara|mande|manda)\s+(um|uma|o|a)?\s*/i,
+          '',
+        )
+        .replace(/[.?!…]+$/, '') || 'documento'
+    const titulo = assunto.charAt(0).toUpperCase() + assunto.slice(1)
+    const slug = assunto
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40)
+    const caminho = `${slug || 'documento'}.md`
+    const conteudo = documento(titulo, pedido, a)
+    return {
+      passos: ['Entendi o pedido', 'Juntei o contexto da conversa e das tarefas', `Escrevi ${caminho}`],
+      ...(ws.ajustes.aprovacoes === 'escrita'
+        ? {
+            aprova: {
+              ferramenta: 'escrever_arquivo',
+              titulo: `Escrever ${caminho}`,
+              resumo: `${conteudo.slice(0, 160)}…`,
+              risco: 'baixo' as Risco,
+              argumentos: { caminho },
+            },
+          }
+        : {}),
+      conclui: (ex) => {
+        const en = criaEntrega(a, caminho, titulo, conteudo, ex.id)
+        return {
+          texto: 'Pronto. Deixei o documento como entrega aqui embaixo; ele também fica no meu computador.',
+          partes: [
+            {
+              tipo: 'entrega',
+              entregaId: en.id,
+              titulo: en.titulo,
+              formato: en.formato,
+              resumo: 'Resumo, o que mudou e os próximos passos.',
+            },
+          ],
+        }
+      },
+    }
+  }
+
+  if (/\b(pesquis\w*|concorrent\w*|mercado|compare|comparar|benchmark)\b/.test(baixo)) {
+    if (acesso('web') === 'nenhum') return sem('web', 'internet')
+    return {
+      passos: [
+        'Busquei fontes recentes',
+        'Abri agentes.chat/precos',
+        'Abri exemplo.dev/docs',
+        'Cruzei o que cada um oferece',
+      ],
+      conclui: () => ({
+        texto:
+          'Resumo do que encontrei:\n\n- **agentes.chat** cobra por assento e por agente ativo; forte em canais e aprovações.\n- **Gerenciador Local** roda local primeiro, com computador por agente; fraco em trabalho em equipe.\n- **Construct** foca em automações agendadas; a conversa é secundária.\n\nO espaço livre é juntar as três coisas: conversa de time, computador local e rotinas. Quer que eu transforme isso num documento?',
+      }),
+    }
+  }
+
+  if (/\btarefa\b/.test(baixo)) {
+    if (acesso('tarefas') !== 'escrever') return sem('tarefas', 'tarefas')
+    const titulo = pedido.replace(/^.*?tarefa( para)?:?\s*/i, '').slice(0, 80) || pedido
+    return {
+      passos: ['Criei a tarefa no quadro'],
+      conclui: (ex) => {
+        const t = criaTarefa({
+          titulo: titulo.charAt(0).toUpperCase() + titulo.slice(1),
+          agenteId: a.id,
+          conversaId: ex.conversaId,
+        })
+        avisa({ tipo: 'tarefa', tarefa: t })
+        return { texto: `Criei a tarefa **#${t.numero}** e deixei comigo. Está em Trabalho › Tarefas.` }
+      },
+    }
+  }
+
+  if (/\b(lembr\w*|retorno|volte|depois|amanh[ãa])\b/.test(baixo)) {
+    if (acesso('tarefas') !== 'escrever') return sem('tarefas', 'rotinas')
+    const em = /amanh/.test(baixo)
+      ? new Date(new Date().setHours(9, 0, 0, 0) + DIA).getTime()
+      : agora() + HORA
+    return {
+      passos: ['Marquei um retorno'],
+      conclui: (ex) => {
+        const r = criaRotina({
+          agenteId: a.id,
+          nome: `Retorno: ${resumoDe(pedido)}`,
+          quando: 'uma vez',
+          instrucao: pedido,
+          conversaId: ex.conversaId,
+          proximaEm: em,
+        })
+        avisa({ tipo: 'rotina', rotina: r })
+        return { texto: `Combinado. Volto ${/amanh/.test(baixo) ? 'amanhã às 09:00' : `às ${hora(em)}`}.` }
+      },
+    }
+  }
+
+  if (/\b(pasta|arquivos|computador)\b/.test(baixo)) {
+    const lista = [...disco(a.id).keys()].sort()
+    return {
+      passos: ['Listei minha pasta'],
+      conclui: () => ({
+        texto: lista.length
+          ? `Isto é o que tenho no meu computador:\n\n${lista.map((l) => `- \`${l}\``).join('\n')}`
+          : 'Minha pasta ainda está vazia.',
+      }),
+    }
+  }
+
+  const outro = [...pedido.matchAll(/@([\p{L}\d_-]+)/gu)]
+    .map((m) => agentePorNome(m[1] ?? ''))
+    .find((x) => x && x.id !== a.id)
+  if (outro && acesso('conversas') === 'escrever') {
+    return {
+      passos: [`Chamei ${outro.nome}`],
+      conclui: () => ({
+        texto: `Passei para ${outro.nome}, que cuida de ${outro.funcao.toLowerCase() || 'isso'}. Ela responde aqui mesmo.`,
+      }),
+    }
+  }
+
+  return {
+    passos: [],
+    conclui: () => ({ texto: respostaLivre(a, pedido) }),
+  }
+}
+
+function respostaLivre(a: Agente, pedido: string) {
+  const f = a.funcao.toLowerCase()
+  if (/^(oi|olá|ola|bom dia|boa tarde|boa noite|e aí)\b/i.test(pedido.trim()))
+    return `Oi! Aqui é ${a.nome}, de ${f || 'tudo um pouco'}. Posso escrever documentos, criar tarefas, marcar retornos${a.acessos.comandos !== 'nenhum' ? ', rodar comandos' : ''} e chamar colegas. O que você precisa?`
+  return `Entendi: "${resumoDe(pedido)}". ${
+    f.includes('dev')
+      ? 'Posso abrir uma tarefa, escrever um plano técnico ou rodar os testes. Por onde começo?'
+      : f.includes('pesquisa')
+        ? 'Posso pesquisar fontes e montar um comparativo. Quer que eu comece?'
+        : f.includes('finan')
+          ? 'Posso montar um relatório com os números da semana. Quer?'
+          : 'Posso transformar isso num documento, numa tarefa ou num lembrete. O que fica melhor?'
+  }\n\n_Esta é a versão de demonstração: os agentes seguem roteiros, sem IA de verdade._`
+}
+
+function documento(titulo: string, pedido: string, a: Agente) {
+  const data = new Date().toLocaleDateString('pt-BR')
+  return `# ${titulo}\n\n${a.nome} · ${data}\n\nPedido: ${pedido}\n\n## Resumo\n\nO broto.chat avançou nas três frentes da semana: o motor dos agentes ficou estável, as telas principais estão prontas e o primeiro uso funciona sem nenhuma chave de IA.\n\n## O que mudou\n\n- Aprovações agora param a execução e retomam do mesmo ponto\n- Rotinas aceitam cron e retornos de uma vez só\n- Entregas aparecem como cartão na conversa\n\n## Próximos passos\n\n- Convite por e-mail para o time\n- Conectores (Slack, Gmail)\n- Memória de longo prazo dos agentes\n`
+}
+
+// ---- dados de exemplo
+
+function semeia() {
+  const t0 = agora()
+  const lia = criaAgente(
+    {
+      nome: 'Lia',
+      funcao: 'Braço direito',
+      cor: 'ouro',
+      instrucoes:
+        'Ajude no que for preciso. Organize a semana, escreva documentos curtos e chame o colega certo quando o pedido for de outra área.',
+      provedor: 'anthropic',
+      modelo: 'claude-sonnet-5-5',
+    },
+    t0 - 40 * DIA,
+  )
+  const teo = criaAgente(
+    {
+      nome: 'Teo',
+      funcao: 'Dev',
+      cor: 'bleu',
+      instrucoes:
+        'Cuide do código do broto.chat. Rode os testes antes de dizer que terminou. Nunca faça push sem pedir.',
+      provedor: 'claude-code',
+      modelo: 'padrão',
+      esforco: 'alto',
+      acessos: { comandos: 'escrever', web: 'ler' },
+      sempreAprovado: [],
+    },
+    t0 - 35 * DIA,
+  )
+  const ana = criaAgente(
+    {
+      nome: 'Ana',
+      funcao: 'Pesquisa',
+      cor: 'violet',
+      instrucoes: 'Pesquise concorrentes e referências. Cite sempre as fontes e separe fato de opinião.',
+      provedor: 'anthropic',
+      modelo: 'claude-opus-5-5',
+      esforco: 'alto',
+      acessos: { web: 'escrever' },
+    },
+    t0 - 30 * DIA,
+  )
+  const rui = criaAgente(
+    {
+      nome: 'Rui',
+      funcao: 'Financeiro',
+      cor: 'vert',
+      instrucoes: 'Acompanhe custos de IA e assinaturas. Toda sexta, mande o resumo da semana em #geral.',
+      provedor: 'ollama',
+      modelo: 'qwen2.5',
+      acessos: { web: 'nenhum' },
+    },
+    t0 - 20 * DIA,
+  )
+  const bia = criaAgente(
+    {
+      nome: 'Bia',
+      funcao: 'QA',
+      cor: 'rose',
+      instrucoes:
+        'Teste cada tela nova no celular e no computador. Abra uma tarefa para cada problema, com o passo a passo.',
+      provedor: 'openai',
+      modelo: 'gpt-5-mini',
+      acessos: { comandos: 'ler' },
+    },
+    t0 - 10 * DIA,
+  )
+  const max = criaAgente(
+    {
+      nome: 'Max',
+      funcao: 'Vendas',
+      cor: 'orange',
+      instrucoes: 'Prepare propostas e acompanhe os contatos do mês.',
+      provedor: 'anthropic',
+      modelo: 'claude-haiku-5-5',
+      estado: 'dormindo',
+    },
+    t0 - 6 * DIA,
+  )
+
+  const todos: Participante[] = pessoas.map((p) => ({ tipo: 'pessoa', id: p.id }))
+  const geral = criaConversa(
+    'canal',
+    'geral',
+    [...todos, ...[lia, rui].map((a) => ({ tipo: 'agente' as const, id: a.id }))],
+    {
+      descricao: 'Todo mundo do time',
+      criadoEm: t0 - 40 * DIA,
+    },
+  )
+  const produto = criaConversa(
+    'canal',
+    'produto',
+    [...todos, ...[lia, teo, ana, bia].map((a) => ({ tipo: 'agente' as const, id: a.id }))],
+    { descricao: 'Decisões do produto e do design', criadoEm: t0 - 30 * DIA },
+  )
+  const lancamento = criaConversa(
+    'canal',
+    'lancamento',
+    [...todos, { tipo: 'agente', id: max.id }, { tipo: 'agente', id: ana.id }],
+    {
+      descricao: 'Plano de lançamento do beta',
+      criadoEm: t0 - 8 * DIA,
+    },
+  )
+
+  const m = (
+    conversaId: string,
+    autor: PessoaD | Agente,
+    texto: string,
+    atras: number,
+    extra: { partes?: Parte[]; threadId?: string } = {},
+  ) =>
+    criaMensagem({
+      conversaId,
+      autorTipo: 'workspaceId' in autor ? 'agente' : 'pessoa',
+      autorId: autor.id,
+      texto,
+      criadoEm: t0 - atras,
+      partes: extra.partes ?? [],
+      threadId: extra.threadId ?? null,
+    })
+  const passos = (atras: number, ...t: string[]): Parte => ({
+    tipo: 'passos',
+    itens: t.map((x, i) => ({ texto: x, estado: 'feito', em: t0 - atras + i * 4000 })),
+  })
+  const [marina, caio] = [pessoas[1] as PessoaD, pessoas[2] as PessoaD]
+
+  // execuções passadas (para o uso e o histórico)
+  const historico = (
+    a: Agente,
+    titulo: string,
+    atras: number,
+    estado: Execucao['estado'] = 'pronta',
+    conversaId: string | null = null,
+  ) => {
+    const e = criaExecucao({ agenteId: a.id, pedido: titulo, titulo, conversaId, criadoEm: t0 - atras })
+    Object.assign(e, {
+      estado,
+      tokensEntrada: 1500 + Math.round(Math.random() * 9000),
+      tokensSaida: 200 + Math.round(Math.random() * 2400),
+      atualizadoEm: t0 - atras + 40_000,
+      passos: [{ texto: 'Feito', estado: estado === 'falhou' ? 'falhou' : 'feito', em: t0 - atras }],
+      ...(estado === 'falhou' ? { erro: 'O Ollama não respondeu em 60 s.' } : {}),
+    })
+    return e
+  }
+  const tarefasDia = [
+    ['Resumo da manhã', 'Ata da reunião', 'Organizar a agenda', 'Responder o Caio', 'Plano do beta'],
+    [
+      'Revisar PR do composer',
+      'Corrigir teste do motor',
+      'Rodar o build',
+      'Tela de rotinas',
+      'Atualizar dependências',
+    ],
+    ['Comparar preços', 'Radar de concorrentes', 'Ler docs do Gerenciador Local', 'Fontes sobre aprovações'],
+    ['Fechar custos do dia', 'Conferir assinaturas'],
+    ['Testar tela de tarefas', 'Teste noturno do celular', 'Conferir tema claro'],
+    ['Proposta Acme', 'Lista de contatos do beta'],
+  ]
+  for (let d = 0; d < 7; d++) {
+    for (const [i, a] of [lia, teo, ana, rui, bia, max].entries()) {
+      const vezes = [3, 4, 2, 1, 2, 1][i] ?? 1
+      for (let k = 0; k < vezes; k++) {
+        if (a === max && d < 2) continue
+        historico(
+          a,
+          tarefasDia[i]?.[(d * 3 + k) % (tarefasDia[i]?.length ?? 1)] ?? 'Pedido',
+          d * DIA + (k + 1) * 2 * HORA + i * 7 * MIN,
+          a === rui && d === 3 ? 'falhou' : 'pronta',
+        )
+      }
+    }
+  }
+
+  // #geral
+  m(
+    geral.id,
+    eu,
+    'Bom dia, time! Semana de fechar o beta. Prioridade é o fluxo de aprovação e o celular.',
+    2 * DIA + 3 * HORA,
+  )
+  m(geral.id, marina, 'Combinado. Vou revisar as telas de configurações hoje.', 2 * DIA + 2.8 * HORA)
+  const custos = criaEntrega(
+    rui,
+    'custos-semana.md',
+    'Custos de IA da semana',
+    '# Custos de IA da semana\n\nRui · sexta\n\n| Agente | Execuções | Custo |\n|---|---|---|\n| Teo | 28 | R$ 41,20 |\n| Lia | 21 | R$ 18,90 |\n| Ana | 14 | R$ 33,10 |\n| Bia | 14 | R$ 6,40 |\n| Rui | 7 | R$ 0,00 (Ollama) |\n\nTotal: R$ 99,60, 12% abaixo da semana passada.\n\n## Onde economizar\n\n- Ana usa o modelo maior até em buscas simples\n- Teo roda o build completo a cada teste\n',
+    null,
+  )
+  custos.criadoEm = t0 - 1 * DIA - 5 * HORA
+  m(
+    geral.id,
+    rui,
+    'Resumo de custos da semana: **R$ 99,60**, 12% abaixo da semana passada. A Ana é quem mais gasta por execução.',
+    DIA + 5 * HORA,
+    {
+      partes: [
+        passos(
+          DIA + 5 * HORA,
+          'Li o uso dos últimos 7 dias',
+          'Calculei o custo por agente',
+          'Escrevi custos-semana.md',
+        ),
+        {
+          tipo: 'entrega',
+          entregaId: custos.id,
+          titulo: custos.titulo,
+          formato: 'md',
+          resumo: 'Total de R$ 99,60, com custo por agente e onde economizar.',
+        },
+      ],
+    },
+  )
+  const fio = m(geral.id, caio, '@Lia consegue juntar as decisões da reunião de ontem numa ata?', 5 * HORA)
+  m(geral.id, lia, 'Claro. Escrevi a ata com as 4 decisões e os responsáveis.', 5 * HORA - 2 * MIN, {
+    threadId: fio.id,
+    partes: [
+      passos(
+        5 * HORA,
+        'Li as mensagens de ontem',
+        'Separei decisões e responsáveis',
+        'Escrevi ata-reuniao.md',
+      ),
+    ],
+  })
+  m(geral.id, caio, 'Perfeito, valeu!', 5 * HORA - 6 * MIN, { threadId: fio.id })
+  disco(lia.id).set(
+    'ata-reuniao.md',
+    '# Ata da reunião\n\n## Decisões\n\n- Beta fecha na sexta\n- Ouro só para "precisa de você"\n- Celular entra no beta\n- Convites ficam para depois\n',
+  )
+  m(
+    geral.id,
+    marina,
+    'Subi as novas cores no Figma. Ouro só para o que precisa de você, como combinamos.',
+    40 * MIN,
+  )
+
+  // #produto
+  m(produto.id, eu, '@Ana pesquisa como agentes.chat, Gerenciador Local e Construct mostram as aprovações?', 3 * DIA)
+  m(
+    produto.id,
+    ana,
+    'Pesquisei os três. O agentes.chat é o mais claro: cartão na conversa com aprovar, recusar e aprovar sempre. O Gerenciador Local mostra só no painel lateral, fácil de perder.',
+    3 * DIA - 6 * MIN,
+    {
+      partes: [
+        passos(
+          3 * DIA,
+          'Abri agentes.chat',
+          'Abri exemplo.dev',
+          'Abri construct.computer',
+          'Comparei os fluxos',
+        ),
+      ],
+    },
+  )
+  m(
+    produto.id,
+    marina,
+    'Vamos de cartão na conversa + bloco "Precisa de você" no topo da lista.',
+    3 * DIA - 30 * MIN,
+  )
+  m(
+    produto.id,
+    bia,
+    'Testei o composer no celular: o botão de enviar some atrás do teclado no iPhone. Abri a tarefa #3.',
+    7 * HORA,
+    {
+      partes: [
+        passos(7 * HORA, 'Abri o app no iPhone 15', 'Reproduzi o problema 3 vezes', 'Criei a tarefa #3'),
+      ],
+    },
+  )
+  m(
+    produto.id,
+    teo,
+    'Corrigi com `env(safe-area-inset-bottom)`. Mudança pequena, aqui o antes e depois:',
+    3 * HORA,
+    {
+      partes: [
+        {
+          tipo: 'mudanca',
+          titulo: 'Composer respeita a área segura',
+          antes: 'padding-bottom: 12px',
+          depois: 'padding-bottom: max(12px, env(safe-area-inset-bottom))',
+          motivo: 'No iPhone o teclado cobria o botão de enviar.',
+        },
+      ],
+    },
+  )
+
+  // #lancamento
+  m(lancamento.id, eu, 'Plano: beta fechado com 20 times na primeira semana.', 2 * DIA)
+  m(
+    lancamento.id,
+    max,
+    'Separei uma lista de 32 times que pediram acesso. Quer que eu escreva o convite?',
+    2 * DIA - 20 * MIN,
+  )
+
+  // diretas
+  const dLia = direta(lia)
+  dLia.criadoEm = t0 - 40 * DIA
+  m(
+    dLia.id,
+    lia,
+    `Oi, Enrick! Eu sou a Lia. Posso escrever documentos, organizar tarefas, marcar retornos e chamar outros agentes. Por onde começamos?`,
+    40 * DIA,
+  )
+  m(dLia.id, eu, 'Me lembre amanhã de revisar o contrato com o Caio', 26 * HORA)
+  m(dLia.id, lia, 'Combinado. Volto amanhã às 09:00.', 26 * HORA - MIN, {
+    partes: [passos(26 * HORA, 'Marquei um retorno')],
+  })
+  const plano = criaEntrega(
+    lia,
+    'plano-da-semana.md',
+    'Plano da semana',
+    documento('Plano da semana', 'Organize a semana do beta', lia),
+    null,
+  )
+  plano.criadoEm = t0 - 3 * HORA
+  m(dLia.id, eu, 'Organize a semana do beta num plano', 3 * HORA + 2 * MIN)
+  m(dLia.id, lia, 'Pronto. O plano está aqui embaixo, com o que já mudou e os próximos passos.', 3 * HORA, {
+    partes: [
+      passos(
+        3 * HORA,
+        'Li as tarefas abertas',
+        'Juntei as decisões de #produto',
+        'Escrevi plano-da-semana.md',
+      ),
+      {
+        tipo: 'entrega',
+        entregaId: plano.id,
+        titulo: plano.titulo,
+        formato: 'md',
+        resumo: 'Três frentes da semana e o que vem depois do beta.',
+      },
+    ],
+  })
+  dLia.lidaEm = t0 - 3 * HORA - MIN
+
+  const dTeo = direta(teo)
+  m(dTeo.id, eu, 'Teo, implementa o arrastar e soltar no quadro de tarefas e roda os testes', 25 * MIN)
+  disco(teo.id).set('broto-chat/README.md', '# broto.chat\n\nOnde seus agentes brotam.\n')
+  disco(teo.id).set('broto-chat/package.json', '{\n  "name": "broto-chat",\n  "private": true\n}\n')
+  disco(teo.id).set(
+    'notas/arrastar-e-soltar.md',
+    '# Arrastar e soltar\n\n- usar a API nativa de drag\n- coluna destaca ao passar por cima\n- teclado: setas movem o cartão\n',
+  )
+  disco(teo.id).set(
+    'notas/decisoes.md',
+    '# Decisões técnicas\n\n- SQLite local primeiro\n- SSE em vez de WebSocket\n',
+  )
+
+  const dAna = direta(ana)
+  m(dAna.id, eu, 'Ana, puxa os preços atuais do agentes.chat pela API pública deles', 12 * MIN)
+  disco(ana.id).set(
+    'fontes.md',
+    '# Fontes\n\n- agentes.chat/precos\n- exemplo.dev/docs\n- construct.computer\n',
+  )
+
+  const dRui = direta(rui)
+  m(dRui.id, rui, 'Ajustei minha rotina de custos para sexta às 17h, como você pediu.', 2 * DIA, {
+    partes: [
+      {
+        tipo: 'mudanca',
+        titulo: 'Rotina "Custos da semana"',
+        antes: 'toda segunda às 09:00',
+        depois: 'toda sexta às 17:00',
+        motivo: 'Pedido do Enrick em #geral.',
+      },
+    ],
+  })
+  m(dRui.id, rui, '', 4 * DIA, {
+    partes: [{ tipo: 'erro', texto: 'O Ollama não respondeu em 60 s. Ele está rodando em localhost:11434?' }],
+  })
+  dRui.lidaEm = t0
+
+  const dBia = direta(bia)
+  m(dBia.id, bia, 'Terminei a rodada de testes no celular: 2 problemas, os dois viraram tarefa.', 6 * HORA)
+  dBia.lidaEm = t0 - 7 * HORA
+
+  const dMax = direta(max)
+  m(dMax.id, max, 'Oi! Sou o Max, de vendas. Preparo propostas e acompanho contatos.', 6 * DIA)
+  dMax.lidaEm = t0
+
+  for (const c of [geral, produto, lancamento]) c.lidaEm = t0 - 6 * HORA
+  geral.lidaEm = t0 - 4 * HORA
+
+  // tarefas
+  const tf = (titulo: string, estado: Tarefa['estado'], a: Agente | null, atras: number, descricao = '') => {
+    const t = criaTarefa({
+      titulo,
+      estado,
+      agenteId: a?.id ?? null,
+      descricao,
+      criadoEm: t0 - atras,
+      atualizadoEm: t0 - atras / 2,
+    })
+    return t
+  }
+  tf(
+    'Escrever o convite do beta',
+    'a_fazer',
+    max,
+    2 * DIA,
+    'Tom direto, 3 parágrafos, com o link de cadastro.',
+  )
+  tf('Revisar textos das telas vazias', 'a_fazer', null, DIA)
+  tf(
+    'Botão de enviar some atrás do teclado no iPhone',
+    'feita',
+    teo,
+    7 * HORA,
+    'Passos: abrir conversa no iPhone 15, tocar no composer, o botão some.',
+  )
+  const quadro = tf(
+    'Arrastar e soltar no quadro de tarefas',
+    'fazendo',
+    teo,
+    30 * MIN,
+    'Com teclado também. Rodar os testes antes de mandar.',
+  )
+  tf('Comparar preços dos concorrentes', 'fazendo', ana, 15 * MIN)
+  tf('Relatório de custos de outubro', 'revisao', rui, 3 * DIA)
+  tf('Testar a tela de rotinas no celular', 'a_fazer', bia, 5 * HORA)
+  tf('Ata da reunião de produto', 'feita', lia, 5 * HORA)
+  tf('Plano da semana do beta', 'revisao', lia, 3 * HORA)
+
+  // rotinas
+  const rt = (
+    a: Agente,
+    nome: string,
+    quando: string,
+    instrucao: string,
+    conversaId: string | null,
+    ultima?: number,
+  ) => {
+    const r = criaRotina({ agenteId: a.id, nome, quando, instrucao, conversaId, criadoEm: t0 - 20 * DIA })
+    if (ultima) Object.assign(r, { ultimaEm: t0 - ultima, ultimoEstado: 'pronta' })
+    return r
+  }
+  rt(
+    lia,
+    'Resumo da manhã',
+    '30 8 * * 1-5',
+    'Resuma o que andou desde ontem e o que precisa de mim hoje.',
+    dLia.id,
+    11 * HORA,
+  )
+  rt(
+    rui,
+    'Custos da semana',
+    '0 17 * * 5',
+    'Some o custo de IA por agente e poste em #geral.',
+    geral.id,
+    DIA + 5 * HORA,
+  )
+  rt(
+    bia,
+    'Teste noturno do celular',
+    '0 22 * * *',
+    'Abra as telas principais no celular e registre o que quebrou.',
+    dBia.id,
+    20 * HORA,
+  )
+  rt(
+    ana,
+    'Radar de concorrentes',
+    '0 10 * * 1',
+    'Veja novidades de agentes.chat, Gerenciador Local e Construct.',
+    produto.id,
+  )
+  const desligada = rt(
+    max,
+    'Follow-up de contatos',
+    '0 14 * * 2,4',
+    'Lembre dos contatos sem resposta há 3 dias.',
+    dMax.id,
+  )
+  desligada.ativa = false
+  desligada.proximaEm = null
+  // um retorno que dispara durante a visita
+  criaRotina({
+    agenteId: lia.id,
+    nome: 'Retorno: conferir se o Caio respondeu sobre o contrato',
+    quando: 'uma vez',
+    instrucao: 'Confira se o Caio respondeu sobre o contrato',
+    conversaId: dLia.id,
+    proximaEm: t0 + 3 * MIN,
+  })
+
+  // trabalho em curso: Teo implementando, Ana esperando aprovação
+  const eTeo = criaExecucao({
+    agenteId: teo.id,
+    pedido: 'Implementa o arrastar e soltar no quadro de tarefas e roda os testes',
+    titulo: 'Arrastar e soltar no quadro',
+    conversaId: dTeo.id,
+    tarefaId: quadro.id,
+    criadoEm: t0 - 24 * MIN,
+  })
+  eTeo.estado = 'rodando'
+  eTeo.passos = [
+    { texto: 'Li Trabalho.tsx e o estilo do quadro', estado: 'feito', em: t0 - 23 * MIN },
+    { texto: 'Escrevi o arrastar com a API nativa', estado: 'feito', em: t0 - 15 * MIN },
+    { texto: 'Adicionei o teclado: setas movem o cartão', estado: 'rodando', em: t0 - 4 * MIN },
+  ]
+  teo.estado = 'trabalhando'
+  teo.atividade = 'Adicionei o teclado: setas movem o cartão'
+  teo.estadoDesde = t0 - 24 * MIN
+
+  const eAna = criaExecucao({
+    agenteId: ana.id,
+    pedido: 'Puxa os preços atuais do agentes.chat pela API pública deles',
+    titulo: 'Preços do agentes.chat',
+    conversaId: dAna.id,
+    criadoEm: t0 - 11 * MIN,
+  })
+  eAna.estado = 'esperando'
+  eAna.passos = [
+    { texto: 'Achei a documentação da API', estado: 'feito', em: t0 - 11 * MIN },
+    { texto: 'Chamar api.agentes.chat/v1/planos', estado: 'esperando', em: t0 - 10 * MIN },
+  ]
+  const apAna: Aprovacao = {
+    id: novoId('ap'),
+    workspaceId: ws.id,
+    execucaoId: eAna.id,
+    agenteId: ana.id,
+    conversaId: dAna.id,
+    ferramenta: 'chamar_api',
+    argumentos: { url: 'https://api.agentes.chat/v1/planos', metodo: 'GET' },
+    titulo: 'Chamar api.agentes.chat/v1/planos',
+    resumo: 'GET https://api.agentes.chat/v1/planos\nsem corpo, sem credenciais',
+    risco: 'medio',
+    estado: 'pendente',
+    decididaPor: null,
+    decididaEm: null,
+    criadoEm: t0 - 10 * MIN,
+  }
+  aprovacoes.push(apAna)
+  m(dAna.id, ana, 'Achei a API pública. Vou chamar um endereço de fora, então preciso do seu ok.', 10 * MIN, {
+    partes: [{ tipo: 'aprovacao', aprovacaoId: apAna.id }],
+  }).execucaoId = eAna.id
+  ana.estado = 'esperando'
+  ana.atividade = apAna.titulo
+  ana.estadoDesde = t0 - 10 * MIN
+
+  // auditoria
+  const ev = (tipo: string, resumo: string, atras: number, ator: PessoaD | Agente) =>
+    eventos.push({
+      id: novoId('ev'),
+      workspaceId: ws.id,
+      tipo,
+      atorTipo: 'workspaceId' in ator ? 'agente' : 'pessoa',
+      atorId: ator.id,
+      resumo,
+      dados: {},
+      criadoEm: t0 - atras,
+    })
+  ev('aprovacao.pedida', 'Pediu: Chamar api.agentes.chat/v1/planos', 10 * MIN, ana)
+  ev('tarefa.movida', 'Moveu #4 para Fazendo', 24 * MIN, teo)
+  ev('agente.alterado', 'Mudou acessos de Teo', 2 * HORA, eu)
+  ev('aprovacao.aprovada', 'Aprovou: Rodar bun test', 7 * HORA, marina)
+  ev('entrega.criada', 'Entregou Custos de IA da semana', DIA + 5 * HORA, rui)
+  ev('rotina.alterada', 'Mudou o horário de Custos da semana', 2 * DIA, rui)
+  ev('aprovacao.recusada', 'Recusou: Apagar pasta dist/', 3 * DIA, eu)
+  ev('agente.criado', 'Criou o agente Max', 6 * DIA, eu)
+  ev('agente.criado', 'Criou a agente Bia', 10 * DIA, marina)
+  ev('pessoa.entrou', 'Caio Lima entrou no workspace', 12 * DIA, caio)
+  ev('segredo.salvo', 'Salvou ANTHROPIC_API_KEY', 39 * DIA, eu)
+  ev('workspace.criado', 'Criou o workspace Time Broto', 40 * DIA, eu)
+  eventos.sort((a, b) => b.criadoEm - a.criadoEm)
+
+  // o Teo continua de onde parou
+  setTimeout(async () => {
+    const ok = await anda(eTeo, teo, ['Rodei os testes do quadro', 'Conferi no celular'])
+    if (!ok) return
+    const conteudo =
+      '# Arrastar e soltar\n\nTeo · hoje\n\n- Cartões arrastam entre colunas com a API nativa\n- Setas movem o cartão com o teclado\n- A coluna destaca ao passar por cima\n\nTestes: 36 passaram, 0 falharam.\n'
+    const en = criaEntrega(teo, 'notas/entrega-arrastar.md', 'Arrastar e soltar no quadro', conteudo, eTeo.id)
+    termina(
+      eTeo,
+      teo,
+      'Pronto: o quadro aceita arrastar e soltar, com teclado também. Os 36 testes passaram. Deixei a tarefa em revisão.',
+      [
+        {
+          tipo: 'entrega',
+          entregaId: en.id,
+          titulo: en.titulo,
+          formato: 'md',
+          resumo: 'O que mudou no quadro e o resultado dos testes.',
+        },
+      ],
+    )
+  }, 9000)
+  filas.set(teo.id, espera(16_000))
+  // a Ana espera a decisão
+  filas.set(
+    ana.id,
+    new Promise<void>((fim) => {
+      continuacoes.set(eAna.id, async () => {
+        continuacoes.delete(eAna.id)
+        const aprovada = apAna.estado === 'aprovada'
+        salva(eAna, {
+          estado: 'rodando',
+          passos: eAna.passos.map((p) =>
+            p.estado === 'esperando' ? { ...p, estado: aprovada ? 'feito' : 'falhou' } : p,
+          ),
+        })
+        defineEstado(ana, 'trabalhando', aprovada ? 'Lendo a resposta da API' : 'Procurando outro caminho')
+        await espera(1600)
+        termina(
+          eAna,
+          ana,
+          aprovada
+            ? 'A API respondeu. Planos atuais do agentes.chat:\n\n- **Grátis**: 1 agente, 100 execuções/mês\n- **Time**: R$ 49 por pessoa, agentes ilimitados\n- **Empresa**: sob consulta, com SSO\n\nQuer que eu compare com o nosso plano no documento de preços?'
+            : 'Tudo bem, não chamei a API. Posso ler a página de preços pública no lugar, se preferir.',
+          [],
+        )
+        fim()
+      })
+    }),
+  )
+}
+
+semeia()
+
+// agendador: retornos e rotinas vencidas
+setInterval(() => {
+  for (const r of rotinas) {
+    if (!r.ativa || !r.proximaEm || r.proximaEm > agora()) continue
+    disparaRotina(r)
+  }
+}, 5000)
+
+function disparaRotina(r: Rotina, manual = false) {
+  const a = agente(r.agenteId)
+  if (!a) return
+  const conversaId = r.conversaId ?? direta(a).id
+  const e = criaExecucao({
+    agenteId: a.id,
+    pedido: `Rotina agendada: ${r.instrucao}`,
+    titulo: r.nome,
+    conversaId,
+    rotinaId: r.id,
+  })
+  r.ultimaEm = agora()
+  if (r.quando === 'uma vez') {
+    if (!manual) {
+      r.ativa = false
+      r.proximaEm = null
+    }
+    if (/caio|contrato/i.test(r.instrucao)) {
+      // retorno com resposta própria
+      e.rotinaId = null
+      e.pedido = 'Rotina agendada: confira o contrato'
+    }
+  } else if (!manual) r.proximaEm = proxima(r.quando, agora() + MIN, ws.ajustes.fuso)
+  avisa({ tipo: 'rotina', rotina: r })
+  avisa({ tipo: 'execucao', execucao: e })
+  if (/caio|contrato/i.test(r.instrucao)) {
+    filas.set(
+      a.id,
+      (filas.get(a.id) ?? Promise.resolve()).then(async () => {
+        salva(e, { estado: 'rodando' })
+        defineEstado(a, 'pensando', r.nome)
+        await espera(1200)
+        if (!(await anda(e, a, ['Li as mensagens do Caio em #geral']))) return
+        termina(
+          e,
+          a,
+          'Voltei, como combinado: o Caio ainda não respondeu sobre o contrato. Quer que eu mande um lembrete para ele em #geral?',
+          [],
+        )
+        r.ultimoEstado = 'pronta'
+        avisa({ tipo: 'rotina', rotina: r })
+      }),
+    )
+    return
+  }
+  enfileira(e)
+}
+
+// ---- a API
+
+type Corpo = Record<string, unknown>
+interface Pedido {
+  metodo: string
+  partes: string[]
+  busca: URLSearchParams
+  corpo: Corpo
+}
+
+const exige = <T>(x: T | null | undefined, msg = 'Não encontrado.'): T => {
+  if (x === null || x === undefined) throw new ErroPedido(404, msg)
+  return x
+}
+
+function painel() {
+  return {
+    workspace: ws,
+    cargo: eu.cargo,
+    membros: pessoas.map(({ id, nome, email, cargo }) => ({ id, nome, email, cargo })),
+    agentes: agentes.filter((a) => !a.arquivado),
+    conversas: conversas
+      .map(conversaParaLista)
+      .sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome)),
+    aprovacoes: aprovacoes.filter((a) => a.estado === 'pendente'),
+    provedores: PROVEDORES,
+    grupos: GRUPOS_FERRAMENTAS,
+  }
+}
+
+function conta() {
+  if (!logado) return { pessoa: null, primeiroAcesso: false }
+  const { cargo: _, ...pessoa } = eu
+  return { pessoa, workspaces: [{ ...ws, cargo: eu.cargo }] }
+}
+
+function enviaMensagem(conv: (typeof conversas)[number], texto: string, threadId: string | null) {
+  if (!texto.trim()) throw new ErroPedido(400, 'Escreva alguma coisa.')
+  const m = criaMensagem({
+    conversaId: conv.id,
+    threadId,
+    autorTipo: 'pessoa',
+    autorId: eu.id,
+    texto: texto.trim(),
+  })
+  conv.lidaEm = agora()
+  avisa({ tipo: 'mensagem', conversaId: conv.id, mensagem: m })
+  const alvos = new Map<string, Agente>()
+  if (conv.tipo === 'direta' && conv.agenteId) {
+    const a = agente(conv.agenteId)
+    if (a && !a.arquivado) alvos.set(a.id, a)
+  }
+  for (const [, n] of texto.matchAll(/@([\p{L}\d_-]+)/gu)) {
+    const a = n ? agentePorNome(n) : null
+    if (a) {
+      alvos.set(a.id, a)
+      adicionaParticipante(conv.id, { tipo: 'agente', id: a.id })
+    }
+  }
+  for (const a of alvos.values()) {
+    const e = criaExecucao({ agenteId: a.id, conversaId: conv.id, threadId, pedido: texto })
+    avisa({ tipo: 'execucao', execucao: e })
+    enfileira(e)
+  }
+  return m
+}
+
+function decide(ap: Aprovacao, decisao: 'aprovada' | 'recusada', sempre: boolean) {
+  if (ap.estado !== 'pendente') throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
+  Object.assign(ap, { estado: decisao, decididaPor: eu.id, decididaEm: agora() })
+  avisa({ tipo: 'aprovacao', aprovacao: ap })
+  registra(`aprovacao.${decisao}`, `${decisao === 'aprovada' ? 'Aprovou' : 'Recusou'}: ${ap.titulo}`, {
+    tipo: 'pessoa',
+    id: eu.id,
+  })
+  if (sempre && decisao === 'aprovada') {
+    const a = agente(ap.agenteId)
+    if (a && !a.sempreAprovado.includes(ap.ferramenta)) {
+      a.sempreAprovado = [...a.sempreAprovado, ap.ferramenta]
+      avisa({ tipo: 'agente', agente: a })
+    }
+  }
+  continuacoes.get(ap.execucaoId)?.()
+  return ap
+}
+
+function para(e: Execucao) {
+  if (['pronta', 'falhou', 'parada'].includes(e.estado)) return e
+  paradas.add(e.id)
+  salva(e, { estado: 'parada' })
+  for (const ap of aprovacoes) {
+    if (ap.execucaoId === e.id && ap.estado === 'pendente') {
+      Object.assign(ap, { estado: 'recusada', decididaEm: agora() })
+      avisa({ tipo: 'aprovacao', aprovacao: ap })
+    }
+  }
+  const a = agente(e.agenteId)
+  if (a) defineEstado(a, 'parado')
+  continuacoes.delete(e.id)
+  return e
+}
+
+function trata(p: Pedido): [number, unknown] {
+  const [r0, r1, r2, r3, r4] = p.partes
+  const b = p.corpo
+  const m = p.metodo
+
+  if (r0 === 'health') return [200, { ok: true, versao: 'demo' }]
+  if (r0 === 'conta') {
+    if (!r1) return [200, conta()]
+    if (r1 === 'sair') {
+      logado = false
+      return [200, { ok: true }]
+    }
+    if (r1 === 'entrar' || r1 === 'cadastro') {
+      logado = true
+      return [r1 === 'cadastro' ? 201 : 200, conta()]
+    }
+  }
+  if (r0 !== 'w') throw new ErroPedido(404, 'Não encontrado.')
+  if (!logado) throw new ErroPedido(401, 'Entre na sua conta.')
+  if (r1 !== ws.id) throw new ErroPedido(404, 'Workspace não encontrado.')
+
+  switch (r2) {
+    case undefined:
+      if (m === 'PATCH') {
+        if (typeof b.nome === 'string') ws.nome = b.nome
+        if (b.ajustes) Object.assign(ws.ajustes, b.ajustes)
+        registra('workspace.alterado', 'Mudou os ajustes do workspace', { tipo: 'pessoa', id: eu.id })
+        return [200, ws]
+      }
+      return [200, painel()]
+
+    case 'inicio': {
+      const inicioDoDia = new Date().setHours(0, 0, 0, 0)
+      return [
+        200,
+        {
+          aprovacoes: aprovacoes.filter((a) => a.estado === 'pendente'),
+          ativas: execucoes.filter((e) => ['rodando', 'na_fila', 'esperando'].includes(e.estado)),
+          entregas: entregas.slice(0, 6),
+          rotinas: rotinas
+            .filter(
+              (r) =>
+                (r.proximaEm && r.proximaEm < inicioDoDia + DIA) || (r.ultimaEm && r.ultimaEm >= inicioDoDia),
+            )
+            .map(comDescricao),
+        },
+      ]
+    }
+
+    case 'agentes': {
+      if (!r3) {
+        if (m === 'POST') {
+          const nome = String(b.nome ?? '').trim()
+          if (!nome) throw new ErroPedido(400, 'Dê um nome ao agente.')
+          if (agentePorNome(nome)) throw new ErroPedido(409, `Já existe um agente chamado ${nome}.`)
+          const a = criaAgente({ ...(b as Partial<Agente>), nome })
+          registra('agente.criado', `Criou o agente ${a.nome}`, { tipo: 'pessoa', id: eu.id })
+          avisa({ tipo: 'agente', agente: a })
+          const dm = direta(a)
+          const oi = criaMensagem({
+            conversaId: dm.id,
+            autorTipo: 'agente',
+            autorId: a.id,
+            texto: `Oi! Sou ${a.nome}${a.funcao ? `, de ${a.funcao.toLowerCase()}` : ''}. Me diga o que precisa: posso escrever documentos, criar tarefas e marcar retornos.`,
+          })
+          dm.lidaEm = oi.criadoEm
+          avisa({ tipo: 'conversa', conversa: conversaParaLista(dm) })
+          return [201, { agente: a, conversaId: dm.id }]
+        }
+        return [200, agentes.filter((a) => p.busca.get('arquivados') === '1' || !a.arquivado)]
+      }
+      const a = exige(agente(r3))
+      if (!r4) {
+        if (m === 'PATCH') {
+          const novo = b as Partial<Agente>
+          if (novo.nome && novo.nome.toLowerCase() !== a.nome.toLowerCase() && agentePorNome(novo.nome))
+            throw new ErroPedido(409, `Já existe um agente chamado ${novo.nome}.`)
+          Object.assign(a, novo)
+          registra('agente.alterado', `Mudou ${Object.keys(novo).join(', ')} de ${a.nome}`, {
+            tipo: 'pessoa',
+            id: eu.id,
+          })
+          avisa({ tipo: 'agente', agente: a })
+          return [200, a]
+        }
+        const semana = agora() - 7 * DIA
+        const meus = execucoes.filter((e) => e.agenteId === a.id).sort((x, y) => y.criadoEm - x.criadoEm)
+        const daSemana = meus.filter((e) => e.criadoEm >= semana)
+        return [
+          200,
+          {
+            agente: a,
+            execucoes: meus.slice(0, 20),
+            rotinas: rotinas.filter((r) => r.agenteId === a.id).map(comDescricao),
+            uso: {
+              execucoes: daSemana.length,
+              entrada: daSemana.reduce((x, e) => x + e.tokensEntrada, 0),
+              saida: daSemana.reduce((x, e) => x + e.tokensSaida, 0),
+            },
+          },
+        ]
+      }
+      if (r4 === 'arquivar') {
+        Object.assign(a, { arquivado: true, estado: 'dormindo' })
+        registra('agente.arquivado', `Arquivou ${a.nome}`, { tipo: 'pessoa', id: eu.id })
+        avisa({ tipo: 'agente', agente: a })
+        return [200, a]
+      }
+      if (r4 === 'conversa') return [200, conversaParaLista(direta(a))]
+      if (r4 === 'arquivos') {
+        const pasta = (p.busca.get('pasta') ?? '.').replace(/^\.\/?/, '').replace(/\/$/, '')
+        const pre = pasta ? `${pasta}/` : ''
+        const itens = new Map<string, { nome: string; pasta: boolean; tamanho: number }>()
+        for (const [caminho, conteudo] of disco(a.id)) {
+          if (!caminho.startsWith(pre)) continue
+          const resto = caminho.slice(pre.length)
+          const [primeiro, ...mais] = resto.split('/')
+          if (!primeiro) continue
+          itens.set(
+            primeiro,
+            mais.length
+              ? { nome: primeiro, pasta: true, tamanho: 0 }
+              : { nome: primeiro, pasta: false, tamanho: new Blob([conteudo]).size },
+          )
+        }
+        return [
+          200,
+          [...itens.values()].sort(
+            (x, y) => Number(y.pasta) - Number(x.pasta) || x.nome.localeCompare(y.nome),
+          ),
+        ]
+      }
+      break
+    }
+
+    case 'conversas': {
+      if (!r3) {
+        if (m === 'POST') {
+          const nome = String(b.nome ?? '')
+            .trim()
+            .replace(/^#/, '')
+            .toLowerCase()
+            .replace(/\s+/g, '-')
+          if (!nome) throw new ErroPedido(400, 'Dê um nome ao canal.')
+          const parts: Participante[] = [
+            ...pessoas.map((x) => ({ tipo: 'pessoa' as const, id: x.id })),
+            ...((b.agentes as string[] | undefined) ?? [])
+              .filter((id) => agente(id))
+              .map((id) => ({ tipo: 'agente' as const, id })),
+          ]
+          const c = criaConversa('canal', nome, parts, { descricao: String(b.descricao ?? '') })
+          const lista = conversaParaLista(c)
+          avisa({ tipo: 'conversa', conversa: lista })
+          return [201, lista]
+        }
+        break
+      }
+      const conv = exige(
+        conversas.find((c) => c.id === r3),
+        'Conversa não encontrada.',
+      )
+      if (!r4) {
+        if (m === 'PATCH') {
+          if (typeof b.nome === 'string') conv.nome = b.nome
+          if (typeof b.descricao === 'string') conv.descricao = b.descricao
+          avisa({ tipo: 'conversa', conversa: conversaParaLista(conv) })
+          return [200, conversaParaLista(conv)]
+        }
+        return [200, { conversa: conversaParaLista(conv), participantes: participantes.get(conv.id) ?? [] }]
+      }
+      if (r4 === 'participantes') {
+        const alvo = { tipo: b.tipo as Participante['tipo'], id: String(b.id) }
+        if (b.remover)
+          participantes.set(
+            conv.id,
+            (participantes.get(conv.id) ?? []).filter((x) => !(x.tipo === alvo.tipo && x.id === alvo.id)),
+          )
+        else adicionaParticipante(conv.id, alvo)
+        avisa({ tipo: 'conversa', conversa: conversaParaLista(conv) })
+        return [200, participantes.get(conv.id) ?? []]
+      }
+      if (r4 === 'lida') {
+        conv.lidaEm = agora()
+        return [200, { ok: true }]
+      }
+      if (r4 === 'mensagens') {
+        if (m === 'POST')
+          return [201, enviaMensagem(conv, String(b.texto ?? ''), (b.threadId as string | null) ?? null)]
+        const thread = p.busca.get('thread')
+        const lista = thread
+          ? mensagens.filter((x) => x.conversaId === conv.id && (x.threadId === thread || x.id === thread))
+          : mensagens.filter((x) => x.conversaId === conv.id && !x.threadId).map(comRespostas)
+        return [200, lista.sort((x, y) => x.criadoEm - y.criadoEm).slice(-100)]
+      }
+      break
+    }
+
+    case 'execucoes': {
+      if (!r3) {
+        const estados = p.busca.get('estados')?.split(',').filter(Boolean)
+        return [
+          200,
+          execucoes
+            .filter((e) => !estados || estados.includes(e.estado))
+            .sort((x, y) => y.criadoEm - x.criadoEm)
+            .slice(0, 100),
+        ]
+      }
+      const e = exige(execucoes.find((x) => x.id === r3))
+      if (r4 === 'parar') return [200, para(e)]
+      break
+    }
+
+    case 'aprovacoes': {
+      if (!r3) {
+        const estado = p.busca.get('estado')
+        return [200, aprovacoes.filter((a) => !estado || a.estado === estado)]
+      }
+      const ap = exige(aprovacoes.find((x) => x.id === r3))
+      return [200, decide(ap, b.decisao === 'recusada' ? 'recusada' : 'aprovada', Boolean(b.sempre))]
+    }
+
+    case 'tarefas': {
+      if (!r3) {
+        if (m === 'POST') {
+          const titulo = String(b.titulo ?? '').trim()
+          if (!titulo) throw new ErroPedido(400, 'Dê um título à tarefa.')
+          const t = criaTarefa({
+            titulo,
+            descricao: String(b.descricao ?? ''),
+            agenteId: (b.agenteId as string | null) ?? null,
+          })
+          avisa({ tipo: 'tarefa', tarefa: t })
+          return [201, t]
+        }
+        return [200, [...tarefas].sort((a, b) => b.numero - a.numero)]
+      }
+      const t = exige(tarefas.find((x) => x.id === r3))
+      if (r4 === 'comecar') {
+        const a = agente(t.agenteId ?? '')
+        if (!a) throw new ErroPedido(400, 'Escolha um agente para a tarefa.')
+        const conv = t.conversaId ?? direta(a).id
+        const e = criaExecucao({
+          agenteId: a.id,
+          conversaId: conv,
+          tarefaId: t.id,
+          pedido: `Tarefa #${t.numero}: ${t.titulo}${t.descricao ? `\n\n${t.descricao}` : ''}`,
+          titulo: t.titulo,
+        })
+        Object.assign(t, { estado: 'fazendo', atualizadoEm: agora() })
+        avisa({ tipo: 'tarefa', tarefa: t })
+        avisa({ tipo: 'execucao', execucao: e })
+        enfileira(e)
+        return [201, e]
+      }
+      if (m === 'DELETE') {
+        tarefas.splice(tarefas.indexOf(t), 1)
+        return [200, { ok: true }]
+      }
+      if (m === 'PATCH') {
+        Object.assign(t, b, { atualizadoEm: agora() })
+        avisa({ tipo: 'tarefa', tarefa: t })
+        return [200, t]
+      }
+      break
+    }
+
+    case 'rotinas': {
+      if (!r3) {
+        if (m === 'POST') {
+          const quando = String(b.quando ?? '').trim()
+          if (valida(quando) !== null)
+            throw new ErroPedido(400, 'expressão cron inválida: use 5 campos, como 0 9 * * 1-5')
+          exige(agente(String(b.agenteId)), 'Agente não encontrado.')
+          const r = criaRotina({
+            agenteId: String(b.agenteId),
+            nome: String(b.nome ?? 'Rotina'),
+            quando,
+            instrucao: String(b.instrucao ?? ''),
+            conversaId: (b.conversaId as string | null) ?? null,
+          })
+          avisa({ tipo: 'rotina', rotina: r })
+          return [201, comDescricao(r)]
+        }
+        return [200, rotinas.map(comDescricao)]
+      }
+      const r = exige(rotinas.find((x) => x.id === r3))
+      if (r4 === 'rodar') {
+        disparaRotina(r, true)
+        return [200, { ok: true }]
+      }
+      if (m === 'DELETE') {
+        rotinas.splice(rotinas.indexOf(r), 1)
+        return [200, { ok: true }]
+      }
+      if (m === 'PATCH') {
+        if (b.quando !== undefined && valida(String(b.quando)) !== null)
+          throw new ErroPedido(400, 'expressão cron inválida')
+        Object.assign(r, b)
+        if ((b.quando || b.ativa) && r.quando !== 'uma vez')
+          r.proximaEm = proxima(r.quando, agora(), ws.ajustes.fuso)
+        if (b.ativa === false) r.proximaEm = r.quando === 'uma vez' ? r.proximaEm : null
+        avisa({ tipo: 'rotina', rotina: r })
+        return [200, comDescricao(r)]
+      }
+      break
+    }
+
+    case 'entregas':
+      return [200, entregas.slice(0, 50)]
+
+    case 'provedores':
+      return [
+        200,
+        {
+          segredos: ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OLLAMA_URL'].map((nome) => ({
+            nome,
+            guardado: segredos.has(nome),
+            noAmbiente: false,
+          })),
+          ollama: {
+            url: 'http://localhost:11434',
+            ligado: true,
+            modelos: ['qwen2.5:7b', 'llama3.2:3b', 'mistral:7b'],
+          },
+          claudeCode: { instalado: true },
+        },
+      ]
+
+    case 'segredos': {
+      const nome = exige(r3)
+      if (m === 'DELETE') segredos.delete(nome)
+      else {
+        segredos.add(nome)
+        registra('segredo.salvo', `Salvou ${nome}`, { tipo: 'pessoa', id: eu.id })
+      }
+      return [200, { ok: true }]
+    }
+
+    case 'uso': {
+      const dias = Math.min(90, Number(p.busca.get('dias') ?? 7) || 7)
+      const desde = agora() - dias * DIA
+      const por = new Map<string, { agenteId: string; execucoes: number; entrada: number; saida: number }>()
+      for (const e of execucoes) {
+        if (e.criadoEm < desde) continue
+        const u = por.get(e.agenteId) ?? { agenteId: e.agenteId, execucoes: 0, entrada: 0, saida: 0 }
+        u.execucoes++
+        u.entrada += e.tokensEntrada
+        u.saida += e.tokensSaida
+        por.set(e.agenteId, u)
+      }
+      return [200, [...por.values()]]
+    }
+
+    case 'auditoria':
+      return [200, eventos.slice(0, 200)]
+  }
+  throw new ErroPedido(404, 'Não encontrado.')
+}
+
+/** Responde a um pedido /api/... como o servidor de verdade. */
+export async function responde(metodo: string, url: string, corpoTxt: string | null): Promise<Response> {
+  const u = new URL(url, 'http://demo')
+  const partes = u.pathname
+    .replace(/^\/api\/?/, '')
+    .split('/')
+    .filter(Boolean)
+    .map(decodeURIComponent)
+  let corpo: Corpo = {}
+  try {
+    corpo = corpoTxt ? (JSON.parse(corpoTxt) as Corpo) : {}
+  } catch {
+    // corpo inválido: fica vazio
+  }
+  await espera(60 + Math.random() * 120)
+  try {
+    const [status, dados] = trata({ metodo: metodo.toUpperCase(), partes, busca: u.searchParams, corpo })
+    return new Response(JSON.stringify(dados), { status, headers: { 'content-type': 'application/json' } })
+  } catch (e) {
+    const status = e instanceof ErroPedido ? e.status : 500
+    const msg = e instanceof ErroPedido ? e.message : 'Algo deu errado do nosso lado.'
+    if (!(e instanceof ErroPedido)) console.error(e)
+    return new Response(JSON.stringify({ erro: msg }), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+}

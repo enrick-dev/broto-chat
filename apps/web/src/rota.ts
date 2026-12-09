@@ -1,27 +1,36 @@
 import { useSyncExternalStore } from 'react'
 
-/** Roteador mínimo sobre o history do navegador. */
+/**
+ * Roteador mínimo. No navegador usa o history; na demonstração (VITE_ROTA=memoria), onde a
+ * página roda num quadro isolado, guarda o caminho em memória.
+ */
+const memoria = import.meta.env.VITE_ROTA === 'memoria'
+let atual = '/'
 const ouvintes = new Set<() => void>()
 const avisa = () => {
   for (const o of ouvintes) o()
 }
-window.addEventListener('popstate', avisa)
+if (!memoria) window.addEventListener('popstate', avisa)
+
+const caminhoAtual = () => (memoria ? atual.split('?')[0] || '/' : location.pathname)
 
 export function vai(caminho: string, substitui = false) {
-  if (caminho === location.pathname + location.search) return
-  if (substitui) history.replaceState(null, '', caminho)
-  else history.pushState(null, '', caminho)
+  if (memoria) {
+    if (caminho === atual) return
+    atual = caminho
+  } else {
+    if (caminho === location.pathname + location.search) return
+    if (substitui) history.replaceState(null, '', caminho)
+    else history.pushState(null, '', caminho)
+  }
   avisa()
 }
 
 export function useCaminho() {
-  return useSyncExternalStore(
-    (f) => {
-      ouvintes.add(f)
-      return () => ouvintes.delete(f)
-    },
-    () => location.pathname,
-  )
+  return useSyncExternalStore((f) => {
+    ouvintes.add(f)
+    return () => ouvintes.delete(f)
+  }, caminhoAtual)
 }
 
 /** Confere um caminho contra um padrão como /w/:ws/c/:id. */
