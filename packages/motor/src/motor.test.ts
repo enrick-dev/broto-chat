@@ -100,6 +100,14 @@ describe('motor', () => {
     expect(db.execucao(e.id)?.passos.some((x) => x.estado === 'falhou')).toBe(true)
   })
 
+  test('o demo olha só o pedido, não a conversa anterior', async () => {
+    const { db, motor, pede, w, p, conversa } = prepara()
+    db.criaMensagem({ conversaId: conversa.id, autorTipo: 'pessoa', autorId: p.id, texto: 'rode `ls`' })
+    pede('oi de novo')
+    await motor.ocioso()
+    expect(db.aprovacoes(w.id)).toHaveLength(0)
+  })
+
   test('sem acesso a comandos, a ferramenta nem aparece', async () => {
     const { db, motor, pede, agente, w } = prepara()
     db.atualizaAgente(agente.id, { acessos: { ...agente.acessos, comandos: 'nenhum' } })
