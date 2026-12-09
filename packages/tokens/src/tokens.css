@@ -11,16 +11,16 @@
   --sucesso: #3f9a6b;
   --erro: #d9573b;
 
-  --fonte-marca: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
-  --fonte-texto: 'Inter', system-ui, sans-serif;
-  --fonte-codigo: 'JetBrains Mono', ui-monospace, monospace;
+  --fonte-marca: "Bricolage Grotesque", "Inter", system-ui, sans-serif;
+  --fonte-texto: "Inter", system-ui, sans-serif;
+  --fonte-codigo: "JetBrains Mono", ui-monospace, monospace;
 
   --raio-p: 8px;
   --raio-m: 12px;
   --raio-g: 20px;
 }
 
-:root[data-tema='escuro'] {
+:root[data-tema="escuro"] {
   --tinta: #fbf3df;
   --tinta-suave: #c9b896;
   --papel: #17120b;

@@ -14,7 +14,7 @@ export const esquema = z.object({
   /** segredo-mestre: as chaves de cifra derivam dele */
   BROTO_SECRET: z.string().min(32).optional(),
   /** pasta do front já compilado, servida pelo servidor em produção */
-  WEB_DIR: z.string().optional()
+  WEB_DIR: z.string().optional(),
 })
 
 export type Config = z.infer<typeof esquema>
