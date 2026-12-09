@@ -42,8 +42,11 @@ export function demo(): Provedor {
         return r(`Feito. ${res[0]?.conteudo.slice(0, 300) ?? ''}`)
       }
 
+      // o primeiro turno traz a conversa recente antes do pedido; só o pedido importa aqui
       const pedido =
-        ultimo.papel === 'usuario' ? (ultimo.texto.split('Pedido:').pop() ?? ultimo.texto).trim() : ''
+        ultimo.papel === 'usuario'
+          ? (ultimo.texto.split(/(?:^|\n)(?:Pedido|Tarefa|Rotina agendada): /).pop() ?? '').trim()
+          : ''
       const baixo = pedido.toLowerCase()
       const crase = pedido.match(/`([^`]+)`/)?.[1]
 
