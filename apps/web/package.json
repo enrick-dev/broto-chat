@@ -11,7 +11,8 @@
   "dependencies": {
     "@broto/tokens": "workspace:*",
     "react": "19.2.1",
-    "react-dom": "19.2.1"
+    "react-dom": "19.2.1",
+    "@broto/tipos": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "19.2.7",

@@ -26,6 +26,7 @@
       "name": "@broto/web",
       "version": "0.0.0",
       "dependencies": {
+        "@broto/tipos": "workspace:*",
         "@broto/tokens": "workspace:*",
         "react": "19.2.1",
         "react-dom": "19.2.1",
