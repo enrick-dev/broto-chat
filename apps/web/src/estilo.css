@@ -650,8 +650,12 @@ kbd {
 .item-canal {
   color: var(--texto-suave);
 }
-.item-canal span {
+.item-canal span:not(.nao-lidas) {
   flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .item-canal.forte,
 .item-canal.sel {
@@ -1306,6 +1310,54 @@ kbd {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.cartao-mudanca {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--linha);
+  background: var(--superficie);
+  border-radius: 12px;
+  max-width: 620px;
+  font-size: 13px;
+}
+.cartao-mudanca.desfeita {
+  opacity: 0.6;
+}
+.mudanca-titulo {
+  font-weight: 600;
+  color: var(--texto);
+}
+.mudanca-linha {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.mudanca-linha > span {
+  color: var(--texto-fraco);
+  font-size: 12px;
+}
+.mudanca-linha code {
+  font-family: var(--fonte-codigo);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.mudanca-linha.antes code {
+  color: var(--texto-suave);
+  background: color-mix(in srgb, var(--erro) 8%, transparent);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--erro) 50%, transparent);
+}
+.mudanca-linha.depois code {
+  color: var(--texto);
+  background: color-mix(in srgb, var(--pronto) 10%, transparent);
+}
+.mudanca-motivo {
+  color: var(--texto-suave);
 }
 .cartao-erro {
   display: flex;
