@@ -38,6 +38,7 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
   const [rotinas, setRotinas] = useState<RotinaD[]>([])
   const [uso, setUso] = useState({ execucoes: 0, entrada: 0, saida: 0 })
   const [menu, setMenu] = useState(false)
+  const [confirmaArquivo, setConfirmaArquivo] = useState(false)
 
   useEffect(() => {
     const carrega = () =>
@@ -92,7 +93,10 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
             type="button"
             className="botao-icone"
             aria-label="Mais ações"
-            onClick={() => setMenu((v) => !v)}
+            onClick={() => {
+              setMenu((v) => !v)
+              setConfirmaArquivo(false)
+            }}
           >
             <Icone nome="pontos" tamanho={17} />
           </button>
@@ -121,13 +125,18 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
                   type="button"
                   className="perigo"
                   onClick={async () => {
+                    // dois cliques: o primeiro pede confirmação no próprio menu
+                    if (!confirmaArquivo) {
+                      setConfirmaArquivo(true)
+                      return
+                    }
                     setMenu(false)
-                    if (!confirm(`Arquivar ${agente.nome}? Ele para de trabalhar e sai da lista.`)) return
                     await api.arquiva(ws, agente.id)
                     vai(`/w/${ws}`)
                   }}
                 >
-                  <Icone nome="lixo" tamanho={15} /> Arquivar {agente.nome}
+                  <Icone nome="lixo" tamanho={15} />{' '}
+                  {confirmaArquivo ? `Sim, arquivar (ele para de trabalhar)` : `Arquivar ${agente.nome}`}
                 </button>
               )}
             </div>

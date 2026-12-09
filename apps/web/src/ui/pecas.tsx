@@ -3,7 +3,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useEstado } from '../store'
 import { Broto } from './Broto'
-import { Botao, Etiqueta, hora, iniciais } from './base'
+import { Botao, Etiqueta, hora, horaMensagem, iniciais } from './base'
 import { Icone } from './Icone'
 import { Texto } from './Texto'
 
@@ -102,6 +102,26 @@ export function CartaoEntrega({ parte }: { parte: Extract<Parte, { tipo: 'entreg
   )
 }
 
+/** O que um agente mudou sozinho (numa configuração, numa rotina), com antes e depois. */
+export function CartaoMudanca({ parte }: { parte: Extract<Parte, { tipo: 'mudanca' }> }) {
+  return (
+    <div className={`cartao-mudanca ${parte.desfeita ? 'desfeita' : ''}`}>
+      <span className="mudanca-titulo">
+        {parte.desfeita ? 'Mudança desfeita' : 'Mudou'}: {parte.titulo}
+      </span>
+      <span className="mudanca-linha antes">
+        <span>antes</span>
+        <code>{parte.antes}</code>
+      </span>
+      <span className="mudanca-linha depois">
+        <span>depois</span>
+        <code>{parte.depois}</code>
+      </span>
+      {parte.motivo && <span className="mudanca-motivo">{parte.motivo}</span>}
+    </div>
+  )
+}
+
 export function Passos({ itens, aberto: inicial }: { itens: Passo[]; aberto: boolean }) {
   const [aberto, setAberto] = useState(inicial)
   const icone = { feito: 'ok', rodando: 'relogio', falhou: 'x', esperando: 'cadeado' }
@@ -184,7 +204,7 @@ export function Mensagem({
         {!agrupada && (
           <header>
             <span className="autor">{nome}</span>
-            <time dateTime={new Date(m.criadoEm).toISOString()}>{hora(m.criadoEm)}</time>
+            <time dateTime={new Date(m.criadoEm).toISOString()}>{horaMensagem(m.criadoEm)}</time>
           </header>
         )}
         {m.texto && <Texto texto={m.texto} nomes={eu ? [eu] : []} />}
@@ -195,6 +215,7 @@ export function Mensagem({
             const ap = aprovacoes.find((a) => a.id === p.aprovacaoId)
             return ap ? <CartaoAprovacao key={i} aprovacao={ap} /> : null
           }
+          if (p.tipo === 'mudanca') return <CartaoMudanca key={i} parte={p} />
           if (p.tipo === 'erro')
             return (
               <div key={i} className="cartao-erro">

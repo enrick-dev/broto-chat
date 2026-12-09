@@ -158,6 +158,14 @@ export function quando(t: number) {
 export function hora(t: number) {
   return new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 }
+/** Hora de uma mensagem: só a hora se for de hoje, "ontem" ou a data antes disso. */
+export function horaMensagem(t: number) {
+  const d = new Date(t)
+  const hoje = new Date().setHours(0, 0, 0, 0)
+  if (t >= hoje) return hora(t)
+  if (t >= hoje - 86_400_000) return `ontem, ${hora(t)}`
+  return `${d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '')}, ${hora(t)}`
+}
 export function duracao(desde: number) {
   const s = Math.max(0, Math.round((Date.now() - desde) / 1000))
   if (s < 60) return `${s} s`
