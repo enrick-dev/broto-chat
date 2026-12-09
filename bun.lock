@@ -47,6 +47,14 @@
         "@broto/tipos": "workspace:*",
       },
     },
+    "packages/motor": {
+      "name": "@broto/motor",
+      "version": "0.0.0",
+      "dependencies": {
+        "@broto/db": "workspace:*",
+        "@broto/tipos": "workspace:*",
+      },
+    },
     "packages/tipos": {
       "name": "@broto/tipos",
       "version": "0.0.0",
@@ -116,6 +124,8 @@
     "@broto/config": ["@broto/config@workspace:packages/config"],
 
     "@broto/db": ["@broto/db@workspace:packages/db"],
+
+    "@broto/motor": ["@broto/motor@workspace:packages/motor"],
 
     "@broto/server": ["@broto/server@workspace:apps/server"],
 
