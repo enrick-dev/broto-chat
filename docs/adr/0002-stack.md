@@ -10,7 +10,7 @@
 | Runtime e pacotes | Bun, com workspaces (`apps/*`, `packages/*`) |
 | API | Hono; tempo real com o WebSocket nativo do Bun |
 | Front | Vite + React (como agentes.chat e Construct) |
-| Banco | Postgres com pgvector (quando entrar o pacote `db`) |
+| Banco | SQLite local (ver 0004); Postgres como adaptador futuro |
 | Filas | outbox no próprio Postgres, sem Redis no começo |
 | Lint e formato | Biome |
 | Testes | `bun test`, sem rede e sem banco externo |
