@@ -1,0 +1,92 @@
+import { type FormEvent, useState } from 'react'
+import { api } from '../api'
+import { muda } from '../store'
+import { Botao, Campo } from '../ui/base'
+
+export function Entrar({ primeiroAcesso }: { primeiroAcesso: boolean }) {
+  const [modo, setModo] = useState<'entrar' | 'cadastro'>(primeiroAcesso ? 'cadastro' : 'entrar')
+  const [nome, setNome] = useState('')
+  const [email, setEmail] = useState('')
+  const [senha, setSenha] = useState('')
+  const [workspace, setWorkspace] = useState('')
+  const [erro, setErro] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+
+  const envia = async (e: FormEvent) => {
+    e.preventDefault()
+    setErro('')
+    setOcupado(true)
+    try {
+      const conta =
+        modo === 'entrar'
+          ? await api.entrar({ email, senha })
+          : await api.cadastro({ nome, email, senha, ...(workspace.trim() ? { workspace } : {}) })
+      muda(() => ({ conta }))
+    } catch (x) {
+      setErro((x as Error).message)
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  return (
+    <main className="entrar">
+      <div className="entrar-marca">
+        <broto-pet size={160} state={ocupado ? 'pensando' : 'idle'} follow color="ouro" />
+        <h1>broto.chat</h1>
+        <p>Seu time e seus agentes, na mesma conversa. Roda na sua máquina.</p>
+      </div>
+      <form className="entrar-form" onSubmit={envia}>
+        <h2>{modo === 'entrar' ? 'Entrar' : primeiroAcesso ? 'Comece por aqui' : 'Criar conta'}</h2>
+        {modo === 'cadastro' && (
+          <Campo rotulo="Seu nome">
+            <input value={nome} onChange={(e) => setNome(e.target.value)} required autoComplete="name" />
+          </Campo>
+        )}
+        <Campo rotulo="E-mail">
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            autoComplete="email"
+          />
+        </Campo>
+        <Campo rotulo="Senha" {...(modo === 'cadastro' ? { dica: 'Pelo menos 8 caracteres.' } : {})}>
+          <input
+            type="password"
+            value={senha}
+            onChange={(e) => setSenha(e.target.value)}
+            required
+            minLength={modo === 'cadastro' ? 8 : 1}
+            autoComplete={modo === 'entrar' ? 'current-password' : 'new-password'}
+          />
+        </Campo>
+        {modo === 'cadastro' && (
+          <Campo rotulo="Nome do time" dica="Opcional. Dá para mudar depois.">
+            <input
+              value={workspace}
+              onChange={(e) => setWorkspace(e.target.value)}
+              placeholder="Estúdio Norte"
+            />
+          </Campo>
+        )}
+        {erro && (
+          <p className="erro-texto" role="alert">
+            {erro}
+          </p>
+        )}
+        <Botao tipo="principal" type="submit" disabled={ocupado}>
+          {modo === 'entrar' ? 'Entrar' : 'Criar e entrar'}
+        </Botao>
+        <button
+          type="button"
+          className="link-botao"
+          onClick={() => setModo(modo === 'entrar' ? 'cadastro' : 'entrar')}
+        >
+          {modo === 'entrar' ? 'Ainda não tem conta? Criar uma' : 'Já tem conta? Entrar'}
+        </button>
+      </form>
+    </main>
+  )
+}
