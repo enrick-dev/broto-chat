@@ -1,0 +1,488 @@
+import type { AjustesWorkspace, Evento } from '@broto/tipos'
+import { useCallback, useEffect, useState } from 'react'
+import { api, type Provedores } from '../api'
+import { vai } from '../rota'
+import { recarrega, useEstado } from '../store'
+import { Broto } from '../ui/Broto'
+import { Botao, Etiqueta, Interruptor, quando, Segmentado } from '../ui/base'
+import { Icone } from '../ui/Icone'
+
+const SECOES: [string, string, string][] = [
+  ['geral', 'Geral', 'ajustes'],
+  ['provedores', 'Provedores de IA', 'ia'],
+  ['pessoas', 'Pessoas', 'agente'],
+  ['uso', 'Uso', 'trabalho'],
+  ['auditoria', 'Auditoria', 'cadeado'],
+]
+
+export type Tema = 'sistema' | 'escuro' | 'claro'
+export function aplicaTema(t: Tema) {
+  if (t === 'sistema') document.documentElement.removeAttribute('data-tema')
+  else document.documentElement.setAttribute('data-tema', t)
+}
+export const temaSalvo = (): Tema => {
+  try {
+    return (localStorage.getItem('broto-tema') as Tema | null) ?? 'escuro'
+  } catch {
+    return 'escuro'
+  }
+}
+
+export function Ajustes({ secao }: { secao: string }) {
+  const ws = useEstado((e) => e.ws) as string
+  return (
+    <div className="ajustes">
+      <nav className="ajustes-menu" aria-label="Configurações">
+        <h1>Configurações</h1>
+        {SECOES.map(([k, t, i]) => (
+          <a
+            key={k}
+            href={`/w/${ws}/ajustes/${k}`}
+            className={secao === k ? 'sel' : ''}
+            aria-current={secao === k ? 'page' : undefined}
+            onClick={(e) => {
+              e.preventDefault()
+              vai(`/w/${ws}/ajustes/${k}`)
+            }}
+          >
+            <Icone nome={i} tamanho={16} /> {t}
+          </a>
+        ))}
+      </nav>
+      <div className="ajustes-conteudo">
+        {secao === 'geral' && <Geral />}
+        {secao === 'provedores' && <ProvedoresSecao />}
+        {secao === 'pessoas' && <Pessoas />}
+        {secao === 'uso' && <Uso />}
+        {secao === 'auditoria' && <Auditoria />}
+      </div>
+    </div>
+  )
+}
+
+function Linha({ titulo, texto, children }: { titulo: string; texto: string; children: React.ReactNode }) {
+  return (
+    <div className="linha-ajuste">
+      <div className="item-textos">
+        <span className="item-nome">{titulo}</span>
+        <span className="item-sub">{texto}</span>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function Geral() {
+  const painel = useEstado((e) => e.painel)
+  const [nome, setNome] = useState(painel?.workspace.nome ?? '')
+  const [tema, setTema] = useState<Tema>(temaSalvo())
+  const [erro, setErro] = useState('')
+  if (!painel) return null
+  const ws = painel.workspace
+  const pode = painel.cargo !== 'membro'
+  const ajusta = async (d: { nome?: string; ajustes?: Partial<AjustesWorkspace> }) => {
+    setErro('')
+    try {
+      await api.ajusta(ws.id, d)
+      await recarrega()
+    } catch (e) {
+      setErro((e as Error).message)
+    }
+  }
+  return (
+    <>
+      <header className="ajustes-topo">
+        <h2>Geral</h2>
+        <p className="discreto">Vale para todo o {ws.nome}.</p>
+      </header>
+      {erro && <p className="erro-texto">{erro}</p>}
+      <section className="grupo-ajustes">
+        <h3>Identidade</h3>
+        <div className="cartao lista-ajustes">
+          <Linha titulo="Nome do workspace" texto="Aparece no topo da lista.">
+            <form
+              className="linha"
+              onSubmit={(e) => {
+                e.preventDefault()
+                ajusta({ nome })
+              }}
+            >
+              <input
+                value={nome}
+                onChange={(e) => setNome(e.target.value)}
+                disabled={!pode}
+                aria-label="Nome do workspace"
+              />
+              {nome !== ws.nome && (
+                <Botao pequeno type="submit">
+                  Salvar
+                </Botao>
+              )}
+            </form>
+          </Linha>
+          <Linha titulo="Tema" texto="Escuro é o padrão do app. Fica salvo neste navegador.">
+            <Segmentado<Tema>
+              rotulo="Tema"
+              valor={tema}
+              opcoes={[
+                { valor: 'sistema', texto: 'Sistema' },
+                { valor: 'escuro', texto: 'Escuro' },
+                { valor: 'claro', texto: 'Claro' },
+              ]}
+              muda={(t) => {
+                setTema(t)
+                aplicaTema(t)
+                try {
+                  localStorage.setItem('broto-tema', t)
+                } catch {
+                  // sem armazenamento: o tema vale até recarregar
+                }
+              }}
+            />
+          </Linha>
+          <Linha titulo="Fuso horário" texto="Usado pelas rotinas.">
+            <select
+              value={ws.ajustes.fuso}
+              disabled={!pode}
+              onChange={(e) => ajusta({ ajustes: { fuso: e.target.value } })}
+              aria-label="Fuso horário"
+            >
+              {[
+                'America/Sao_Paulo',
+                'America/Maceio',
+                'America/Manaus',
+                'America/Fortaleza',
+                'America/Belem',
+                'America/Cuiaba',
+                'America/Rio_Branco',
+                'America/Noronha',
+                'Europe/Lisbon',
+                'UTC',
+              ].map((f) => (
+                <option key={f} value={f}>
+                  {f.replace('America/', '').replace('_', ' ')}
+                </option>
+              ))}
+            </select>
+          </Linha>
+        </div>
+      </section>
+      <section className="grupo-ajustes">
+        <h3>Agentes</h3>
+        <div className="cartao lista-ajustes">
+          <Linha titulo="Aprovações" texto="O que pede o seu ok antes de acontecer.">
+            <select
+              value={ws.ajustes.aprovacoes}
+              disabled={!pode}
+              onChange={(e) =>
+                ajusta({ ajustes: { aprovacoes: e.target.value as AjustesWorkspace['aprovacoes'] } })
+              }
+              aria-label="Aprovações"
+            >
+              <option value="arriscado">Só o arriscado</option>
+              <option value="escrita">Tudo o que escreve</option>
+              <option value="nada">Nada</option>
+            </select>
+          </Linha>
+          <Linha
+            titulo="Como os agentes falam com você"
+            texto="Simples evita termos técnicos; técnico mostra comandos e caminhos."
+          >
+            <Segmentado
+              rotulo="Linguagem"
+              valor={ws.ajustes.linguagem}
+              opcoes={[
+                { valor: 'simples', texto: 'Simples' },
+                { valor: 'tecnica', texto: 'Técnico' },
+              ]}
+              muda={(v) => pode && ajusta({ ajustes: { linguagem: v } })}
+            />
+          </Linha>
+          <Linha titulo="Mostrar “Como fiz” aberto" texto="Por padrão, os passos do agente ficam recolhidos.">
+            <Interruptor
+              rotulo="Como fiz aberto"
+              ligado={ws.ajustes.comoFizAberto}
+              muda={(v) => pode && ajusta({ ajustes: { comoFizAberto: v } })}
+            />
+          </Linha>
+        </div>
+      </section>
+    </>
+  )
+}
+
+const NOMES: Record<string, [string, string]> = {
+  ANTHROPIC_API_KEY: ['Anthropic', 'Chave da API (sk-ant-…) para os modelos Claude.'],
+  OPENAI_API_KEY: ['OpenAI', 'Chave da API para modelos GPT ou serviços compatíveis.'],
+  OPENAI_BASE_URL: ['Endereço compatível com OpenAI', 'Opcional: OpenRouter, Groq, LM Studio…'],
+  OLLAMA_URL: ['Endereço do Ollama', 'Padrão: http://localhost:11434'],
+}
+
+function ProvedoresSecao() {
+  const ws = useEstado((e) => e.ws) as string
+  const cargo = useEstado((e) => e.painel?.cargo)
+  const [p, setP] = useState<Provedores | null>(null)
+  const [editando, setEditando] = useState<string | null>(null)
+  const [valor, setValor] = useState('')
+  const [erro, setErro] = useState('')
+  const carrega = useCallback(
+    () =>
+      api
+        .provedores(ws)
+        .then(setP)
+        .catch(() => {}),
+    [ws],
+  )
+  useEffect(() => {
+    carrega()
+  }, [carrega])
+  const salva = async (nome: string) => {
+    setErro('')
+    try {
+      await api.salvaSegredo(ws, nome, valor)
+      setEditando(null)
+      setValor('')
+      carrega()
+    } catch (e) {
+      setErro((e as Error).message)
+    }
+  }
+  return (
+    <>
+      <header className="ajustes-topo">
+        <h2>Provedores de IA</h2>
+        <p className="discreto">Quem pensa pelos agentes. Os locais rodam na sua máquina, sem nuvem.</p>
+      </header>
+      <section className="grupo-ajustes">
+        <h3>Na sua máquina</h3>
+        <div className="cartao lista-ajustes">
+          <Linha
+            titulo="Ollama"
+            texto={
+              p?.ollama.ligado
+                ? `Ligado em ${p.ollama.url} · ${p.ollama.modelos.join(', ') || 'nenhum modelo baixado'}`
+                : `Não encontrei em ${p?.ollama.url ?? '…'}. Instale em ollama.com e rode “ollama pull llama3.2”.`
+            }
+          >
+            <Etiqueta papel={p?.ollama.ligado ? 'pronto' : 'neutro'}>
+              {p?.ollama.ligado ? 'ligado' : 'desligado'}
+            </Etiqueta>
+          </Linha>
+          <Linha
+            titulo="Claude Code"
+            texto={
+              p?.claudeCode.instalado
+                ? 'O CLI está instalado: agentes podem rodar com ele, na pasta de cada um.'
+                : 'Instale o Claude Code CLI para usar sua assinatura nos agentes.'
+            }
+          >
+            <Etiqueta papel={p?.claudeCode.instalado ? 'pronto' : 'neutro'}>
+              {p?.claudeCode.instalado ? 'instalado' : 'não instalado'}
+            </Etiqueta>
+          </Linha>
+        </div>
+      </section>
+      <section className="grupo-ajustes">
+        <h3>Chaves</h3>
+        {erro && <p className="erro-texto">{erro}</p>}
+        <div className="cartao lista-ajustes">
+          {p?.segredos.map((s) => {
+            const [nome, texto] = NOMES[s.nome] ?? [s.nome, '']
+            return (
+              <Linha key={s.nome} titulo={nome} texto={texto}>
+                {editando === s.nome ? (
+                  <form
+                    className="linha"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      salva(s.nome)
+                    }}
+                  >
+                    <input
+                      type={s.nome.endsWith('KEY') ? 'password' : 'text'}
+                      value={valor}
+                      onChange={(e) => setValor(e.target.value)}
+                      autoFocus
+                      aria-label={nome}
+                      autoComplete="off"
+                    />
+                    <Botao pequeno tipo="principal" type="submit" disabled={!valor.trim()}>
+                      Salvar
+                    </Botao>
+                    <Botao pequeno tipo="fantasma" onClick={() => setEditando(null)}>
+                      Cancelar
+                    </Botao>
+                  </form>
+                ) : (
+                  <div className="linha">
+                    {s.guardado ? (
+                      <Etiqueta papel="pronto" icone="cadeado">
+                        guardada
+                      </Etiqueta>
+                    ) : s.noAmbiente ? (
+                      <Etiqueta papel="neutro">do ambiente</Etiqueta>
+                    ) : null}
+                    {cargo !== 'membro' && (
+                      <Botao
+                        pequeno
+                        onClick={() => {
+                          setEditando(s.nome)
+                          setValor('')
+                        }}
+                      >
+                        {s.guardado ? 'Trocar' : 'Adicionar'}
+                      </Botao>
+                    )}
+                    {s.guardado && cargo !== 'membro' && (
+                      <button
+                        type="button"
+                        className="botao-icone"
+                        aria-label={`Apagar ${nome}`}
+                        onClick={async () => {
+                          await api.apagaSegredo(ws, s.nome)
+                          carrega()
+                        }}
+                      >
+                        <Icone nome="lixo" tamanho={15} />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </Linha>
+            )
+          })}
+        </div>
+        <p className="discreto pequeno">
+          As chaves ficam cifradas (AES-256-GCM) no banco, na sua pasta de dados.
+        </p>
+      </section>
+    </>
+  )
+}
+
+function Pessoas() {
+  const painel = useEstado((e) => e.painel)
+  if (!painel) return null
+  return (
+    <>
+      <header className="ajustes-topo">
+        <h2>Pessoas</h2>
+        <p className="discreto">Quem faz parte do {painel.workspace.nome}.</p>
+      </header>
+      <div className="cartao lista-ajustes">
+        {painel.membros.map((m) => (
+          <Linha key={m.id} titulo={m.nome} texto={m.email}>
+            <Etiqueta papel={m.cargo === 'dono' ? 'ia' : 'neutro'}>{m.cargo}</Etiqueta>
+          </Linha>
+        ))}
+      </div>
+      <p className="discreto pequeno">
+        Convites por e-mail chegam numa próxima versão. Por enquanto, cada pessoa cria a conta e o dono
+        adiciona.
+      </p>
+    </>
+  )
+}
+
+function Uso() {
+  const ws = useEstado((e) => e.ws) as string
+  const agentes = useEstado((e) => e.painel?.agentes) ?? []
+  const [dias, setDias] = useState(7)
+  const [uso, setUso] = useState<Awaited<ReturnType<typeof api.uso>>>([])
+  useEffect(() => {
+    api
+      .uso(ws, dias)
+      .then(setUso)
+      .catch(() => {})
+  }, [ws, dias])
+  const total = uso.reduce((s, u) => s + u.entrada + u.saida, 0)
+  const execucoes = uso.reduce((s, u) => s + u.execucoes, 0)
+  return (
+    <>
+      <header className="ajustes-topo">
+        <h2>Uso</h2>
+        <Segmentado
+          rotulo="Período"
+          valor={String(dias)}
+          opcoes={[
+            { valor: '1', texto: 'Hoje' },
+            { valor: '7', texto: '7 dias' },
+            { valor: '30', texto: '30 dias' },
+          ]}
+          muda={(v) => setDias(Number(v))}
+        />
+      </header>
+      <div className="grade-numeros">
+        <div className="cartao">
+          <p className="numero-grande">{execucoes}</p>
+          <p className="discreto">execuções</p>
+        </div>
+        <div className="cartao">
+          <p className="numero-grande">{total.toLocaleString('pt-BR')}</p>
+          <p className="discreto">tokens</p>
+        </div>
+      </div>
+      <div className="cartao lista-ajustes">
+        {uso.length === 0 && <p className="discreto">Nenhum uso no período.</p>}
+        {uso
+          .sort((a, b) => b.entrada + b.saida - (a.entrada + a.saida))
+          .map((u) => {
+            const a = agentes.find((x) => x.id === u.agenteId)
+            const parte = total ? ((u.entrada + u.saida) / total) * 100 : 0
+            return (
+              <div key={u.agenteId} className="linha-ajuste">
+                <div className="linha">
+                  {a && <Broto cor={a.cor} tamanho={24} />}
+                  <span className="item-nome">{a?.nome ?? 'Arquivado'}</span>
+                </div>
+                <div className="barra-uso" aria-hidden="true">
+                  <span style={{ width: `${parte}%` }} />
+                </div>
+                <span className="discreto">
+                  {u.execucoes} execuções · {(u.entrada + u.saida).toLocaleString('pt-BR')} tokens
+                </span>
+              </div>
+            )
+          })}
+      </div>
+    </>
+  )
+}
+
+function Auditoria() {
+  const ws = useEstado((e) => e.ws) as string
+  const painel = useEstado((e) => e.painel)
+  const [eventos, setEventos] = useState<Evento[]>([])
+  useEffect(() => {
+    api
+      .auditoria(ws)
+      .then(setEventos)
+      .catch(() => {})
+  }, [ws])
+  const nome = (e: Evento) =>
+    e.atorTipo === 'agente'
+      ? painel?.agentes.find((a) => a.id === e.atorId)?.nome
+      : painel?.membros.find((m) => m.id === e.atorId)?.nome
+  return (
+    <>
+      <header className="ajustes-topo">
+        <h2>Auditoria</h2>
+        <p className="discreto">O que mudou no workspace e quem mudou.</p>
+      </header>
+      <div className="cartao lista-ajustes">
+        {eventos.length === 0 && <p className="discreto">Nada registrado ainda.</p>}
+        {eventos.map((e) => (
+          <div key={e.id} className="linha-ajuste">
+            <div className="item-textos">
+              <span className="item-nome">{e.resumo}</span>
+              <span className="item-sub">
+                {nome(e) ?? 'Sistema'} · {quando(e.criadoEm)}
+              </span>
+            </div>
+            <code className="discreto pequeno">{e.tipo}</code>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}

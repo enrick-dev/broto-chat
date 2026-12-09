@@ -1,0 +1,655 @@
+import { type Acesso, type Agente as Ag, CORES_BROTO, type Execucao, type Provedor } from '@broto/tipos'
+import { useEffect, useState } from 'react'
+import { type Arquivo, api, type Provedores, type RotinaD } from '../api'
+import { vai } from '../rota'
+import { ouveAvisos, useEstado } from '../store'
+import { Broto } from '../ui/Broto'
+import { Botao, Campo, duracao, ESTADO_INFO, Etiqueta, quando, Segmentado, Vazio } from '../ui/base'
+import { Icone } from '../ui/Icone'
+import { Texto } from '../ui/Texto'
+import { NovaRotina } from './Trabalho'
+
+const ABAS: [string, string][] = [
+  ['visao', 'Visão geral'],
+  ['instrucoes', 'Instruções'],
+  ['acesso', 'Acesso'],
+  ['cerebro', 'Cérebro'],
+  ['computador', 'Computador'],
+  ['rotinas', 'Rotinas'],
+]
+
+const ESTADO_EXEC: Record<
+  Execucao['estado'],
+  { papel: 'ao-vivo' | 'atencao' | 'pronto' | 'erro' | 'neutro'; texto: string }
+> = {
+  na_fila: { papel: 'neutro', texto: 'na fila' },
+  rodando: { papel: 'ao-vivo', texto: 'trabalhando' },
+  esperando: { papel: 'atencao', texto: 'esperando você' },
+  pronta: { papel: 'pronto', texto: 'pronta' },
+  falhou: { papel: 'erro', texto: 'falhou' },
+  parada: { papel: 'neutro', texto: 'parada' },
+}
+
+export function Agente({ id, aba }: { id: string; aba: string }) {
+  const ws = useEstado((e) => e.ws) as string
+  const painel = useEstado((e) => e.painel)
+  const agente = painel?.agentes.find((a) => a.id === id)
+  const [execucoes, setExecucoes] = useState<Execucao[]>([])
+  const [rotinas, setRotinas] = useState<RotinaD[]>([])
+  const [uso, setUso] = useState({ execucoes: 0, entrada: 0, saida: 0 })
+  const [menu, setMenu] = useState(false)
+
+  useEffect(() => {
+    const carrega = () =>
+      api.agente(ws, id).then((d) => {
+        setExecucoes(d.execucoes)
+        setRotinas(d.rotinas)
+        setUso(d.uso)
+      })
+    carrega().catch(() => {})
+    return ouveAvisos((a) => {
+      if (
+        (a.tipo === 'execucao' && a.execucao.agenteId === id) ||
+        (a.tipo === 'rotina' && a.rotina.agenteId === id)
+      )
+        carrega().catch(() => {})
+    })
+  }, [ws, id])
+
+  if (!painel) return null
+  if (!agente)
+    return (
+      <div className="pagina">
+        <Vazio titulo="Agente não encontrado" texto="Ele pode ter sido arquivado." />
+      </div>
+    )
+
+  const conversar = async () => {
+    const c = painel.conversas.find((x) => x.agenteId === agente.id) ?? (await api.conversaCom(ws, agente.id))
+    vai(`/w/${ws}/c/${c.id}`)
+  }
+  const info = ESTADO_INFO[agente.estado]
+
+  return (
+    <div className="pagina perfil">
+      <header className="perfil-topo">
+        <Broto cor={agente.cor} estado={agente.estado} tamanho={76} seguir />
+        <div className="perfil-textos">
+          <h1>{agente.nome}</h1>
+          <p>
+            {agente.funcao || 'Agente'} · <span className={`papel-texto-${info.papel}`}>{info.texto}</span>
+            {agente.estado !== 'parado' && agente.estado !== 'dormindo' && (
+              <span className="discreto"> há {duracao(agente.estadoDesde)}</span>
+            )}
+          </p>
+        </div>
+        <span className="espaco" />
+        <Botao icone="conversa" pequeno onClick={conversar}>
+          Conversar
+        </Botao>
+        <div className="menu-ancora">
+          <button
+            type="button"
+            className="botao-icone"
+            aria-label="Mais ações"
+            onClick={() => setMenu((v) => !v)}
+          >
+            <Icone nome="pontos" tamanho={17} />
+          </button>
+          {menu && (
+            <div className="menu">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenu(false)
+                  vai(`/w/${ws}/a/${id}/instrucoes`)
+                }}
+              >
+                <Icone nome="arquivo" tamanho={15} /> Editar instruções
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenu(false)
+                  vai(`/w/${ws}/a/${id}/computador`)
+                }}
+              >
+                <Icone nome="computador" tamanho={15} /> Abrir computador
+              </button>
+              {painel.cargo !== 'membro' && (
+                <button
+                  type="button"
+                  className="perigo"
+                  onClick={async () => {
+                    setMenu(false)
+                    if (!confirm(`Arquivar ${agente.nome}? Ele para de trabalhar e sai da lista.`)) return
+                    await api.arquiva(ws, agente.id)
+                    vai(`/w/${ws}`)
+                  }}
+                >
+                  <Icone nome="lixo" tamanho={15} /> Arquivar {agente.nome}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </header>
+      <nav className="abas" aria-label="Seções do agente">
+        {ABAS.map(([k, t]) => (
+          <a
+            key={k}
+            href={`/w/${ws}/a/${id}/${k}`}
+            className={aba === k ? 'sel' : ''}
+            aria-current={aba === k ? 'page' : undefined}
+            onClick={(e) => {
+              e.preventDefault()
+              vai(`/w/${ws}/a/${id}/${k}`)
+            }}
+          >
+            {t}
+          </a>
+        ))}
+      </nav>
+      {aba === 'visao' && <Visao agente={agente} execucoes={execucoes} uso={uso} />}
+      {aba === 'instrucoes' && <Instrucoes agente={agente} />}
+      {aba === 'acesso' && <AcessoAba agente={agente} />}
+      {aba === 'cerebro' && <Cerebro agente={agente} />}
+      {aba === 'computador' && <Computador agente={agente} />}
+      {aba === 'rotinas' && <RotinasDoAgente agente={agente} rotinas={rotinas} />}
+    </div>
+  )
+}
+
+function Visao({
+  agente,
+  execucoes,
+  uso,
+}: {
+  agente: Ag
+  execucoes: Execucao[]
+  uso: { execucoes: number; entrada: number; saida: number }
+}) {
+  const ws = useEstado((e) => e.ws) as string
+  return (
+    <div className="perfil-grade">
+      <div className="coluna">
+        <section className="cartao">
+          <div className="cartao-topo">
+            <h2>O que {agente.nome} faz</h2>
+            <button
+              type="button"
+              className="link-botao pequeno"
+              onClick={() => vai(`/w/${ws}/a/${agente.id}/instrucoes`)}
+            >
+              Editar
+            </button>
+          </div>
+          {agente.instrucoes ? (
+            <Texto texto={agente.instrucoes.slice(0, 600)} />
+          ) : (
+            <p className="discreto">Sem instruções ainda.</p>
+          )}
+        </section>
+        <section className="cartao">
+          <h2>Trabalho recente</h2>
+          {execucoes.length === 0 ? (
+            <p className="discreto">Nada ainda.</p>
+          ) : (
+            <ul className="lista-execucoes">
+              {execucoes.map((e) => (
+                <li key={e.id}>
+                  <Etiqueta papel={ESTADO_EXEC[e.estado].papel}>{ESTADO_EXEC[e.estado].texto}</Etiqueta>
+                  <span className="item-textos">
+                    <span className="item-nome">{e.titulo}</span>
+                    <span className="item-sub">
+                      {quando(e.criadoEm)}
+                      {e.passos.length ? ` · ${e.passos.length} passos` : ''}
+                      {e.erro ? ` · ${e.erro}` : ''}
+                    </span>
+                  </span>
+                  {e.conversaId && (
+                    <button
+                      type="button"
+                      className="link-botao pequeno"
+                      onClick={() => vai(`/w/${ws}/c/${e.conversaId}`)}
+                    >
+                      Ver
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+      <div className="coluna">
+        <section className="cartao">
+          <h2>Esta semana</h2>
+          <p className="numero-grande">{uso.execucoes}</p>
+          <p className="discreto">execuções · {(uso.entrada + uso.saida).toLocaleString('pt-BR')} tokens</p>
+        </section>
+        <section className="cartao">
+          <h2>Pode usar</h2>
+          <ul className="lista-simples">
+            {Object.entries(agente.acessos)
+              .filter(([, v]) => v !== 'nenhum')
+              .map(([g, v]) => (
+                <li key={g}>
+                  <Icone nome="tomada" tamanho={15} />
+                  <span className="item-nome">{g}</span>
+                  <span className="espaco" />
+                  <Etiqueta papel={v === 'escrever' ? 'pronto' : 'neutro'}>
+                    {v === 'escrever' ? 'ler e escrever' : 'ler'}
+                  </Etiqueta>
+                </li>
+              ))}
+          </ul>
+          <button
+            type="button"
+            className="link-botao pequeno"
+            onClick={() => vai(`/w/${ws}/a/${agente.id}/acesso`)}
+          >
+            Mudar acesso
+          </button>
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function Salvar({ salvando, salvo, erro }: { salvando: boolean; salvo: boolean; erro: string }) {
+  if (erro) return <span className="erro-texto">{erro}</span>
+  if (salvando) return <span className="discreto">Salvando…</span>
+  if (salvo) return <span className="papel-texto-pronto">Salvo</span>
+  return null
+}
+
+function useSalva(agente: Ag) {
+  const ws = useEstado((e) => e.ws) as string
+  const [salvando, setSalvando] = useState(false)
+  const [salvo, setSalvo] = useState(false)
+  const [erro, setErro] = useState('')
+  const salva = async (d: Partial<Ag>) => {
+    setSalvando(true)
+    setErro('')
+    setSalvo(false)
+    try {
+      await api.mudaAgente(ws, agente.id, d)
+      setSalvo(true)
+      setTimeout(() => setSalvo(false), 2000)
+    } catch (e) {
+      setErro((e as Error).message)
+    } finally {
+      setSalvando(false)
+    }
+  }
+  return { salva, estado: { salvando, salvo, erro } }
+}
+
+function Instrucoes({ agente }: { agente: Ag }) {
+  const [texto, setTexto] = useState(agente.instrucoes)
+  const [nome, setNome] = useState(agente.nome)
+  const [funcao, setFuncao] = useState(agente.funcao)
+  const [cor, setCor] = useState(agente.cor)
+  const { salva, estado } = useSalva(agente)
+  const mudou =
+    texto !== agente.instrucoes || nome !== agente.nome || funcao !== agente.funcao || cor !== agente.cor
+  const atalhos = [
+    ['O que fazer', '\n\nO QUE FAZER\n- '],
+    ['O que evitar', '\n\nO QUE EVITAR\n- '],
+    ['A quem pedir ajuda', '\n\nQUANDO TRAVAR\n- Pergunte a '],
+  ]
+  return (
+    <div className="perfil-grade">
+      <section className="cartao coluna-larga">
+        <h2>Como {agente.nome} trabalha</h2>
+        <textarea
+          className="instrucoes"
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          rows={16}
+          aria-label="Instruções"
+        />
+        <div className="linha">
+          <span className="discreto">{texto.length.toLocaleString('pt-BR')} caracteres</span>
+          <span className="espaco" />
+          <Salvar {...estado} />
+          <Botao
+            tipo="principal"
+            pequeno
+            disabled={!mudou || estado.salvando}
+            onClick={() => salva({ instrucoes: texto, nome, funcao, cor })}
+          >
+            Salvar
+          </Botao>
+        </div>
+      </section>
+      <div className="coluna">
+        <section className="cartao">
+          <h2>Acrescentar</h2>
+          {atalhos.map(([t, s]) => (
+            <button key={t} type="button" className="linha-config" onClick={() => setTexto((x) => x + s)}>
+              <Icone nome="mais" tamanho={15} />
+              <span>{t}</span>
+            </button>
+          ))}
+        </section>
+        <section className="cartao">
+          <h2>Identidade</h2>
+          <Campo rotulo="Nome">
+            <input value={nome} onChange={(e) => setNome(e.target.value)} />
+          </Campo>
+          <Campo rotulo="Função">
+            <input value={funcao} onChange={(e) => setFuncao(e.target.value)} />
+          </Campo>
+          <fieldset className="cores" aria-label="Cor do Broto">
+            {CORES_BROTO.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={cor === c}
+                aria-label={c}
+                className={cor === c ? 'sel' : ''}
+                onClick={() => setCor(c)}
+              >
+                <Broto cor={c} tamanho={26} />
+              </button>
+            ))}
+          </fieldset>
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function AcessoAba({ agente }: { agente: Ag }) {
+  const grupos = useEstado((e) => e.painel?.grupos)
+  const regra = useEstado((e) => e.painel?.workspace.ajustes.aprovacoes)
+  const { salva, estado } = useSalva(agente)
+  const textoRegra = {
+    arriscado: 'Só o arriscado pede você: rodar comandos e enviar dados.',
+    escrita: 'Tudo o que escreve pede você.',
+    nada: 'Nada pede aprovação neste workspace.',
+  }
+  return (
+    <div className="perfil-grade">
+      <section className="cartao coluna-larga">
+        <div className="cartao-topo">
+          <h2>Ferramentas</h2>
+          <Salvar {...estado} />
+        </div>
+        <ul className="lista-acessos">
+          {grupos?.map((g) => (
+            <li key={g.id}>
+              <span className="item-textos">
+                <span className="item-nome">{g.nome}</span>
+                <span className="item-sub">{g.descricao}</span>
+                {g.id === 'comandos' &&
+                  agente.acessos.comandos === 'escrever' &&
+                  !agente.sempreAprovado.includes('rodar_comando') && (
+                    <span className="papel-texto-risco item-sub">
+                      <Icone nome="cadeado" tamanho={12} className="inline" /> Cada comando pede aprovação
+                    </span>
+                  )}
+              </span>
+              <Segmentado<Acesso>
+                rotulo={`Acesso a ${g.nome}`}
+                valor={agente.acessos[g.id] ?? 'nenhum'}
+                opcoes={[
+                  { valor: 'nenhum', texto: 'Sem acesso' },
+                  { valor: 'ler', texto: 'Ler' },
+                  { valor: 'escrever', texto: 'Ler e escrever' },
+                ]}
+                muda={(v) => salva({ acessos: { ...agente.acessos, [g.id]: v } })}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
+      <div className="coluna">
+        <section className="cartao">
+          <h2>Aprovações</h2>
+          <p className="discreto">{regra ? textoRegra[regra] : ''}</p>
+          <button
+            type="button"
+            className="link-botao pequeno"
+            onClick={() => vai(`/w/${agente.workspaceId}/ajustes`)}
+          >
+            Mudar a regra do workspace
+          </button>
+        </section>
+        <section className="cartao">
+          <h2>Aprovado sempre</h2>
+          {agente.sempreAprovado.length === 0 ? (
+            <p className="discreto">Nada. Use “Aprovar sempre” num cartão de aprovação.</p>
+          ) : (
+            <ul className="lista-simples">
+              {agente.sempreAprovado.map((f) => (
+                <li key={f}>
+                  <Icone nome="ok" tamanho={15} className="papel-texto-pronto" />
+                  <code>{f}</code>
+                  <span className="espaco" />
+                  <button
+                    type="button"
+                    className="botao-icone"
+                    aria-label={`Voltar a pedir aprovação para ${f}`}
+                    onClick={() => salva({ sempreAprovado: agente.sempreAprovado.filter((x) => x !== f) })}
+                  >
+                    <Icone nome="x" tamanho={15} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function Cerebro({ agente }: { agente: Ag }) {
+  const ws = useEstado((e) => e.ws) as string
+  const provedores = useEstado((e) => e.painel?.provedores)
+  const [prov, setProv] = useState<Provedores | null>(null)
+  const { salva, estado } = useSalva(agente)
+  useEffect(() => {
+    api
+      .provedores(ws)
+      .then(setProv)
+      .catch(() => {})
+  }, [ws])
+  const status = (p: Provedor) => {
+    if (!prov) return ''
+    if (p === 'ollama')
+      return prov.ollama.ligado
+        ? `ligado · ${prov.ollama.modelos.length} modelos`
+        : 'não encontrado nesta máquina'
+    if (p === 'claude-code') return prov.claudeCode.instalado ? 'instalado' : 'não instalado'
+    if (p === 'anthropic')
+      return prov.segredos.some((s) => s.nome === 'ANTHROPIC_API_KEY' && (s.guardado || s.noAmbiente))
+        ? 'chave cadastrada'
+        : 'falta a chave'
+    if (p === 'openai')
+      return prov.segredos.some((s) => s.nome === 'OPENAI_API_KEY' && (s.guardado || s.noAmbiente))
+        ? 'chave cadastrada'
+        : 'falta a chave'
+    return 'responde por palavras-chave, sem IA'
+  }
+  const modelos = (p: Provedor) =>
+    p === 'ollama' && prov?.ollama.modelos.length
+      ? prov.ollama.modelos
+      : (provedores?.find((x) => x.id === p)?.modelos ?? [])
+  return (
+    <div className="perfil-grade">
+      <section className="cartao coluna-larga">
+        <div className="cartao-topo">
+          <h2>Quem pensa por {agente.nome}</h2>
+          <Salvar {...estado} />
+        </div>
+        <ul className="lista-provedores">
+          {provedores?.map((p) => (
+            <li key={p.id}>
+              <button
+                type="button"
+                aria-pressed={agente.provedor === p.id}
+                className={agente.provedor === p.id ? 'sel' : ''}
+                onClick={() => salva({ provedor: p.id, modelo: modelos(p.id)[0] ?? p.modelos[0] ?? '' })}
+              >
+                <Icone nome={p.local ? 'computador' : 'ia'} tamanho={18} />
+                <span className="item-textos">
+                  <span className="item-nome">
+                    {p.nome} {p.local && <Etiqueta papel="pronto">local</Etiqueta>}
+                  </span>
+                  <span className="item-sub">{status(p.id)}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <div className="coluna">
+        <section className="cartao">
+          <h2>Modelo</h2>
+          <select
+            value={agente.modelo}
+            onChange={(e) => salva({ modelo: e.target.value })}
+            aria-label="Modelo"
+          >
+            {[...new Set([agente.modelo, ...modelos(agente.provedor)])].map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+          <p className="campo-rotulo">Esforço</p>
+          <Segmentado
+            rotulo="Esforço"
+            valor={agente.esforco}
+            opcoes={[
+              { valor: 'baixo', texto: 'Baixo' },
+              { valor: 'medio', texto: 'Médio' },
+              { valor: 'alto', texto: 'Alto' },
+            ]}
+            muda={(v) => salva({ esforco: v })}
+          />
+        </section>
+        <section className="cartao">
+          <h2>Chaves</h2>
+          <p className="discreto">Chaves de API ficam cifradas no seu computador.</p>
+          <button
+            type="button"
+            className="link-botao pequeno"
+            onClick={() => vai(`/w/${ws}/ajustes/provedores`)}
+          >
+            Abrir provedores
+          </button>
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function Computador({ agente }: { agente: Ag }) {
+  const ws = useEstado((e) => e.ws) as string
+  const [pasta, setPasta] = useState('.')
+  const [itens, setItens] = useState<Arquivo[] | null>(null)
+  useEffect(() => {
+    setItens(null)
+    api
+      .arquivos(ws, agente.id, pasta)
+      .then(setItens)
+      .catch(() => setItens([]))
+  }, [ws, agente.id, pasta])
+  const caminho = (n: string) => (pasta === '.' ? n : `${pasta}/${n}`)
+  return (
+    <section className="cartao">
+      <div className="cartao-topo">
+        <h2>
+          <Icone nome="computador" tamanho={18} className="inline" /> Pasta de {agente.nome}
+          {pasta !== '.' && <span className="discreto"> / {pasta}</span>}
+        </h2>
+        {pasta !== '.' && (
+          <Botao
+            pequeno
+            icone="esquerda"
+            onClick={() => setPasta(pasta.split('/').slice(0, -1).join('/') || '.')}
+          >
+            Voltar
+          </Botao>
+        )}
+      </div>
+      <p className="discreto">
+        Tudo o que {agente.nome} cria fica aqui, na sua máquina. Só ele mexe nesta pasta.
+      </p>
+      {itens === null ? (
+        <p className="discreto">Abrindo…</p>
+      ) : itens.length === 0 ? (
+        <Vazio
+          titulo="Pasta vazia"
+          texto={`Peça a ${agente.nome} um documento e ele aparece aqui.`}
+          estado="parado"
+        />
+      ) : (
+        <ul className="lista-arquivos">
+          {itens.map((f) => (
+            <li key={f.nome}>
+              <Icone nome={f.pasta ? 'pasta' : 'arquivo'} tamanho={16} />
+              {f.pasta ? (
+                <button type="button" className="link-botao" onClick={() => setPasta(caminho(f.nome))}>
+                  {f.nome}/
+                </button>
+              ) : (
+                <a href={api.urlArquivo(ws, agente.id, caminho(f.nome))} target="_blank" rel="noreferrer">
+                  {f.nome}
+                </a>
+              )}
+              <span className="espaco" />
+              {!f.pasta && (
+                <span className="discreto">
+                  {f.tamanho < 1024 ? `${f.tamanho} B` : `${Math.round(f.tamanho / 1024)} KB`}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function RotinasDoAgente({ agente, rotinas }: { agente: Ag; rotinas: RotinaD[] }) {
+  const ws = useEstado((e) => e.ws) as string
+  const [nova, setNova] = useState(false)
+  return (
+    <section className="cartao">
+      <div className="cartao-topo">
+        <h2>Rotinas de {agente.nome}</h2>
+        <Botao pequeno icone="mais" onClick={() => setNova(true)}>
+          Nova rotina
+        </Botao>
+      </div>
+      {nova && <NovaRotina agenteId={agente.id} fecha={() => setNova(false)} />}
+      {rotinas.length === 0 && !nova ? (
+        <p className="discreto">Rotinas fazem {agente.nome} trabalhar sozinho, num horário.</p>
+      ) : (
+        <ul className="lista-execucoes">
+          {rotinas.map((r) => (
+            <li key={r.id}>
+              <Icone nome="relogio" tamanho={16} className="papel-texto-agendado" />
+              <span className="item-textos">
+                <span className="item-nome">{r.nome}</span>
+                <span className="item-sub">
+                  {r.descricao}
+                  {r.proximaEm && r.ativa ? ` · próxima ${quando(r.proximaEm)}` : ''}
+                </span>
+              </span>
+              <Botao pequeno tipo="fantasma" icone="play" onClick={() => api.rodaRotina(ws, r.id)}>
+                Rodar agora
+              </Botao>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
