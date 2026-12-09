@@ -1,0 +1,5 @@
+export { descreve, interpreta, proxima, valida } from './cron'
+export { dentro, disponiveis, FERRAMENTAS, ferramenta, pastaDoAgente, precisaAprovacao } from './ferramentas'
+export type { Chamada, Pedido, Provedor, Resposta, Turno } from './historico'
+export { Motor, type OpcoesMotor } from './motor'
+export { demo } from './provedores/demo'

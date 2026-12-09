@@ -1,0 +1,490 @@
+import { mkdir } from 'node:fs/promises'
+import type { Banco } from '@broto/db'
+import type { Agente, Aviso, Conversa, Execucao, Id, Parte, Passo, Workspace } from '@broto/tipos'
+import { proxima } from './cron'
+import { type Contexto, disponiveis, ferramenta, pastaDoAgente, precisaAprovacao } from './ferramentas'
+import type { Chamada, Provedor, Resultado, Turno } from './historico'
+import { anthropic } from './provedores/anthropic'
+import { claudeCode } from './provedores/claudeCode'
+import { demo } from './provedores/demo'
+import { openai } from './provedores/openai'
+
+export interface OpcoesMotor {
+  db: Banco
+  dataDir: string
+  /** empurra um aviso para quem está olhando o workspace */
+  avisa: (workspaceId: Id, aviso: Aviso) => void
+  /** chave de um provedor: do workspace (cifrada no banco) ou do ambiente */
+  chave: (workspaceId: Id, nome: string) => string | undefined
+  ollamaUrl: string
+  claudeBin: string
+  openaiBase?: string | undefined
+  /** troca o provedor (testes) */
+  provedorDe?: (agente: Agente) => Provedor
+  /** execuções ao mesmo tempo, em agentes diferentes */
+  paralelas?: number
+  /** voltas de ferramenta por execução antes de desistir */
+  maxVoltas?: number
+}
+
+const agora = () => Date.now()
+
+export class Motor {
+  private readonly o: OpcoesMotor
+  private readonly emCurso = new Map<Id, AbortController>()
+  private relogio: ReturnType<typeof setInterval> | null = null
+
+  constructor(o: OpcoesMotor) {
+    this.o = o
+  }
+
+  private get db() {
+    return this.o.db
+  }
+
+  /** Avisa todos de um workspace. */
+  private avisa(ws: Id, a: Aviso) {
+    this.o.avisa(ws, a)
+  }
+
+  /** Põe na fila e acorda o processador. */
+  enfileira(e?: Execucao) {
+    if (e) this.avisa(e.workspaceId, { tipo: 'execucao', execucao: e })
+    queueMicrotask(() => this.processa())
+  }
+
+  /** Espera a fila esvaziar (testes). */
+  async ocioso(limiteMs = 5000) {
+    const fim = agora() + limiteMs
+    while (agora() < fim) {
+      if (this.emCurso.size === 0 && !this.db.proximaNaFila()) return
+      await Bun.sleep(10)
+    }
+    throw new Error('o motor não ficou ocioso a tempo')
+  }
+
+  private processa() {
+    const max = this.o.paralelas ?? 4
+    while (this.emCurso.size < max) {
+      const e = this.db.proximaNaFila()
+      if (!e) return
+      const ctrl = new AbortController()
+      this.emCurso.set(e.id, ctrl)
+      const rodando = this.db.atualizaExecucao(e.id, { estado: 'rodando' }) as Execucao
+      this.avisa(e.workspaceId, { tipo: 'execucao', execucao: rodando })
+      this.roda(rodando, ctrl.signal)
+        .catch((erro) => console.error('[motor]', erro))
+        .finally(() => {
+          this.emCurso.delete(e.id)
+          this.processa()
+        })
+    }
+  }
+
+  /** Para uma execução: aborta o provedor e marca como parada. */
+  para(execucaoId: Id) {
+    const e = this.db.execucao(execucaoId)
+    if (!e || ['pronta', 'falhou', 'parada'].includes(e.estado)) return e
+    this.emCurso.get(execucaoId)?.abort()
+    const parada = this.db.atualizaExecucao(execucaoId, { estado: 'parada' }) as Execucao
+    for (const ap of this.db.aprovacoesDaExecucao(execucaoId)) {
+      if (ap.estado === 'pendente') this.db.decide(ap.id, 'recusada', ap.agenteId)
+    }
+    this.estado(e.workspaceId, e.agenteId, 'parado')
+    this.avisa(e.workspaceId, { tipo: 'execucao', execucao: parada })
+    return parada
+  }
+
+  /** Decide uma aprovação. Quando a execução não espera mais nada, volta para a fila. */
+  decide(aprovacaoId: Id, estado: 'aprovada' | 'recusada', pessoaId: Id) {
+    const ap = this.db.decide(aprovacaoId, estado, pessoaId)
+    if (!ap) return null
+    this.avisa(ap.workspaceId, { tipo: 'aprovacao', aprovacao: ap })
+    this.db.registra({
+      workspaceId: ap.workspaceId,
+      tipo: `aprovacao.${estado}`,
+      atorTipo: 'pessoa',
+      atorId: pessoaId,
+      resumo: `${estado === 'aprovada' ? 'Aprovou' : 'Recusou'}: ${ap.titulo}`,
+      dados: { aprovacaoId: ap.id, execucaoId: ap.execucaoId },
+    })
+    const faltam = this.db.aprovacoesDaExecucao(ap.execucaoId).some((a) => a.estado === 'pendente')
+    const e = this.db.execucao(ap.execucaoId)
+    if (!faltam && e?.estado === 'esperando') {
+      this.enfileira(this.db.atualizaExecucao(e.id, { estado: 'na_fila' }) as Execucao)
+    }
+    return ap
+  }
+
+  private estado(ws: Id, agenteId: Id, estado: Agente['estado'], atividade = '') {
+    const a = this.db.defineEstado(agenteId, estado, atividade)
+    if (a) this.avisa(ws, { tipo: 'agente', agente: a })
+    if (estado === 'respondeu' || estado === 'falhou') {
+      setTimeout(() => {
+        const atual = this.db.agente(agenteId)
+        if (atual?.estado === estado) this.estado(ws, agenteId, 'parado')
+      }, 8000).unref?.()
+    }
+  }
+
+  provedor(agente: Agente): Provedor {
+    if (this.o.provedorDe) return this.o.provedorDe(agente)
+    const ws = agente.workspaceId
+    switch (agente.provedor) {
+      case 'demo':
+        return demo()
+      case 'anthropic': {
+        const k = this.o.chave(ws, 'ANTHROPIC_API_KEY')
+        if (!k) throw new Error('Falta a chave da Anthropic. Cadastre em Configurações › Provedores.')
+        return anthropic(k)
+      }
+      case 'openai': {
+        const k = this.o.chave(ws, 'OPENAI_API_KEY')
+        const base = this.o.chave(ws, 'OPENAI_BASE_URL') ?? this.o.openaiBase ?? 'https://api.openai.com/v1'
+        if (!k && base.includes('openai.com'))
+          throw new Error('Falta a chave da OpenAI. Cadastre em Configurações › Provedores.')
+        return openai(base, k)
+      }
+      case 'ollama':
+        return openai(`${this.o.chave(ws, 'OLLAMA_URL') ?? this.o.ollamaUrl}/v1`)
+      case 'claude-code':
+        return claudeCode(this.o.claudeBin)
+    }
+  }
+
+  private nomeDo(tipo: string, id: Id | null) {
+    if (!id) return 'Sistema'
+    return (tipo === 'agente' ? this.db.agente(id)?.nome : this.db.pessoa(id)?.nome) ?? '?'
+  }
+
+  private sistema(agente: Agente, ws: Workspace) {
+    const linguagem =
+      ws.ajustes.linguagem === 'simples'
+        ? 'Fale simples, sem jargão técnico, como para alguém que não programa.'
+        : 'Pode usar termos técnicos, comandos e caminhos de arquivo.'
+    const outros = this.db
+      .agentes(ws.id)
+      .filter((a) => a.id !== agente.id)
+      .map((a) => `${a.nome} (${a.funcao || 'sem função'})`)
+      .join(', ')
+    return [
+      `Você é ${agente.nome}, ${agente.funcao || 'um agente'} do time "${ws.nome}" no broto.chat.`,
+      `Hoje é ${new Date().toLocaleString('pt-BR', { timeZone: ws.ajustes.fuso, dateStyle: 'full', timeStyle: 'short' })}.`,
+      'Responda em português do Brasil. Comece pelo resultado, em 2 ou 3 frases curtas; detalhes só se pedirem.',
+      linguagem,
+      'Você tem um computador próprio: uma pasta de trabalho onde pode ler e escrever arquivos.',
+      'Quando produzir um documento, escreva o arquivo e use a ferramenta entregar.',
+      'Ações arriscadas (rodar comandos, enviar dados) podem pedir o ok de uma pessoa; isso é normal, apenas siga.',
+      outros ? `Colegas que você pode chamar: ${outros}.` : '',
+      agente.instrucoes ? `\nInstruções de quem cuida de você:\n${agente.instrucoes}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n')
+  }
+
+  private primeiroTurno(e: Execucao): Turno {
+    let contexto = ''
+    if (e.conversaId) {
+      const msgs = this.db.mensagens(e.conversaId, e.threadId ? { threadId: e.threadId } : { limite: 15 })
+      const linhas = msgs
+        .filter((m) => m.texto)
+        .slice(-15)
+        .map((m) => `${this.nomeDo(m.autorTipo, m.autorId)}: ${m.texto.slice(0, 1500)}`)
+      if (linhas.length) contexto = `Conversa recente:\n${linhas.join('\n')}\n\n`
+    }
+    const origem = e.rotinaId ? 'Rotina agendada' : e.tarefaId ? 'Tarefa' : 'Pedido'
+    return { papel: 'usuario', texto: `${contexto}${origem}: ${e.pedido}` }
+  }
+
+  /** Uma execução, do começo (ou da volta de uma aprovação) até a resposta. */
+  async roda(e: Execucao, sinal?: AbortSignal) {
+    const db = this.db
+    const agente = db.agente(e.agenteId)
+    const ws = db.workspace(e.workspaceId)
+    if (!agente || !ws) {
+      db.atualizaExecucao(e.id, { estado: 'falhou', erro: 'agente ou workspace não existe mais' })
+      return
+    }
+    const pasta = pastaDoAgente(this.o.dataDir, agente.id)
+    await mkdir(pasta, { recursive: true })
+    const historico = db.historico<Turno>(e.id)
+    if (!historico.length) historico.push(this.primeiroTurno(e))
+    let passos: Passo[] = [...e.passos]
+    const partes: Parte[] = []
+    const ctx: Contexto = {
+      db,
+      agente,
+      execucao: e,
+      pasta,
+      avisa: (a) => this.avisa(ws.id, a),
+      partes,
+      enfileira: (x) => this.enfileira(x),
+    }
+    const salva = (d: Parameters<Banco['atualizaExecucao']>[1]) => {
+      const x = db.atualizaExecucao(e.id, { passos, historico, ...d })
+      if (x) this.avisa(ws.id, { tipo: 'execucao', execucao: x })
+      return x
+    }
+    const passo = (texto: string, estado: Passo['estado']) => {
+      passos = [...passos, { texto, estado, em: agora() }]
+      salva({})
+    }
+    const marcaUltimo = (estado: Passo['estado']) => {
+      const ultimo = passos[passos.length - 1]
+      if (ultimo) passos = [...passos.slice(0, -1), { ...ultimo, estado }]
+    }
+
+    const executa = async (c: Chamada): Promise<Resultado> => {
+      const f = ferramenta(c.nome)
+      if (!f || !disponiveis(agente.acessos).includes(f)) {
+        return {
+          chamadaId: c.id,
+          nome: c.nome,
+          conteudo: `Você não tem acesso à ferramenta ${c.nome}.`,
+          erro: true,
+        }
+      }
+      passo(f.titulo(c.argumentos), 'rodando')
+      this.estado(ws.id, agente.id, 'trabalhando', f.titulo(c.argumentos))
+      try {
+        const conteudo = await f.executa(ctx, c.argumentos)
+        marcaUltimo('feito')
+        return { chamadaId: c.id, nome: c.nome, conteudo }
+      } catch (erro) {
+        marcaUltimo('falhou')
+        return { chamadaId: c.id, nome: c.nome, conteudo: `Erro: ${(erro as Error).message}`, erro: true }
+      }
+    }
+
+    try {
+      // volta de uma aprovação: resolve as chamadas que ficaram sem resultado
+      const ultimo = historico[historico.length - 1]
+      const anterior = historico[historico.length - 2]
+      if (ultimo?.papel === 'ferramenta' && anterior?.papel === 'assistente') {
+        const feitos = new Set(ultimo.resultados.map((r) => r.chamadaId))
+        const aps = db.aprovacoesDaExecucao(e.id)
+        for (const c of anterior.chamadas.filter((x) => !feitos.has(x.id))) {
+          const ap = aps.find((a) => a.chamadaId === c.id)
+          if (ap?.estado === 'aprovada') ultimo.resultados.push(await executa(c))
+          else {
+            passos = [
+              ...passos,
+              {
+                texto: `${ferramenta(c.nome)?.titulo(c.argumentos) ?? c.nome} (recusado)`,
+                estado: 'falhou',
+                em: agora(),
+              },
+            ]
+            ultimo.resultados.push({
+              chamadaId: c.id,
+              nome: c.nome,
+              conteudo: 'A pessoa recusou esta ação. Não tente de novo; diga o que ficou faltando.',
+              erro: true,
+            })
+          }
+        }
+      }
+
+      const provedor = this.provedor(agente)
+      const ferramentas = disponiveis(agente.acessos).map(({ nome, descricao, parametros }) => ({
+        nome,
+        descricao,
+        parametros,
+      }))
+      this.estado(ws.id, agente.id, 'pensando', e.titulo)
+
+      for (let volta = 0; volta < (this.o.maxVoltas ?? 12); volta++) {
+        if (sinal?.aborted) return
+        const r = await provedor.responde({
+          sistema: this.sistema(agente, ws),
+          turnos: historico,
+          ferramentas,
+          modelo: agente.modelo,
+          esforco: agente.esforco,
+          pasta,
+          ...(sinal ? { sinal } : {}),
+        })
+        if (sinal?.aborted) return
+        historico.push({ papel: 'assistente', texto: r.texto, chamadas: r.chamadas })
+        salva({ tokens: r.uso })
+
+        if (!r.chamadas.length) {
+          this.conclui(e, agente, r.texto, passos, partes)
+          salva({ estado: 'pronta' })
+          return
+        }
+
+        const resultados: Resultado[] = []
+        const pendentes: Chamada[] = []
+        for (const c of r.chamadas) {
+          const f = ferramenta(c.nome)
+          if (
+            f &&
+            disponiveis(agente.acessos).includes(f) &&
+            precisaAprovacao(f, c.argumentos, agente, ws.ajustes.aprovacoes)
+          ) {
+            pendentes.push(c)
+          } else resultados.push(await executa(c))
+        }
+        historico.push({ papel: 'ferramenta', resultados })
+
+        if (pendentes.length) {
+          const novas: Parte[] = []
+          for (const c of pendentes) {
+            const f = ferramenta(c.nome)
+            if (!f) continue
+            const ap = db.criaAprovacao({
+              workspaceId: ws.id,
+              execucaoId: e.id,
+              agenteId: agente.id,
+              conversaId: e.conversaId,
+              ferramenta: c.nome,
+              argumentos: c.argumentos,
+              chamadaId: c.id,
+              titulo: f.titulo(c.argumentos),
+              resumo: resumoDe(c),
+              risco: f.risco(c.argumentos),
+            })
+            novas.push({ tipo: 'aprovacao', aprovacaoId: ap.id })
+            this.avisa(ws.id, { tipo: 'aprovacao', aprovacao: ap })
+            passos = [...passos, { texto: f.titulo(c.argumentos), estado: 'esperando', em: agora() }]
+          }
+          const texto = r.texto || 'Preciso do seu ok para continuar.'
+          this.posta(e, agente, texto, [...partes.splice(0), ...novas])
+          salva({ estado: 'esperando' })
+          this.estado(
+            ws.id,
+            agente.id,
+            'esperando',
+            pendentes.length === 1
+              ? (ferramenta(pendentes[0]?.nome ?? '')?.titulo(pendentes[0]?.argumentos ?? {}) ?? '')
+              : `${pendentes.length} ações para aprovar`,
+          )
+          return
+        }
+      }
+      throw new Error('passei do limite de voltas sem terminar')
+    } catch (erro) {
+      if (sinal?.aborted) return
+      const msg = (erro as Error).message
+      salva({ estado: 'falhou', erro: msg })
+      this.posta(e, agente, '', [...partes, { tipo: 'erro', texto: msg }])
+      this.estado(ws.id, agente.id, 'falhou', msg.slice(0, 120))
+      if (e.rotinaId) {
+        const rot = db.atualizaRotina(e.rotinaId, { ultimoEstado: 'falhou' })
+        if (rot) this.avisa(ws.id, { tipo: 'rotina', rotina: rot })
+      }
+    }
+  }
+
+  private posta(e: Execucao, agente: Agente, texto: string, partes: Parte[]) {
+    if (!e.conversaId) return null
+    const m = this.db.criaMensagem({
+      conversaId: e.conversaId,
+      threadId: e.threadId,
+      autorTipo: 'agente',
+      autorId: agente.id,
+      texto,
+      partes,
+      execucaoId: e.id,
+    })
+    this.avisa(e.workspaceId, { tipo: 'mensagem', conversaId: e.conversaId, mensagem: m })
+    return m
+  }
+
+  private conclui(e: Execucao, agente: Agente, texto: string, passos: Passo[], partes: Parte[]) {
+    const comPassos: Parte[] = passos.length ? [{ tipo: 'passos', itens: passos }, ...partes] : partes
+    this.posta(e, agente, texto, comPassos)
+    this.estado(e.workspaceId, agente.id, 'respondeu')
+    if (e.tarefaId) {
+      const t = this.db.atualizaTarefa(e.tarefaId, { estado: 'revisao' })
+      if (t) this.avisa(e.workspaceId, { tipo: 'tarefa', tarefa: t })
+    }
+    if (e.rotinaId) {
+      const r = this.db.atualizaRotina(e.rotinaId, { ultimoEstado: 'pronta' })
+      if (r) this.avisa(e.workspaceId, { tipo: 'rotina', rotina: r })
+    }
+  }
+
+  // ---- conversas diretas e rotinas
+
+  /** A conversa direta entre uma pessoa e um agente; cria se não existir. */
+  direta(workspaceId: Id, pessoaId: Id, agente: Agente): Conversa {
+    const c = this.db.diretaComAgente(workspaceId, pessoaId, agente.id)
+    if (c) return c
+    const nova = this.db.criaConversa(
+      workspaceId,
+      'direta',
+      agente.nome,
+      [
+        { tipo: 'pessoa', id: pessoaId },
+        { tipo: 'agente', id: agente.id },
+      ],
+      { agenteId: agente.id },
+    )
+    this.avisa(workspaceId, { tipo: 'conversa', conversa: nova })
+    return nova
+  }
+
+  /** Dispara as rotinas vencidas. */
+  verificaRotinas(t = agora()) {
+    for (const r of this.db.rotinasVencidas(t)) {
+      const agente = this.db.agente(r.agenteId)
+      const ws = this.db.workspace(r.workspaceId)
+      if (!agente || !ws || agente.arquivado) {
+        this.db.atualizaRotina(r.id, { ativa: false })
+        continue
+      }
+      let conversaId = r.conversaId
+      if (!conversaId && agente.responsavelId)
+        conversaId = this.direta(ws.id, agente.responsavelId, agente).id
+      const e = this.db.criaExecucao({
+        workspaceId: ws.id,
+        agenteId: agente.id,
+        conversaId,
+        rotinaId: r.id,
+        pedido: r.instrucao,
+        titulo: r.nome,
+      })
+      const unica = r.quando === 'uma vez'
+      let proximaEm: number | null = null
+      if (!unica) {
+        try {
+          proximaEm = proxima(r.quando, t, ws.ajustes.fuso)
+        } catch {
+          proximaEm = null
+        }
+      }
+      const atual = this.db.atualizaRotina(r.id, {
+        ultimaEm: t,
+        proximaEm,
+        ultimoEstado: 'na_fila',
+        ...(unica || proximaEm === null ? { ativa: false } : {}),
+      })
+      if (atual) this.avisa(ws.id, { tipo: 'rotina', rotina: atual })
+      this.enfileira(e)
+    }
+  }
+
+  inicia(intervaloMs: number) {
+    this.db.recuperaExecucoes()
+    this.enfileira()
+    this.relogio = setInterval(() => this.verificaRotinas(), intervaloMs)
+    this.verificaRotinas()
+  }
+
+  encerra() {
+    if (this.relogio) clearInterval(this.relogio)
+    for (const c of this.emCurso.values()) c.abort()
+  }
+}
+
+function resumoDe(c: Chamada) {
+  const a = c.argumentos
+  if (c.nome === 'rodar_comando') return `Comando: ${String(a.comando ?? '')}`
+  if (c.nome === 'chamar_api')
+    return `${String(a.metodo ?? 'POST')} ${String(a.url ?? '')}${a.corpo ? ` · corpo: ${String(a.corpo).slice(0, 200)}` : ''}`
+  return Object.entries(a)
+    .map(([k, v]) => `${k}: ${String(v).slice(0, 120)}`)
+    .join(' · ')
+}
