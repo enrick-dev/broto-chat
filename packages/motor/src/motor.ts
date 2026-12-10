@@ -86,6 +86,7 @@ import {
   type Resultado,
   type Turno,
 } from './historico'
+import { comLimite } from './limite'
 import {
   DOBRA_A_PARTIR,
   depoisDo,
@@ -112,6 +113,10 @@ export interface OpcoesMotor {
   ollamaUrl: string
   claudeBin: string
   openaiBase?: string | undefined
+  /** quanto uma chamada ao provedor pode levar (padrão 30 min; o Claude Code trabalha longo) */
+  tempoProvedorMs?: number
+  /** quanto uma ferramenta pode levar (padrão 10 min) */
+  tempoFerramentaMs?: number
   /** troca o provedor (testes) */
   provedorDe?: (agente: Agente) => Provedor
   /** conexões com apps (MCP); sem elas, só as ferramentas do broto */
@@ -846,7 +851,12 @@ export class Motor {
           : null
       try {
         ctx.chamadaId = c.id
-        const r = await f.executa(ctx, c.argumentos)
+        const r = await comLimite(
+          `A ferramenta ${c.nome}`,
+          this.o.tempoFerramentaMs ?? 10 * 60_000,
+          sinal,
+          (s) => f.executa({ ...ctx, sinal: s }, c.argumentos),
+        )
         if (typeof r !== 'string' && r.aguarda) {
           marcaUltimo('esperando')
           return { chamadaId: c.id, nome: c.nome, conteudo: '', aguarda: r.aguarda }
@@ -1048,16 +1058,18 @@ export class Motor {
       for (let volta = 0; volta < (this.o.maxVoltas ?? 12); volta++) {
         if (sinal?.aborted) return
         const pedido = () =>
-          provedor.responde({
-            sistema: this.sistema(agente, ws),
-            turnos: aliviaImagens(historico),
-            ferramentas,
-            modelo: cerebro.modelo,
-            esforco: agente.esforco,
-            pasta,
-            ...(ponte ? { ponte } : {}),
-            ...(sinal ? { sinal } : {}),
-          })
+          comLimite('A resposta do provedor', this.o.tempoProvedorMs ?? 30 * 60_000, sinal, (s) =>
+            provedor.responde({
+              sistema: this.sistema(agente, ws),
+              turnos: aliviaImagens(historico),
+              ferramentas,
+              modelo: cerebro.modelo,
+              esforco: agente.esforco,
+              pasta,
+              ...(ponte ? { ponte } : {}),
+              sinal: s,
+            }),
+          )
         let r: Awaited<ReturnType<Provedor['responde']>>
         try {
           r = await pedido()
