@@ -410,6 +410,12 @@ export function criaApp(d: Dependencias) {
             linguagem: z.enum(['simples', 'tecnica']),
             comoFizAberto: z.boolean(),
             principalId: z.string().nullable(),
+            cerebroPadrao: z
+              .object({
+                provedor: z.enum(['anthropic', 'openai', 'ollama', 'claude-code', 'demo']),
+                modelo: z.string().min(1).max(120),
+              })
+              .nullable(),
             fuso: z.string().refine((f) => {
               try {
                 new Intl.DateTimeFormat('pt-BR', { timeZone: f })

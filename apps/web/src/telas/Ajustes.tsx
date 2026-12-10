@@ -1,4 +1,4 @@
-import { type AjustesWorkspace, custo, type Evento } from '@broto/tipos'
+import { type AjustesWorkspace, custo, type Evento, type Provedor } from '@broto/tipos'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type Provedores, type UsoDia } from '../api'
 import { vai } from '../rota'
@@ -230,6 +230,75 @@ const NOMES: Record<string, [string, string]> = {
   OLLAMA_URL: ['Endereço do Ollama', 'Padrão: http://localhost:11434'],
 }
 
+/** O cérebro que todo agente novo já traz (dá para trocar em cada um depois). */
+function CerebroPadrao({ provedores: p }: { provedores: Provedores | null }) {
+  const painel = useEstado((e) => e.painel)
+  const [erro, setErro] = useState('')
+  if (!painel) return null
+  const atual = painel.workspace.ajustes.cerebroPadrao
+  const pode = painel.cargo !== 'membro'
+  const modelosDe = (id: string) =>
+    id === 'ollama'
+      ? p?.ollama.modelos.length
+        ? p.ollama.modelos
+        : ['llama3.2']
+      : (painel.provedores.find((x) => x.id === id)?.modelos ?? [])
+  const muda = async (provedor: string, modelo: string) => {
+    setErro('')
+    try {
+      await api.ajusta(painel.workspace.id, {
+        ajustes: {
+          cerebroPadrao: provedor ? { provedor: provedor as Provedor, modelo } : null,
+        },
+      })
+      await recarrega()
+    } catch (e) {
+      setErro((e as Error).message)
+    }
+  }
+  return (
+    <section className="grupo-ajustes">
+      <h3>Para agentes novos</h3>
+      <div className="cartao lista-ajustes">
+        <Linha titulo="Cérebro padrão" texto="O que um agente novo já traz. Cada um pode trocar depois.">
+          <span className="linha">
+            <select
+              value={atual?.provedor ?? ''}
+              disabled={!pode}
+              aria-label="Provedor padrão"
+              onChange={(e) => muda(e.target.value, modelosDe(e.target.value)[0] ?? '')}
+            >
+              <option value="">O melhor disponível</option>
+              {painel.provedores
+                .filter((x) => x.id !== 'demo')
+                .map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.nome}
+                  </option>
+                ))}
+            </select>
+            {atual && modelosDe(atual.provedor).length > 1 && (
+              <select
+                value={atual.modelo}
+                disabled={!pode}
+                aria-label="Modelo padrão"
+                onChange={(e) => muda(atual.provedor, e.target.value)}
+              >
+                {modelosDe(atual.provedor).map((m) => (
+                  <option key={m} value={m}>
+                    {nomeDoModelo(atual.provedor, m)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </span>
+        </Linha>
+      </div>
+      {erro && <p className="erro-texto">{erro}</p>}
+    </section>
+  )
+}
+
 function ProvedoresSecao() {
   const ws = useEstado((e) => e.ws) as string
   const cargo = useEstado((e) => e.painel?.cargo)
@@ -265,6 +334,7 @@ function ProvedoresSecao() {
         <h2>Provedores de IA</h2>
         <p className="discreto">Quem pensa pelos agentes. Os locais rodam na sua máquina, sem nuvem.</p>
       </header>
+      <CerebroPadrao provedores={p} />
       <section className="grupo-ajustes">
         <h3>Na sua máquina</h3>
         <div className="cartao lista-ajustes">
@@ -383,9 +453,14 @@ function Pessoas() {
       </header>
       <div className="cartao lista-ajustes">
         {painel.membros.map((m) => (
-          <Linha key={m.id} titulo={m.nome} texto={m.email}>
+          <div key={m.id} className="linha-ajuste linha-pessoa">
+            <span className="avatar-pessoa">{iniciais(m.nome)}</span>
+            <div className="item-textos">
+              <span className="item-nome">{m.nome}</span>
+              <span className="item-sub">{m.email}</span>
+            </div>
             <Etiqueta papel={m.cargo === 'dono' ? 'ia' : 'neutro'}>{m.cargo}</Etiqueta>
-          </Linha>
+          </div>
         ))}
       </div>
       <p className="discreto pequeno">

@@ -41,6 +41,19 @@ function usePreferencia<T>(chave: string, inicial: T): [T, (v: T | ((x: T) => T)
   return [v, muda]
 }
 
+/** Acompanha uma media query (largura da janela). */
+function useMidia(q: string) {
+  const [v, setV] = useState(() => typeof matchMedia === 'function' && matchMedia(q).matches)
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return
+    const m = matchMedia(q)
+    const f = () => setV(m.matches)
+    m.addEventListener('change', f)
+    return () => m.removeEventListener('change', f)
+  }, [q])
+  return v
+}
+
 /**
  * A casca: moldura escura com a barra de abas em cima e o trilho de páginas à esquerda; dentro,
  * um cartão com a lista de conversas, o conteúdo e o painel do agente. Abaixo de 64rem vira uma
@@ -69,6 +82,8 @@ export function Casca({ caminho }: { caminho: string }) {
   const [listaCelular, setListaCelular] = useState(false)
   const [menuConta, setMenuConta] = useState(false)
   const [maisAberto, setMaisAberto] = useState(false)
+  // em telas médias, com o painel do agente aberto, a lista encolhe para os Brotos e a conversa respira
+  const media = useMidia('(min-width: 64rem) and (max-width: 1340px)')
 
   const base = `/w/${ws0}`
   const rota = caminho.slice(base.length) || '/'
@@ -234,6 +249,24 @@ export function Casca({ caminho }: { caminho: string }) {
         </button>
         <button
           type="button"
+          className="topo-botao so-largo"
+          aria-label="Voltar"
+          title="Voltar"
+          onClick={() => history.back()}
+        >
+          <Icone nome="esquerda" tamanho={16} />
+        </button>
+        <button
+          type="button"
+          className="topo-botao so-largo"
+          aria-label="Avançar"
+          title="Avançar"
+          onClick={() => history.forward()}
+        >
+          <Icone nome="direita" tamanho={16} />
+        </button>
+        <button
+          type="button"
           className="topo-botao so-celular"
           aria-label="Conversas"
           onClick={() => setListaCelular((v) => !v)}
@@ -283,6 +316,13 @@ export function Casca({ caminho }: { caminho: string }) {
           </button>
         </nav>
         <span className="espaco" />
+        {pagina !== 'conversa' && (
+          <button type="button" className="busca-topo so-largo" onClick={() => setBusca(true)}>
+            <Icone nome="busca" tamanho={14} />
+            Buscar ou pedir
+            <kbd>⌘K</kbd>
+          </button>
+        )}
         {agenteAtual && <ModeloAgente agente={agenteAtual} />}
         {pagina === 'conversa' && (
           <button
@@ -471,7 +511,7 @@ export function Casca({ caminho }: { caminho: string }) {
       <div className="app-cartao">
         {comLista && (
           <ListaLateral
-            compacta={compacta}
+            compacta={compacta || (media && pagina === 'conversa' && painelAberto)}
             conversaAberta={conversaAberta}
             ir={ir}
             buscar={() => setBusca(true)}

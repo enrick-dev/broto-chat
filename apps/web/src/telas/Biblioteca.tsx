@@ -272,11 +272,10 @@ function Habilidades() {
                   </span>
                   <span className="item-textos">
                     <strong>{h.titulo}</strong>
-                    <code className="habilidade-nome">/{h.nome}</code>
-                  </span>
-                  <span className="espaco" />
-                  <span className="discreto pequeno">
-                    {h.usos} {h.usos === 1 ? 'uso' : 'usos'}
+                    <span className="discreto pequeno">
+                      <code className="habilidade-nome">/{h.nome}</code> · {h.usos}{' '}
+                      {h.usos === 1 ? 'uso' : 'usos'}
+                    </span>
                   </span>
                 </div>
                 {h.descricao && <span className="discreto">{h.descricao}</span>}

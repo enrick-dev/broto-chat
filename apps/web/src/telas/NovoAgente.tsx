@@ -80,14 +80,19 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
   const [erro, setErro] = useState('')
   const [ocupado, setOcupado] = useState(false)
 
+  const padrao = painel?.workspace.ajustes.cerebroPadrao
+  // biome-ignore lint/correctness/useExhaustiveDependencies: escolhe o cérebro uma vez, ao abrir
   useEffect(() => {
     api.provedores(ws).then((p) => {
       setProv(p)
       const temAnthropic = p.segredos.some(
         (s) => s.nome === 'ANTHROPIC_API_KEY' && (s.guardado || s.noAmbiente),
       )
-      // o padrão é o cérebro mais capaz que o time já tem; o local fica para quem não tem chave
-      if (temAnthropic) {
+      // o padrão do time vence; sem ele, o cérebro mais capaz que o time já tem
+      if (padrao) {
+        setProvedor(padrao.provedor)
+        setModeloIa(padrao.modelo)
+      } else if (temAnthropic) {
         setProvedor('anthropic')
         setModeloIa('claude-sonnet-5-5')
       } else if (p.ollama.ligado && p.ollama.modelos[0]) {

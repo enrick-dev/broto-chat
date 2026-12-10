@@ -3,6 +3,7 @@ import { api } from '../api'
 import { muda } from '../store'
 import { Broto, reage } from '../ui/Broto'
 import { Botao, Campo } from '../ui/base'
+import { Icone } from '../ui/Icone'
 
 export function Entrar({ primeiroAcesso }: { primeiroAcesso: boolean }) {
   const [modo, setModo] = useState<'entrar' | 'cadastro'>(primeiroAcesso ? 'cadastro' : 'entrar')
@@ -63,6 +64,18 @@ export function Entrar({ primeiroAcesso }: { primeiroAcesso: boolean }) {
         />
         <h1>broto.chat</h1>
         <p>Seu time e seus agentes, na mesma conversa. Roda na sua máquina.</p>
+        <ul className="entrar-pontos">
+          <li>
+            <Icone nome="computador" tamanho={16} /> Cada agente com o próprio computador, que você assiste e
+            assume
+          </li>
+          <li>
+            <Icone nome="cadeado" tamanho={16} /> Senhas no cofre: os agentes usam sem ver
+          </li>
+          <li>
+            <Icone nome="caixa" tamanho={16} /> O que precisa de você, num lugar só
+          </li>
+        </ul>
       </div>
       <form className="entrar-form" onSubmit={envia}>
         <h2>{modo === 'entrar' ? 'Entrar' : primeiroAcesso ? 'Comece por aqui' : 'Criar conta'}</h2>

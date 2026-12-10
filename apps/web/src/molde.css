@@ -3343,3 +3343,275 @@ button.painel-linha {
   width: auto;
   max-width: none;
 }
+
+/* o conteúdo se ajusta à largura que sobra (lista e painel abertos), não só à da janela */
+.app-conteudo {
+  container-type: inline-size;
+  container-name: conteudo;
+}
+@container conteudo (max-width: 900px) {
+  .inicio-grade {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .grade-numeros.tres {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .perfil-grade {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container conteudo (max-width: 760px) {
+  .caixa-item {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+  .caixa-quando {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .caixa-lado {
+    grid-column: 2 / 4;
+    grid-row: 2;
+    justify-content: flex-start;
+  }
+  .caixa-lado:empty {
+    display: none;
+  }
+}
+/* a faixa do time rola de lado: a borda some para mostrar que tem mais */
+.time-faixa {
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+/* cartão dentro de cartão: o de dentro perde a borda */
+.cartao .cartao-aprovacao {
+  max-width: none;
+  border: 0;
+  padding: 4px 0 0;
+  background: transparent;
+}
+.cartao .pilha > .cartao-aprovacao + .cartao-aprovacao {
+  border-top: 1px solid var(--linha);
+  padding-top: 14px;
+}
+.quadro {
+  grid-template-columns: repeat(4, minmax(200px, 1fr));
+}
+.cartao-habilidade .habilidade-nome {
+  display: inline;
+}
+.cartao-habilidade .item-textos > .discreto {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.busca-topo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px 0 12px;
+  margin-right: 6px;
+  border: 1px solid color-mix(in srgb, var(--texto) 9%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--texto) 4%, transparent);
+  color: var(--texto-suave);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.busca-topo:hover {
+  color: var(--texto);
+  background: color-mix(in srgb, var(--texto) 7%, transparent);
+}
+.busca-topo kbd {
+  margin-left: 18px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--texto) 10%, transparent);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+/* caixa com o item aberto ao lado */
+.caixa.com-previa > * {
+  max-width: 1320px;
+}
+.caixa-corpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.caixa.com-previa .caixa-corpo {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+}
+.caixa.com-previa .caixa-item {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  row-gap: 6px;
+}
+.caixa.com-previa .caixa-lado {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  justify-content: flex-start;
+}
+.caixa.com-previa .caixa-lado:empty,
+.caixa.com-previa .caixa-arquivar {
+  display: none;
+}
+.caixa-item.sel {
+  background: var(--superficie);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acento) 55%, transparent);
+}
+.caixa-previa {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: var(--raio-cartao);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+}
+.caixa-previa-topo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.caixa-previa-titulo {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.caixa-previa-texto {
+  color: var(--texto-suave);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+.caixa-previa-resposta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.caixa-previa-resposta textarea {
+  width: 100%;
+  resize: vertical;
+}
+.caixa-previa-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--linha);
+}
+.caixa-previa kbd {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--texto) 10%, transparent);
+  font-family: inherit;
+  font-size: 11px;
+}
+.caixa-previa-dica {
+  margin-top: -4px;
+}
+
+/* quadro: o que dá para arrastar e onde soltar */
+.cartao-tarefa {
+  position: relative;
+  transition:
+    opacity 0.12s,
+    transform 0.12s,
+    border-color 0.12s;
+}
+.cartao-tarefa:hover {
+  border-color: color-mix(in srgb, var(--texto) 18%, transparent);
+}
+.cartao-tarefa.arrastando {
+  opacity: 0.4;
+}
+.cartao-tarefa-alca {
+  position: absolute;
+  top: 9px;
+  right: 6px;
+  color: var(--texto-fraco);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.cartao-tarefa:hover .cartao-tarefa-alca {
+  opacity: 1;
+}
+.cartao-tarefa-titulo {
+  padding-right: 16px;
+}
+.coluna-quadro {
+  transition:
+    background-color 0.12s,
+    box-shadow 0.12s;
+}
+.coluna-quadro.sobre {
+  background: color-mix(in srgb, var(--acento) 8%, var(--superficie));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acento) 55%, transparent);
+}
+.coluna-vazia {
+  padding: 18px 8px;
+  border: 1px dashed var(--linha);
+  border-radius: 10px;
+  color: var(--texto-fraco);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+/* entrar: tudo numa coluna central, a marca e o formulário lado a lado */
+.entrar {
+  max-width: 1080px;
+  margin: 0 auto;
+  gap: 64px;
+}
+.entrar-pontos {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--texto-suave);
+  font-size: 14.5px;
+}
+.entrar-pontos li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.entrar-pontos .icone {
+  color: var(--broto);
+  flex: none;
+}
+.entrar-form {
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.25);
+}
+/* configurações: a mesma largura em todas as seções */
+.ajustes-conteudo > * {
+  max-width: 880px;
+}
+.caixa-item.sel .caixa-textos:focus-visible {
+  outline: none;
+}
+.linha-pessoa {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+@media (max-width: 64rem) {
+  .linha-pessoa {
+    display: grid;
+  }
+}
+@container conteudo (max-width: 520px) {
+  .grade-numeros.tres {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
