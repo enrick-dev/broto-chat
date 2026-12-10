@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import type { Config } from '@broto/config'
+import { type Config, VERSAO } from '@broto/config'
 import type { Banco } from '@broto/db'
 import {
   Apps,
@@ -449,7 +449,7 @@ export function criaApp(d: Dependencias) {
     c.json({
       ok: true,
       app: 'broto.chat',
-      versao: process.env.npm_package_version ?? 'dev',
+      versao: VERSAO,
       publico: cfg.PUBLIC_URL,
     }),
   )
@@ -4017,6 +4017,9 @@ export function criaApp(d: Dependencias) {
 
   // o conector MCP é sem OAuth (a chave vai no endereço): quem procura OAuth recebe 404, não a página
   app.all('/.well-known/*', (c) => c.json({ erro: 'Não encontrado.' }, 404))
+
+  // /api inexistente é 404 em JSON, nunca o HTML do app
+  app.all('/api/*', (c) => c.json({ erro: 'Não encontrado.' }, 404))
 
   if (cfg.WEB_DIR) {
     app.use('/*', serveStatic({ root: cfg.WEB_DIR }))

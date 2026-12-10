@@ -1,5 +1,8 @@
 import { z } from 'zod'
 
+/** Versão do produto. Constante (não `npm_package_version`, que some no binário compilado); o build injeta a real depois. */
+export const VERSAO = '0.1.0'
+
 /**
  * Todas as variáveis de ambiente do broto.chat, num lugar só. Nenhum outro pacote lê
  * `process.env` direto: lê `config()`.
