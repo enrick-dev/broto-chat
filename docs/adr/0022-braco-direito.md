@@ -70,5 +70,5 @@ aparece na conversa direta dele com quem pediu.
   ação ou proposta, com trilha completa.
 - Toda configuração tem um passado consultável e reversível, venha de pessoa ou de agente.
 - A auditoria continua registrando cada passo (`gestao.*`).
-- Ficam fora da gestão, por enquanto: máquinas, cofre, conexões, pessoas e cargos. São coisas
-  com segredo ou que mudam quem pode o quê, e continuam só na tela.
+- Máquinas, cofre, conexões, pessoas e cargos ficaram fora nesta primeira versão. Entraram
+  depois, com regras próprias, no [ADR 0023](0023-gestao-de-pessoas-acessos-e-recursos.md).
