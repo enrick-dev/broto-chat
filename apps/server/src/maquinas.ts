@@ -8,11 +8,40 @@ import type {
   Id,
   Maquina,
   Ordem,
+  OrdemRegistrada,
   RespostaExec,
   RespostaTela,
 } from '@broto/tipos'
 import type { Server, ServerWebSocket, Subprocess } from 'bun'
 import { COOKIE } from './auth'
+
+/** Uma linha legível da ordem, sem o que foi digitado (pode ser senha) nem o comando inteiro. */
+function resumoDaOrdem(o: Ordem): string {
+  switch (o.tipo) {
+    case 'exec':
+      return `Rodou: ${o.comando.split('\n')[0]?.slice(0, 80) ?? ''}`
+    case 'mouse':
+      return o.acao === 'rolar'
+        ? `Rolou ${o.direcao ?? 'para baixo'}`
+        : `${o.acao === 'mover' ? 'Moveu o mouse' : o.acao === 'arrastar' ? 'Arrastou' : 'Clicou'}${o.x !== undefined ? ` em ${o.x},${o.y}` : ''}`
+    case 'teclado':
+      return o.teclas ? `Apertou ${o.teclas}` : `Digitou ${o.texto?.length ?? 0} caracteres`
+    case 'navegador':
+      return `Abriu ${o.url.replace(/^https?:\/\//, '').slice(0, 80)}`
+    case 'pagina':
+      return o.acao === 'ler'
+        ? 'Leu a página'
+        : o.acao === 'clicar'
+          ? `Clicou em "${o.alvo.slice(0, 40)}"`
+          : `Preencheu "${o.alvo.slice(0, 40)}"`
+    case 'desliga-tela':
+      return 'Desligou a tela'
+    case 'reinicia':
+      return 'Reiniciou'
+    default:
+      return o.tipo
+  }
+}
 
 const hash = (t: string) => new Bun.CryptoHasher('sha256').update(t).digest('hex')
 // prefixo fixo: nunca começa com hífen (parece opção na linha de comando) e é fácil de reconhecer
@@ -68,17 +97,56 @@ export class CentralMaquinas {
     return this.ligadas.has(id)
   }
 
+  /** As últimas ordens de cada máquina (em memória), para o registro e o "o que fez na tela". */
+  private registros = new Map<Id, OrdemRegistrada[]>()
+
+  registro(maquinaId: Id): OrdemRegistrada[] {
+    return [...(this.registros.get(maquinaId) ?? [])].reverse()
+  }
+
+  private registra(maquinaId: Id, r: OrdemRegistrada) {
+    const l = this.registros.get(maquinaId) ?? []
+    l.push(r)
+    if (l.length > 200) l.splice(0, l.length - 200)
+    this.registros.set(maquinaId, l)
+  }
+
   /** Manda uma ordem e espera a resposta (ou o tempo acabar). */
   pede<T = unknown>(maquinaId: Id, ordem: Ordem, ms = 130_000): Promise<T> {
     const l = this.ligadas.get(maquinaId)
     if (!l) return Promise.reject(new Error('a máquina deste agente está desligada'))
     const id = `o${++this.seq}`
+    const inicio = Date.now()
+    const anota = (ok: boolean, erro: string | null) => {
+      // a foto da tela e a saúde não entram: são leituras frequentes, não ações
+      if (ordem.tipo === 'tela' || ordem.tipo === 'saude') return
+      this.registra(maquinaId, {
+        em: inicio,
+        agenteId: 'agente' in ordem ? ordem.agente : null,
+        tipo: ordem.tipo,
+        resumo: resumoDaOrdem(ordem),
+        ok,
+        erro,
+        ms: Date.now() - inicio,
+      })
+    }
     return new Promise<T>((ok, falha) => {
       const relogio = setTimeout(() => {
         l.pendentes.delete(id)
+        anota(false, 'não respondeu a tempo')
         falha(new Error('a máquina não respondeu a tempo'))
       }, ms)
-      l.pendentes.set(id, { ok: ok as (v: unknown) => void, falha, relogio })
+      l.pendentes.set(id, {
+        ok: (v) => {
+          anota(true, null)
+          ;(ok as (v: unknown) => void)(v)
+        },
+        falha: (e) => {
+          anota(false, e.message.slice(0, 200))
+          falha(e)
+        },
+        relogio,
+      })
       const m: DoServidor = { t: 'pede', id, ordem }
       l.ws.send(JSON.stringify(m))
     })
@@ -208,7 +276,17 @@ export class CentralMaquinas {
           p.falha(new Error('a máquina desligou no meio do trabalho'))
         }
         const m = this.o.db.atualizaMaquina(d.maquinaId, { estado: 'desligada', ultimoSinal: Date.now() })
-        if (m) this.o.avisa(m.workspaceId, { tipo: 'maquina', maquina: m })
+        if (m) {
+          this.o.avisa(m.workspaceId, { tipo: 'maquina', maquina: m })
+          this.o.db.registra({
+            workspaceId: m.workspaceId,
+            tipo: 'maquina.desligou',
+            atorTipo: 'sistema',
+            atorId: null,
+            resumo: `${m.nome} desligou`,
+            dados: { maquinaId: m.id },
+          })
+        }
         return
       }
       this.encerraSessao(d.sessao)
@@ -242,7 +320,17 @@ export class CentralMaquinas {
         ultimoSinal: Date.now(),
         erro: null,
       })
-      if (mq) this.o.avisa(mq.workspaceId, { tipo: 'maquina', maquina: mq })
+      if (mq) {
+        this.o.avisa(mq.workspaceId, { tipo: 'maquina', maquina: mq })
+        this.o.db.registra({
+          workspaceId: mq.workspaceId,
+          tipo: 'maquina.ligou',
+          atorTipo: 'sistema',
+          atorId: null,
+          resumo: `${mq.nome} ligou (${m.sistema.host}, versão ${m.sistema.versao})`,
+          dados: { maquinaId: mq.id },
+        })
+      }
     } else if (m.t === 'resposta') {
       const l = this.ligadas.get(maquinaId)
       const p = l?.pendentes.get(m.id)

@@ -28,6 +28,33 @@ export type Ordem =
       | { acao: 'preencher'; alvo: string; texto: string; enviar?: boolean }
     ))
   | { tipo: 'desliga-tela'; agente: Id }
+  /** como a máquina está agora: carga, memória e disco */
+  | { tipo: 'saude' }
+  /** fecha todas as telas e navegadores e reconecta (os agentes voltam limpos) */
+  | { tipo: 'reinicia' }
+
+export interface RespostaSaude {
+  /** carga média do último minuto dividida pelos núcleos (1 = todos ocupados) */
+  carga: number
+  memoriaUsadaMb: number
+  memoriaMb: number
+  disco: { usadoGb: number; totalGb: number } | null
+  /** há quantos segundos o computador está ligado */
+  ligadaHa: number
+  /** telas abertas agora (agentes com área de trabalho ligada) */
+  telas: number
+}
+
+/** Uma ordem que a máquina recebeu, para o registro (sem os textos digitados nem segredos). */
+export interface OrdemRegistrada {
+  em: number
+  agenteId: Id | null
+  tipo: Ordem['tipo']
+  resumo: string
+  ok: boolean
+  erro: string | null
+  ms: number
+}
 
 /** O que a ordem `pagina` devolve: o que fez e como a página ficou. */
 export interface RespostaPagina {

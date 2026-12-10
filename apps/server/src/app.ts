@@ -31,6 +31,7 @@ import {
   PROVEDORES,
   type Preferencias,
   type Provedor,
+  type RespostaSaude,
   type Workspace,
 } from '@broto/tipos'
 import { Hono } from 'hono'
@@ -1880,6 +1881,40 @@ export function criaApp(d: Dependencias) {
   })
 
   /** Uma foto da tela do agente, para a miniatura (quem quiser ao vivo abre o VNC). */
+  /** Saúde agora (carga, memória, disco), direto da máquina. */
+  w.get('/maquinas/:id/saude', async (c) => {
+    const m = doWs(db.maquina(c.req.param('id')), c.get('workspace'))
+    if (!maquinas.ligada(m.id)) throw new ErroPedido(409, 'A máquina está desligada.')
+    return c.json(await maquinas.pede<RespostaSaude>(m.id, { tipo: 'saude' }, 10_000))
+  })
+
+  w.post('/maquinas/:id/reiniciar', async (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const m = doWs(db.maquina(c.req.param('id')), ws)
+    if (!maquinas.ligada(m.id)) throw new ErroPedido(409, 'A máquina está desligada.')
+    await maquinas.pede(m.id, { tipo: 'reinicia' }, 10_000)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'maquina.reiniciada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Reiniciou ${m.nome}`,
+      dados: { maquinaId: m.id },
+    })
+    return c.json({ ok: true })
+  })
+
+  /** O registro: quando ligou e desligou, e as últimas ações dos agentes nela. */
+  w.get('/maquinas/:id/registro', (c) => {
+    const ws = c.get('workspace')
+    const m = doWs(db.maquina(c.req.param('id')), ws)
+    return c.json({
+      eventos: db.eventos(ws.id, 50, { tipo: 'maquina.', dado: ['maquinaId', m.id] }),
+      ordens: maquinas.registro(m.id).slice(0, 100),
+    })
+  })
+
   w.get('/maquinas/:id/tela/:agente/foto', async (c) => {
     const ws = c.get('workspace')
     const m = doWs(db.maquina(c.req.param('id')), ws)
