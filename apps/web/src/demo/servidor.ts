@@ -5,10 +5,13 @@ import {
   AJUSTES_PADRAO,
   type Aprovacao,
   type Aviso,
+  CATALOGO_APPS,
+  type Conexao,
   type Conversa,
   type Entrega,
   type Evento,
   type Execucao,
+  type FerramentaApp,
   GRUPOS_FERRAMENTAS,
   HABILIDADES_PRONTAS,
   type Habilidade,
@@ -108,6 +111,101 @@ const discos = new Map<string, Map<string, string>>()
 const memorias: Memoria[] = []
 const habilidades: Habilidade[] = []
 const segredos = new Set(['ANTHROPIC_API_KEY'])
+const conexoes: Conexao[] = []
+
+/** Ferramentas de exemplo de cada app (na demonstração não há servidor MCP de verdade). */
+const f = (nome: string, titulo: string, soLeitura: boolean, destrutiva = false): FerramentaApp => ({
+  nome,
+  titulo,
+  descricao: titulo,
+  parametros: { type: 'object', properties: {} },
+  soLeitura,
+  destrutiva,
+})
+const FERRAMENTAS_DEMO: Record<string, FerramentaApp[]> = {
+  github: [
+    f('search_issues', 'Buscar issues', true),
+    f('get_pull_request', 'Ler pull request', true),
+    f('list_commits', 'Listar commits', true),
+    f('create_issue', 'Criar issue', false),
+    f('add_issue_comment', 'Comentar na issue', false),
+    f('merge_pull_request', 'Fazer merge do pull request', false, true),
+  ],
+  slack: [
+    f('slack_search_public', 'Buscar mensagens', true),
+    f('slack_read_channel', 'Ler canal', true),
+    f('slack_read_thread', 'Ler thread', true),
+    f('slack_send_message', 'Mandar mensagem', false),
+    f('slack_add_reaction', 'Reagir', false),
+  ],
+  notion: [
+    f('notion-search', 'Buscar no Notion', true),
+    f('notion-fetch', 'Ler página', true),
+    f('notion-create-pages', 'Criar página', false),
+    f('notion-update-page', 'Editar página', false),
+  ],
+  linear: [f('list_issues', 'Listar issues', true), f('create_issue', 'Criar issue', false)],
+  atlassian: [
+    f('searchJiraIssuesUsingJql', 'Buscar no Jira', true),
+    f('createJiraIssue', 'Criar issue', false),
+  ],
+  asana: [f('asana_search_tasks', 'Buscar tarefas', true), f('asana_create_task', 'Criar tarefa', false)],
+  sentry: [f('search_issues', 'Buscar erros', true), f('get_issue_details', 'Ler erro', true)],
+  context7: [
+    f('resolve-library-id', 'Achar biblioteca', true),
+    f('get-library-docs', 'Ler documentação', true),
+  ],
+  playwright: [
+    f('browser_navigate', 'Abrir página', false),
+    f('browser_snapshot', 'Ler a página', true),
+    f('browser_click', 'Clicar', false),
+    f('browser_type', 'Digitar', false),
+  ],
+  arquivos: [
+    f('list_directory', 'Listar pasta', true),
+    f('read_text_file', 'Ler arquivo', true),
+    f('write_file', 'Escrever arquivo', false),
+  ],
+  mcp: [f('consultar', 'Consultar', true), f('registrar', 'Registrar', false)],
+}
+
+function criaConexao(app: string, d: Partial<Conexao> = {}): Conexao {
+  const m = CATALOGO_APPS.find((x) => x.id === app)
+  const nome = d.nome ?? m?.nome ?? 'App'
+  const base = (app === 'mcp' ? nome : app)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 24)
+  let slug = base || 'app'
+  for (let i = 2; conexoes.some((c) => c.slug === slug); i++) slug = `${base}${i}`
+  const c: Conexao = {
+    id: novoId('cx'),
+    workspaceId: ws.id,
+    app,
+    nome,
+    slug,
+    transporte: m?.transporte ?? 'http',
+    url: m?.url ?? '',
+    args: m?.args ?? [],
+    autenticacao: m?.autenticacao ?? 'nenhuma',
+    estado: 'ligada',
+    erro: null,
+    ferramentas: FERRAMENTAS_DEMO[app] ?? FERRAMENTAS_DEMO.mcp ?? [],
+    criadoEm: agora(),
+    atualizadoEm: agora(),
+    ...d,
+  }
+  conexoes.push(c)
+  return c
+}
+
+const conexaoDoApp = (a: Agente, app: string) =>
+  conexoes.find(
+    (c) => c.app === app && c.estado === 'ligada' && (a.acessos[`app:${c.id}`] ?? 'nenhum') !== 'nenhum',
+  )
 
 // ---- tempo real
 
@@ -671,6 +769,75 @@ function planeja(e: Execucao, a: Agente): Plano {
     }
   }
 
+  const gh = /\b(github|issues?|pull request|pr|commits?)\b/.test(baixo)
+    ? conexaoDoApp(a, 'github')
+    : undefined
+  if (gh) {
+    const criar = /\b(crie|criar|abra|abrir|nova)\b/.test(baixo)
+    if (criar) {
+      const titulo =
+        resumoDe(pedido.replace(/^.*?(issue|tarefa)( no github)?( para| sobre)?:?\s*/i, '')) || 'Nova issue'
+      return {
+        passos: [`${gh.nome}: Buscar issues`],
+        textoAntes: `Vou abrir uma issue no ${gh.nome}. Como cria algo lá, preciso do seu ok.`,
+        aprova: {
+          ferramenta: `${gh.slug}__create_issue`,
+          titulo: `${gh.nome}: Criar issue`,
+          resumo: `repo: enrick-dev/broto-chat\ntítulo: ${titulo}`,
+          risco: 'medio',
+          argumentos: { repo: 'enrick-dev/broto-chat', title: titulo },
+        },
+        conclui: () => ({
+          texto: `Abri a issue **#58 ${titulo}** no enrick-dev/broto-chat e marquei com o rótulo \`beta\`.`,
+        }),
+      }
+    }
+    return {
+      passos: [`${gh.nome}: Buscar issues`, `${gh.nome}: Ler pull request`],
+      conclui: () => ({
+        texto:
+          'No **enrick-dev/broto-chat** agora:\n\n- **#57** Composer some atrás do teclado no iPhone · fechada ontem pelo PR #61\n- **#55** Arrastar e soltar no quadro · PR #63 aberto, testes passando\n- **#52** Convites por e-mail · sem dono\n\nO PR #63 está pronto para revisão. Quer que eu comente nele?',
+      }),
+    }
+  }
+
+  const sl = /\bslack\b/.test(baixo) ? conexaoDoApp(a, 'slack') : undefined
+  if (sl) {
+    if (/\b(mande|mandar|poste|postar|avise|avisar|escreva)\b/.test(baixo)) {
+      const texto = pedido.replace(/^.*?(slack)[^:]*:?\s*/i, '').slice(0, 200) || 'Atualização do time'
+      return {
+        passos: [`${sl.nome}: Ler canal`],
+        textoAntes: `Vou mandar no #produto do ${sl.nome}. Como sai em nome do time, preciso do seu ok.`,
+        aprova: {
+          ferramenta: `${sl.slug}__slack_send_message`,
+          titulo: `${sl.nome}: Mandar mensagem`,
+          resumo: `canal: #produto\n${texto}`,
+          risco: 'medio',
+          argumentos: { channel: '#produto', text: texto },
+        },
+        conclui: () => ({ texto: 'Mandei no #produto do Slack. Duas pessoas já reagiram com 👍.' }),
+      }
+    }
+    return {
+      passos: [`${sl.nome}: Buscar mensagens`, `${sl.nome}: Ler thread`],
+      conclui: () => ({
+        texto:
+          'No Slack, desde ontem:\n\n- **#produto**: Marina aprovou as cores novas; falta o ícone do app\n- **#suporte**: 3 clientes pediram convite para o beta\n- **DM do Caio**: ainda sem resposta sobre o contrato',
+      }),
+    }
+  }
+
+  const no = /\bnotion\b/.test(baixo) ? conexaoDoApp(a, 'notion') : undefined
+  if (no) {
+    return {
+      passos: [`${no.nome}: Buscar no Notion`, `${no.nome}: Ler página`],
+      conclui: () => ({
+        texto:
+          'Achei no Notion a página **Roadmap do beta** (editada ontem pela Marina). Os três marcos: aprovações no celular, convites por e-mail e conexões com apps. Quer que eu atualize o status lá?',
+      }),
+    }
+  }
+
   if (skill === 'ata' || skill === 'plano-da-semana') {
     const titulo = skill === 'ata' ? 'Ata da reunião' : 'Plano da semana'
     const caminho = `${skill}.md`
@@ -1047,6 +1214,23 @@ function semeia() {
     usos: 9,
     criadoEm: t0 - 9 * DIA,
   })
+
+  // apps conectados: GitHub para o Teo e a Bia, Slack e Notion para todos
+  const github = criaConexao('github', { criadoEm: t0 - 25 * DIA })
+  const slack = criaConexao('slack', { criadoEm: t0 - 20 * DIA })
+  const notion = criaConexao('notion', { criadoEm: t0 - 8 * DIA })
+  criaConexao('linear', {
+    criadoEm: t0 - 2 * HORA,
+    estado: 'precisa-entrar',
+    erro: 'Entre na sua conta para ligar esta conexão.',
+    ferramentas: [],
+  })
+  for (const ag of [lia, teo, ana, rui, bia, max]) {
+    ag.acessos[`app:${slack.id}`] = 'escrever'
+    ag.acessos[`app:${notion.id}`] = ag === rui ? 'ler' : 'escrever'
+    if (ag === teo || ag === bia || ag === lia)
+      ag.acessos[`app:${github.id}`] = ag === bia ? 'ler' : 'escrever'
+  }
 
   const todos: Participante[] = pessoas.map((p) => ({ tipo: 'pessoa', id: p.id }))
   const geral = criaConversa(
@@ -1701,6 +1885,7 @@ function painel() {
       .sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome)),
     aprovacoes: aprovacoes.filter((a) => a.estado === 'pendente'),
     habilidades: [...habilidades].sort((a, b) => b.usos - a.usos || a.titulo.localeCompare(b.titulo)),
+    conexoes,
     provedores: PROVEDORES,
     grupos: GRUPOS_FERRAMENTAS,
   }
@@ -2121,6 +2306,60 @@ function trata(p: Pedido): [number, unknown] {
         return [200, comDescricao(r)]
       }
       break
+    }
+
+    case 'conexoes': {
+      if (!r3) {
+        if (m === 'POST') {
+          const app = String(b.app ?? 'mcp')
+          const nome = String(b.nome ?? CATALOGO_APPS.find((x) => x.id === app)?.nome ?? 'App')
+          const c = criaConexao(app, {
+            nome,
+            ...(typeof b.url === 'string' ? { url: b.url } : {}),
+            ...(Array.isArray(b.args) ? { args: b.args as string[] } : {}),
+            ...(b.transporte ? { transporte: b.transporte as Conexao['transporte'] } : {}),
+            ...(b.autenticacao ? { autenticacao: b.autenticacao as Conexao['autenticacao'] } : {}),
+          })
+          const quem = (b.agentes as string[] | undefined) ?? agentes.map((x) => x.id)
+          for (const ag of agentes) {
+            if (!quem.includes(ag.id)) continue
+            ag.acessos = { ...ag.acessos, [`app:${c.id}`]: 'escrever' }
+            avisa({ tipo: 'agente', agente: ag })
+          }
+          registra('conexao.criada', `Adicionou a conexão ${c.nome}`, { tipo: 'pessoa', id: eu.id })
+          avisa({ tipo: 'conexao', conexao: c })
+          return [201, { conexao: c, entrar: null }]
+        }
+        return [200, conexoes]
+      }
+      const c = exige(conexoes.find((x) => x.id === r3))
+      if (r4 === 'testar') {
+        Object.assign(c, { estado: 'ligada', erro: null, atualizadoEm: agora() })
+        if (!c.ferramentas.length) c.ferramentas = FERRAMENTAS_DEMO[c.app] ?? FERRAMENTAS_DEMO.mcp ?? []
+        avisa({ tipo: 'conexao', conexao: c })
+        return [200, { conexao: c, entrar: null }]
+      }
+      if (m === 'DELETE') {
+        conexoes.splice(conexoes.indexOf(c), 1)
+        for (const ag of agentes) {
+          if (`app:${c.id}` in ag.acessos) {
+            const { [`app:${c.id}`]: _, ...resto } = ag.acessos
+            ag.acessos = resto
+            avisa({ tipo: 'agente', agente: ag })
+          }
+        }
+        avisa({ tipo: 'conexao', conexao: c, removida: true })
+        return [200, { ok: true }]
+      }
+      if (typeof b.nome === 'string') c.nome = b.nome
+      if (b.ligada === false) c.estado = 'desligada'
+      if (b.ligada === true) {
+        c.estado = 'ligada'
+        c.erro = null
+      }
+      c.atualizadoEm = agora()
+      avisa({ tipo: 'conexao', conexao: c })
+      return [200, c]
     }
 
     case 'memorias': {

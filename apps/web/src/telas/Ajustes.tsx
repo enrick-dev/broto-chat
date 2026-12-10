@@ -6,10 +6,12 @@ import { recarrega, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, Etiqueta, Interruptor, quando, Segmentado } from '../ui/base'
 import { Icone } from '../ui/Icone'
+import { AppsSecao } from './Apps'
 
 const SECOES: [string, string, string][] = [
   ['geral', 'Geral', 'ajustes'],
   ['provedores', 'Provedores de IA', 'ia'],
+  ['apps', 'Apps', 'tomada'],
   ['pessoas', 'Pessoas', 'agente'],
   ['uso', 'Uso e custo', 'trabalho'],
   ['auditoria', 'Auditoria', 'cadeado'],
@@ -52,6 +54,7 @@ export function Ajustes({ secao }: { secao: string }) {
       <div className="ajustes-conteudo">
         {secao === 'geral' && <Geral />}
         {secao === 'provedores' && <ProvedoresSecao />}
+        {secao === 'apps' && <AppsSecao />}
         {secao === 'pessoas' && <Pessoas />}
         {secao === 'uso' && <Uso />}
         {secao === 'auditoria' && <Auditoria />}

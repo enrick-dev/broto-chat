@@ -14,6 +14,7 @@ import { Broto } from '../ui/Broto'
 import { Botao, Campo, duracao, ESTADO_INFO, Etiqueta, quando, Segmentado, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { Texto } from '../ui/Texto'
+import { IconeApp } from './Apps'
 import { NovaRotina } from './Trabalho'
 
 const ABAS: [string, string][] = [
@@ -382,6 +383,7 @@ function Instrucoes({ agente }: { agente: Ag }) {
 
 function AcessoAba({ agente }: { agente: Ag }) {
   const grupos = useEstado((e) => e.painel?.grupos)
+  const conexoes = useEstado((e) => e.painel?.conexoes) ?? []
   const regra = useEstado((e) => e.painel?.workspace.ajustes.aprovacoes)
   const { salva, estado } = useSalva(agente)
   const textoRegra = {
@@ -423,6 +425,49 @@ function AcessoAba({ agente }: { agente: Ag }) {
             </li>
           ))}
         </ul>
+        <div className="cartao-topo">
+          <h2>Apps</h2>
+          <button
+            type="button"
+            className="link-botao pequeno"
+            onClick={() => vai(`/w/${agente.workspaceId}/ajustes/apps`)}
+          >
+            Conectar app
+          </button>
+        </div>
+        {conexoes.length === 0 ? (
+          <p className="discreto">
+            Nenhum app conectado ainda. Conecte GitHub, Slack, Notion e outros em Configurações › Apps.
+          </p>
+        ) : (
+          <ul className="lista-acessos">
+            {conexoes.map((c) => (
+              <li key={c.id}>
+                <IconeApp app={c.app} nome={c.nome} tamanho={30} />
+                <span className="item-textos">
+                  <span className="item-nome">{c.nome}</span>
+                  <span className="item-sub">
+                    {c.ferramentas.filter((f) => f.soLeitura).length} de leitura ·{' '}
+                    {c.ferramentas.filter((f) => !f.soLeitura).length} que mudam algo (pedem ok)
+                    {c.estado !== 'ligada'
+                      ? ` · ${c.estado === 'desligada' ? 'desligado' : 'precisa de atenção'}`
+                      : ''}
+                  </span>
+                </span>
+                <Segmentado<Acesso>
+                  rotulo={`Acesso ao ${c.nome}`}
+                  valor={agente.acessos[`app:${c.id}`] ?? 'nenhum'}
+                  opcoes={[
+                    { valor: 'nenhum', texto: 'Sem acesso' },
+                    { valor: 'ler', texto: 'Ler' },
+                    { valor: 'escrever', texto: 'Ler e mudar' },
+                  ]}
+                  muda={(v) => salva({ acessos: { ...agente.acessos, [`app:${c.id}`]: v } })}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
       <div className="coluna">
         <section className="cartao">

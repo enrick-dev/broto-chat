@@ -341,6 +341,7 @@ export function criaApp(d: Dependencias) {
       conversas: db.conversasDe(ws.id, p.id),
       aprovacoes: db.aprovacoes(ws.id, 'pendente'),
       habilidades: db.habilidades(ws.id),
+      conexoes: db.conexoes(ws.id),
       provedores: PROVEDORES,
       grupos: GRUPOS_FERRAMENTAS,
     })
@@ -1093,7 +1094,7 @@ export function criaApp(d: Dependencias) {
       ...(b.args ? { args: b.args } : {}),
       ...(b.ligada === false ? { estado: 'desligada' as const } : {}),
     })
-    if (nova && (b.ligada === true || b.token || b.url || b.args) && nova.autenticacao !== 'oauth')
+    if (nova && (b.ligada === true || ((b.token || b.url || b.args) && nova.autenticacao !== 'oauth')))
       nova = await apps.testa(nova)
     if (nova) avisa(ws.id, { tipo: 'conexao', conexao: nova })
     return c.json(nova)

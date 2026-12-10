@@ -3,6 +3,7 @@ import type {
   AjustesWorkspace,
   Aprovacao,
   Cargo,
+  Conexao,
   Conversa,
   Entrega,
   Evento,
@@ -61,6 +62,7 @@ export interface Painel {
   conversas: Conversa[]
   aprovacoes: Aprovacao[]
   habilidades: Habilidade[]
+  conexoes: Conexao[]
   provedores: typeof PROVEDORES
   grupos: typeof GRUPOS_FERRAMENTAS
 }
@@ -75,6 +77,23 @@ export interface Provedores {
   segredos: { nome: string; guardado: boolean; noAmbiente: boolean }[]
   ollama: { url: string; ligado: boolean; modelos: string[] }
   claudeCode: { instalado: boolean }
+}
+export interface NovaConexao {
+  app: string
+  nome?: string
+  transporte?: Conexao['transporte']
+  url?: string
+  args?: string[]
+  autenticacao?: Conexao['autenticacao']
+  token?: string
+  clienteId?: string
+  clienteSegredo?: string
+  agentes?: string[]
+}
+export interface Ligacao {
+  conexao: Conexao
+  /** OAuth: endereço para a pessoa entrar na conta */
+  entrar: string | null
 }
 export interface UsoDia {
   dia: string
@@ -200,5 +219,16 @@ export const api = {
 
   fixaEntrega: (ws: string, id: string, fixada: boolean) =>
     pede<Entrega>('POST', w(ws, `/entregas/${id}/fixar`), { fixada }),
+  conexoes: (ws: string) => pede<Conexao[]>('GET', w(ws, '/conexoes')),
+  criaConexao: (ws: string, d: NovaConexao) => pede<Ligacao>('POST', w(ws, '/conexoes'), d),
+  mudaConexao: (
+    ws: string,
+    id: string,
+    d: Partial<Pick<NovaConexao, 'nome' | 'url' | 'args' | 'token' | 'clienteId' | 'clienteSegredo'>> & {
+      ligada?: boolean
+    },
+  ) => pede<Conexao>('PATCH', w(ws, `/conexoes/${id}`), d),
+  testaConexao: (ws: string, id: string) => pede<Ligacao>('POST', w(ws, `/conexoes/${id}/testar`)),
+  apagaConexao: (ws: string, id: string) => pede('DELETE', w(ws, `/conexoes/${id}`)),
   urlGatilho: (token: string) => `${location.origin}/api/gatilho/${token}`,
 }
