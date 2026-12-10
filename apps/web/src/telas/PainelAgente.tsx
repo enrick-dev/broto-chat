@@ -5,6 +5,7 @@ import { vai } from '../rota'
 import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { ESTADO_INFO, iniciais, quando } from '../ui/base'
+import { DetalheExecucao } from '../ui/DetalheExecucao'
 import { NOME_CARGO } from '../ui/Gente'
 import { Icone } from '../ui/Icone'
 import { nomeDoModelo } from '../ui/Modelo'
@@ -49,6 +50,7 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
   const [rotinas, setRotinas] = useState<RotinaD[]>([])
   const [recentes, setRecentes] = useState<Execucao[]>([])
   const [memorias, setMemorias] = useState(0)
+  const [detalhe, setDetalhe] = useState<string | null>(null)
 
   useEffect(() => {
     const carrega = () => {
@@ -121,19 +123,29 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
 
             <MiniaturaTela agente={agente} abre={() => setSub('computador')} />
 
+            {detalhe && <DetalheExecucao id={detalhe} fecha={() => setDetalhe(null)} />}
             {recentes.length > 0 && (
               <>
                 <p className="painel-grupo-titulo">Trabalho recente</p>
                 <ul className="painel-recentes">
                   {recentes.map((e) => (
                     <li key={e.id}>
-                      <Icone
-                        nome={e.estado === 'pronta' ? 'feito' : e.estado === 'falhou' ? 'falhou' : 'relogio'}
-                        tamanho={15}
-                        className={`papel-texto-${e.estado === 'falhou' ? 'erro' : e.estado === 'esperando' ? 'atencao' : 'neutro'}`}
-                      />
-                      <span className="painel-recente-titulo">{e.titulo}</span>
-                      <span className="discreto pequeno">{quando(e.atualizadoEm)}</span>
+                      <button
+                        type="button"
+                        className="painel-recente"
+                        title="Por que rodou e o que fez"
+                        onClick={() => setDetalhe(e.id)}
+                      >
+                        <Icone
+                          nome={
+                            e.estado === 'pronta' ? 'feito' : e.estado === 'falhou' ? 'falhou' : 'relogio'
+                          }
+                          tamanho={15}
+                          className={`papel-texto-${e.estado === 'falhou' ? 'erro' : e.estado === 'esperando' ? 'atencao' : 'neutro'}`}
+                        />
+                        <span className="painel-recente-titulo">{e.titulo}</span>
+                        <span className="discreto pequeno">{quando(e.atualizadoEm)}</span>
+                      </button>
                     </li>
                   ))}
                 </ul>
