@@ -66,7 +66,9 @@ export class IndiceFts implements IndiceMemoria {
     const q = consultaFts(consulta)
     if (!q) return []
     const linhas = this.sql
-      .query('SELECT id, bm25(memorias_busca) AS r FROM memorias_busca WHERE memorias_busca MATCH ? AND agente_id = ? ORDER BY r LIMIT ?')
+      .query(
+        'SELECT id, bm25(memorias_busca) AS r FROM memorias_busca WHERE memorias_busca MATCH ? AND agente_id = ? ORDER BY r LIMIT ?',
+      )
       .all(q, agenteId, limite) as { id: string; r: number }[]
     // bm25 do SQLite é menor = melhor (e negativo): inverte para "maior = melhor"
     return linhas.map((l) => ({ id: l.id, pontos: -l.r }))
