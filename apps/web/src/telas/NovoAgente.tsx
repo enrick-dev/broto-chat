@@ -1,4 +1,4 @@
-import { type Agente, CORES_BROTO, EXPRESSOES_BROTO, type Provedor } from '@broto/tipos'
+import { type Agente, CORES_BROTO, EXPRESSOES_BROTO, type Provedor, sugereNomes } from '@broto/tipos'
 import { type FormEvent, useEffect, useState } from 'react'
 import { api, type Provedores } from '../api'
 import { vai } from '../rota'
@@ -63,6 +63,7 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
   const ws = useEstado((e) => e.ws) as string
   const painel = useEstado((e) => e.painel)
   const usados = new Set(painel?.agentes.map((a) => a.nome.toLowerCase()))
+  const sugestoes = sugereNomes([...usados], 4)
   const inicial = modeloInicial ? MODELOS.find((m) => m.id === modeloInicial) : undefined
   const [modelo, setModelo] = useState(inicial?.id ?? 'zero')
   const [previaExpr, setPreviaExpr] = useState<string | null>(null)
@@ -255,9 +256,19 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
                 }}
                 required
                 maxLength={40}
-                placeholder="Novo agente"
+                placeholder={sugestoes[0] ?? 'Novo agente'}
                 autoFocus
               />
+              {!nome.trim() && sugestoes.length > 0 && (
+                <span className="sugestoes-nome">
+                  Nomes curtos, de gente:{' '}
+                  {sugestoes.map((n) => (
+                    <button key={n} type="button" className="link-sutil" onClick={() => setNome(n)}>
+                      {n}
+                    </button>
+                  ))}
+                </span>
+              )}
             </label>
             <label className="campo-novo">
               <span>Função</span>

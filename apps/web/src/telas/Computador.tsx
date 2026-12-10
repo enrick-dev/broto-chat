@@ -141,11 +141,11 @@ function Geral({ e, pc }: { e: EstadoComputador; pc: Ponte }) {
               }
             >
               <Etiqueta papel={e.alcance.tipo === 'local' ? 'neutro' : 'pronto'}>
-                {e.alcance.tipo === 'local'
-                  ? 'só aqui'
-                  : e.alcance.tipo === 'tailscale'
-                    ? 'Tailscale'
-                    : 'endereço seu'}
+                {
+                  { local: 'só aqui', tailscale: 'Tailscale', funnel: 'internet', endereco: 'endereço seu' }[
+                    e.alcance.tipo
+                  ]
+                }
               </Etiqueta>
             </Linha>
           )}
@@ -413,6 +413,21 @@ function Servidor({ e, pc }: { e: EstadoComputador; pc: Ponte }) {
               {e.tailscale.instalado && !e.tailscale.ligado && tipo === 'tailscale' && (
                 <small className="atencao-texto">Abra o Tailscale e entre na sua conta antes.</small>
               )}
+            </span>
+          </label>
+          <label className="opcao-alcance">
+            <input
+              type="radio"
+              name="alcance"
+              checked={tipo === 'funnel'}
+              onChange={() => setTipo('funnel')}
+            />
+            <span>
+              <strong>Pela internet (Tailscale Funnel)</strong>
+              <small>
+                O mesmo endereço do Tailscale, aberto para qualquer um chegar à tela de login. Serve para o
+                Claude na nuvem se conectar e para webhooks.
+              </small>
             </span>
           </label>
           <label className="opcao-alcance">
