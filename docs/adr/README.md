@@ -12,7 +12,7 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0006](0006-memoria-habilidades-gatilhos.md) | Memória, habilidades, cérebro de reserva e gatilhos por webhook |
 | [0007](0007-apps-por-mcp.md) | Conexões com apps pelo MCP |
 | [0008](0008-wiki-caixa-e-broto-vivo.md) | Wiki do time, caixa de entrada e o Broto com personalidade |
-| [0009](0009-molde-do-gerenciador-local.md) | A interface no molde do Gerenciador Local |
+| [0009](0009-molde-do-gerenciador-local.md) | A interface no molde do Gerenciador Local (substituído pelo 0026) |
 | [0010](0010-maquinas-cofre-e-onde-roda.md) | Máquinas dos agentes, cofre e onde o broto.chat roda |
 | [0011](0011-segredo-na-conversa-navegador-nuvem-e-cli.md) | Segredo pedido na conversa, navegador por dentro, VPS na nuvem e o comando broto |
 | [0012](0012-equipe-cargos-e-governanca.md) | Equipe, cargos próprios e governança |
@@ -29,3 +29,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0023](0023-gestao-de-pessoas-acessos-e-recursos.md) | Gestão de pessoas, acessos e recursos pelo braço direito |
 | [0024](0024-app-de-computador-modos-e-este-computador.md) | App de computador: onde o broto roda, e este computador para os agentes |
 | [0025](0025-conector-mcp-da-pessoa-e-ponte-do-claude-code.md) | Conector MCP da pessoa e ponte do Claude Code |
+| [0026](0026-identidade-visual-propria.md) | Identidade visual própria: papel quente, a pessoa em destaque, acento só para foco |
