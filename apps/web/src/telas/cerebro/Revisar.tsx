@@ -4,6 +4,8 @@ import { api } from '../../api'
 import { useEstado } from '../../store'
 import { Broto } from '../../ui/Broto'
 import { Botao, Etiqueta, quando } from '../../ui/base'
+import { type Autor, ChipTipo, type Vista, Voltar } from './comum'
+import { Diferenca } from './Editor'
 
 export function Revisar({
   notas,

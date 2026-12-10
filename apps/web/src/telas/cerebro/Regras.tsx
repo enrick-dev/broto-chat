@@ -7,6 +7,7 @@ import { Botao, Etiqueta, Interruptor, Segmentado } from '../../ui/base'
 import { Escolha } from '../../ui/Escolha'
 import { Icone } from '../../ui/Icone'
 import { zipa } from '../../ui/zip'
+import { Ponto, type Vista, Voltar } from './comum'
 
 export const PRAZOS = [
   { valor: 'nunca', rotulo: 'Não vence' },

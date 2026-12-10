@@ -5,6 +5,8 @@ import { useEstado } from '../../store'
 import { Botao, Etiqueta, quando } from '../../ui/base'
 import { Icone } from '../../ui/Icone'
 import { Texto } from '../../ui/Texto'
+import { type Autor, Aviso, ChipTipo, fmt, tokens, type Vista, Voltar } from './comum'
+import { Proposta } from './Editor'
 
 export function Leitura({
   nota,

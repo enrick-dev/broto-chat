@@ -16,6 +16,7 @@ import { Botao, Campo, quando } from '../../ui/base'
 import { Escolha } from '../../ui/Escolha'
 import { Icone } from '../../ui/Icone'
 import { Texto } from '../../ui/Texto'
+import { type Autor, Aviso, ESCRITA, Ponto, tokens } from './comum'
 
 export function Proposta({
   nota,

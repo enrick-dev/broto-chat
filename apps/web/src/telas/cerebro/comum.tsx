@@ -83,3 +83,6 @@ export function Aviso({ icone, papel, children }: { icone: string; papel: string
     </div>
   )
 }
+
+export const VISTAS = ['_revisar', '_saude', '_regras'] as const
+export type Vista = (typeof VISTAS)[number]

@@ -8,6 +8,7 @@ import {
 } from '@broto/tipos'
 import { useState } from 'react'
 import { Icone } from '../../ui/Icone'
+import { fmt, tokens, type Vista, Voltar } from './comum'
 
 export function custoDoIndice(notas: PaginaWiki[], regras: RegrasCerebro) {
   const ativas = notas.filter((n) => n.estado === 'ativa')

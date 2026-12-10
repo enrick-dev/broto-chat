@@ -1,40 +1,24 @@
-import {
-  completaSecoes,
-  confereSensivel,
-  corpoModelo,
-  linksDe,
-  MODELOS_CEREBRO,
-  type PaginaWiki,
-  type RegrasCerebro,
-  type SaudeCerebro,
-  saudeDo,
-  secoesDe,
-  TIPO_SOLTO,
-  type TipoNota,
-  tipoDe,
-  tokensDe,
-} from '@broto/tipos'
-import { type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type PaginaWiki, saudeDo, TIPO_SOLTO, type TipoNota, tipoDe } from '@broto/tipos'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { vai } from '../rota'
-import { ouveAvisos, pode, recarrega, useEstado } from '../store'
+import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
-import { baixa } from '../ui/baixar'
-import { Botao, Campo, COR_HEX, Etiqueta, Interruptor, quando, Segmentado, Vazio } from '../ui/base'
-import { Escolha } from '../ui/Escolha'
+import { Botao, Etiqueta, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
-import { Texto } from '../ui/Texto'
-import { zipa } from '../ui/zip'
+
+import { Atalho, limpa, ordena, Ponto, VISTAS, type Vista } from './cerebro/comum'
+import { Editor } from './cerebro/Editor'
+import { Leitura } from './cerebro/Leitura'
+import { Regras } from './cerebro/Regras'
+import { Revisar } from './cerebro/Revisar'
+import { Saude } from './cerebro/Saude'
 
 /**
  * O cérebro do time: notas com tipo, resumo e seções, que pessoas e agentes leem e escrevem.
  * Os agentes recebem só um índice curto e buscam o resto; por isso o resumo de uma linha e as
  * seções importam: é o que deixa a leitura barata. Rotas especiais: _revisar, _saude, _regras.
  */
-
-const VISTAS = ['_revisar', '_saude', '_regras'] as const
-type Vista = (typeof VISTAS)[number]
-
 
 export function Cerebro({ id }: { id: string | undefined }) {
   const ws = useEstado((e) => e.ws) as string
@@ -295,4 +279,3 @@ export function Cerebro({ id }: { id: string | undefined }) {
     </div>
   )
 }
-
