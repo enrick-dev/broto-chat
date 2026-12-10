@@ -121,6 +121,20 @@ export interface Arquivo {
 
 const w = (ws: string, resto = '') => `/w/${ws}${resto}`
 
+/** Os provedores de nuvem onde dá para criar uma máquina, e se a chave deles já está no cofre. */
+export interface Nuvens {
+  /** este servidor tem endereço público (a VPS precisa chegar nele) */
+  publico: boolean
+  provedores: {
+    id: string
+    nome: string
+    chave: string
+    regioes: { id: string; nome: string }[]
+    tamanhos: { id: string; nome: string }[]
+    temChave: boolean
+  }[]
+}
+
 export const api = {
   conta: () => pede<Conta>('GET', '/conta'),
   cadastro: (d: { nome: string; email: string; senha: string; workspace?: string }) =>
@@ -170,6 +184,13 @@ export const api = {
     pede<Aprovacao[]>('GET', w(ws, `/aprovacoes${estado ? `?estado=${estado}` : ''}`)),
   decide: (ws: string, id: string, decisao: 'aprovada' | 'recusada', sempre = false) =>
     pede<Aprovacao>('POST', w(ws, `/aprovacoes/${id}`), { decisao, sempre }),
+  /** responde a um cofre_pedir: o valor vai direto para o cofre e o agente continua */
+  guardaSegredo: (ws: string, id: string, valor: string, usuario?: string) =>
+    pede<Aprovacao>('POST', w(ws, `/aprovacoes/${id}`), {
+      decisao: 'aprovada',
+      valor,
+      ...(usuario ? { usuario } : {}),
+    }),
 
   tarefas: (ws: string) => pede<Tarefa[]>('GET', w(ws, '/tarefas')),
   criaTarefa: (ws: string, d: { titulo: string; descricao?: string; agenteId?: string | null }) =>
@@ -227,8 +248,17 @@ export const api = {
     pede<Habilidade>('PATCH', w(ws, `/habilidades/${id}`), d),
   apagaHabilidade: (ws: string, id: string) => pede('DELETE', w(ws, `/habilidades/${id}`)),
   maquinas: (ws: string) => pede<Maquina[]>('GET', w(ws, '/maquinas')),
-  criaMaquina: (ws: string, d: { nome: string; tipo: 'servidor' | 'docker' | 'conectada' }) =>
-    pede<{ maquina: Maquina; token?: string; comando?: string }>('POST', w(ws, '/maquinas'), d),
+  nuvens: (ws: string) => pede<Nuvens>('GET', w(ws, '/nuvens')),
+  criaMaquina: (
+    ws: string,
+    d: {
+      nome: string
+      tipo: Maquina['tipo']
+      provedor?: string
+      regiao?: string
+      tamanho?: string
+    },
+  ) => pede<{ maquina: Maquina; token?: string; comando?: string }>('POST', w(ws, '/maquinas'), d),
   novoTokenMaquina: (ws: string, id: string) =>
     pede<{ token: string; comando: string }>('POST', w(ws, `/maquinas/${id}/token`)),
   mudaMaquina: (ws: string, id: string, d: { nome: string }) =>

@@ -2538,3 +2538,60 @@ button.painel-linha {
   gap: 8px;
   margin-bottom: 10px;
 }
+
+/* pedido de segredo: a pessoa digita e vai direto para o cofre */
+.form-segredo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.form-segredo-campos .campo {
+  flex: 1;
+  min-width: 0;
+}
+.form-segredo.compacto {
+  min-width: 300px;
+}
+.form-segredo > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.form-segredo code {
+  font-size: 12px;
+}
+
+/* nova máquina na nuvem */
+.nova-nuvem {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  margin-top: 12px;
+}
+.nova-nuvem .segmentado {
+  align-self: flex-start;
+}
+.nova-nuvem-chave {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nova-nuvem-chave input {
+  flex: 1;
+}
+.nova-nuvem-campos {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 8px;
+}
+@media (max-width: 64rem) {
+  .nova-nuvem-campos {
+    grid-template-columns: 1fr;
+  }
+}
+.nova-nuvem-aviso {
+  color: var(--atencao, #e5b549);
+}

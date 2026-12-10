@@ -22,7 +22,24 @@ export type Ordem =
     }
   | { tipo: 'teclado'; agente: Id; texto?: string; teclas?: string }
   | { tipo: 'navegador'; agente: Id; url: string }
+  | ({ tipo: 'pagina'; agente: Id } & (
+      | { acao: 'ler' }
+      | { acao: 'clicar'; alvo: string }
+      | { acao: 'preencher'; alvo: string; texto: string; enviar?: boolean }
+    ))
   | { tipo: 'desliga-tela'; agente: Id }
+
+/** O que a ordem `pagina` devolve: o que fez e como a página ficou. */
+export interface RespostaPagina {
+  feito: string
+  pagina: {
+    url: string
+    titulo: string
+    texto: string
+    links: { texto: string; href: string }[]
+    campos: { tipo: string; nome: string; rotulo: string }[]
+  }
+}
 
 /** O que cada ordem devolve. */
 export interface RespostaExec {

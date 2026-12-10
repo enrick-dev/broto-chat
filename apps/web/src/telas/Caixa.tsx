@@ -6,6 +6,7 @@ import { muda, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, iniciais, quando, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
+import { FormSegredo } from '../ui/pecas'
 
 const FILTROS: [string, string, (i: ItemCaixa) => boolean][] = [
   ['tudo', 'Tudo', () => true],
@@ -202,12 +203,14 @@ export function Caixa() {
 /** Aprovar ou recusar ali mesmo, sem abrir a conversa. */
 function Aprovar({ id }: { id: string }) {
   const ws = useEstado((e) => e.ws) as string
+  const ap = useEstado((e) => e.painel?.aprovacoes.find((a) => a.id === id))
   const [ocupado, setOcupado] = useState(false)
   const decide = async (d: 'aprovada' | 'recusada') => {
     setOcupado(true)
     await api.decide(ws, id, d).catch(() => {})
     setOcupado(false)
   }
+  if (ap?.ferramenta === 'cofre_pedir') return <FormSegredo aprovacao={ap} compacto />
   return (
     <span className="linha">
       <Botao pequeno tipo="principal" icone="ok" disabled={ocupado} onClick={() => decide('aprovada')}>

@@ -45,14 +45,26 @@ banco.
 
 Os dados ficam em `.broto/` (banco SQLite, segredo e a pasta de cada agente).
 
-Produção, um processo só:
+### No seu computador, numa VPS ou num servidor
+
+O comando `broto` liga tudo num passo só (é o núcleo do futuro app de computador):
 
 ```bash
-bun run --filter '@broto/web' build
-WEB_DIR=apps/web/dist bun apps/server/src/main.ts
+bun run broto verificar      # o que este computador tem: tela, navegador, Docker
+bun run broto preparar       # instala a tela e o navegador dos agentes (Linux com apt)
+bun run broto iniciar        # liga em http://localhost:3000 e abre no navegador
+bun run broto servico instalar   # liga sozinho com o computador (Linux, systemd)
 ```
 
-Com Docker: `docker compose up -d` (os dados ficam no volume `dados`).
+Numa VPS nova (Ubuntu ou Debian), como root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/enrick-dev/broto-chat/main/scripts/instalar-vps.sh \
+  | sh -s -- --publico https://broto.suaempresa.com
+```
+
+Com Docker: `docker compose up -d` (os dados ficam no volume `dados`). À mão, um processo só:
+`bun run --filter '@broto/web' build` e `WEB_DIR=apps/web/dist bun apps/server/src/main.ts`.
 
 ### Máquinas dos agentes
 
@@ -64,8 +76,12 @@ Em **Configurações › Máquinas** você escolhe onde os agentes trabalham:
 - **Contêiner Docker:** `docker build -t broto-maquina apps/maquina` uma vez; cada máquina vira
   um contêiner isolado.
 - **Outra máquina:** rode o comando que aparece ao adicionar
-  (`bunx @broto/maquina --servidor URL --token T`) no notebook, no servidor da empresa ou noutra
-  VPS. A máquina liga para o servidor, então não precisa abrir porta nenhuma.
+  (`curl -fsSL URL/api/maquina/instalar.sh | sh -s -- --token T`) no notebook, no servidor da
+  empresa ou noutra VPS; `--tela` instala a área de trabalho e `--servico` deixa ligada. A máquina
+  liga para o servidor, então não precisa abrir porta nenhuma. `bun run broto conectar` faz o
+  mesmo a partir do código.
+- **Na nuvem:** o broto.chat cria uma VPS na sua conta da DigitalOcean ou da Hetzner (a chave da
+  API fica no cofre) e ela se instala e liga sozinha. Precisa de `PUBLIC_URL` público.
 
 Depois, no painel do agente › Computador, escolha a máquina. Ali você assiste a tela, assume e
 devolve. Se o servidor está atrás de um proxy, `ENDERECO_INTERNO` diz por onde a máquina local
@@ -88,6 +104,7 @@ bun run lint
 apps/
   server/     API (Hono), sessões, SSE, ponte das máquinas e, em produção, o front compilado
   maquina/    o programa da máquina do agente: terminal, tela, mouse, teclado e navegador
+  broto/      o comando broto: iniciar, verificar, preparar, conectar e serviço
   web/        o app no navegador (Vite + React)
 packages/
   config/     variáveis de ambiente, num esquema só
@@ -99,13 +116,17 @@ docs/
   produto.md  princípios, cores por papel, estrutura e telas
   adr/        uma decisão de arquitetura por arquivo
   pesquisa/   referências (concorrentes)
+scripts/
+  instalar-vps.sh  o broto.chat numa VPS nova, como serviço
 ```
 
 O Broto e seu motor de animação vivem em [broto-chat-mascot](https://github.com/enrick-dev/broto-chat-mascot); aqui ele entra como o Web Component `<broto-pet>`.
 
 ## Ainda não tem
 
-Máquinas na nuvem do broto.chat e o app de computador que configura tudo (os dois virão), convites por e-mail (pessoas entram pelo cadastro), Gmail e Google Drive no catálogo (dá para
+O app de computador com janela (o comando `broto` já faz o trabalho dele), máquinas na nuvem do
+próprio broto.chat (hoje a VPS é criada na sua conta), macOS e Windows com tela para os agentes,
+convites por e-mail (pessoas entram pelo cadastro), Gmail e Google Drive no catálogo (dá para
 ligar um servidor MCP deles como MCP próprio), memória
 por busca vetorial e o adaptador Postgres para vários servidores.
 

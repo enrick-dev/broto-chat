@@ -293,4 +293,7 @@ export const MIGRACOES: string[] = [
     UNIQUE (workspace_id, nome)
   );
   `,
+  `
+  ALTER TABLE maquinas ADD COLUMN nuvem TEXT;
+  `,
 ]

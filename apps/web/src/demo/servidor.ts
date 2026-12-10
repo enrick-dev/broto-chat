@@ -513,6 +513,7 @@ function criaMaquinaDemo(nome: string, tipo: Maquina['tipo'], ligada: boolean, c
       : null,
     ultimoSinal: ligada ? agora() : null,
     erro: null,
+    nuvem: null,
     criadoEm,
   }
   maquinas.push(mq)
@@ -549,7 +550,37 @@ const estadoTelaDemo = (maquinaId: string, agenteId: string): EstadoTela => ({
 })
 
 const comandoMaquina = (token: string) =>
-  `bunx @broto/maquina --servidor http://localhost:3000 --token ${token}`
+  `curl -fsSL http://localhost:3000/api/maquina/instalar.sh | sh -s -- --token ${token}`
+
+const NUVENS_DEMO = [
+  {
+    id: 'digitalocean' as const,
+    nome: 'DigitalOcean',
+    chave: 'DIGITALOCEAN_TOKEN',
+    regioes: [
+      { id: 'nyc3', nome: 'Nova York' },
+      { id: 'sfo3', nome: 'São Francisco' },
+      { id: 'fra1', nome: 'Frankfurt' },
+    ],
+    tamanhos: [
+      { id: 's-2vcpu-4gb', nome: '2 CPUs · 4 GB' },
+      { id: 's-4vcpu-8gb', nome: '4 CPUs · 8 GB' },
+    ],
+  },
+  {
+    id: 'hetzner' as const,
+    nome: 'Hetzner',
+    chave: 'HCLOUD_TOKEN',
+    regioes: [
+      { id: 'ash', nome: 'Ashburn (EUA)' },
+      { id: 'nbg1', nome: 'Nuremberg' },
+    ],
+    tamanhos: [
+      { id: 'cpx21', nome: '3 CPUs · 4 GB' },
+      { id: 'cpx31', nome: '4 CPUs · 8 GB' },
+    ],
+  },
+]
 
 const nomeDeSlug = (s: string) =>
   s
@@ -811,6 +842,7 @@ function termina(e: Execucao, a: Agente, texto: string, partes: Parte[]) {
 }
 
 function precisaAprovacao(a: Agente, ferramenta: string, risco: Risco) {
+  if (ferramenta === 'cofre_pedir') return true
   if (a.sempreAprovado.includes(ferramenta)) return false
   const regra = ws.ajustes.aprovacoes
   if (regra === 'nada') return false
@@ -836,6 +868,36 @@ function planeja(e: Execucao, a: Agente): Plano {
       passos: ['Li as instruções da rotina', 'Juntei o que mudou desde a última vez', 'Escrevi o resumo'],
       conclui: () => ({
         texto: `Rotina feita às ${hora(agora())}.\n\n- 3 tarefas andaram desde ontem (#2 foi para revisão)\n- 1 aprovação ainda espera você\n- Nenhum erro nas rotinas da noite\n\nSe quiser o detalhe de algum item, me chame na thread.`,
+      }),
+    }
+  }
+
+  if (/\b(peça|pede|pedir|precisa d[ae])\b.*\b(chave|senha|login|token)\b/.test(baixo)) {
+    if (acesso('cofre') === 'nenhum') return sem('cofre', 'o cofre')
+    const login = /\b(senha|login)\b/.test(baixo)
+    const endereco = pedido.match(/https?:\/\/[^\s)]+/)?.[0]
+    const nome = login
+      ? endereco
+        ? new URL(endereco).host
+        : 'Login do site'
+      : (pedido.match(/\b[A-Z][A-Z0-9_]{2,}\b/)?.[0] ?? 'CHAVE_API')
+    return {
+      passos: ['Olhei o cofre', `Não achei ${nome}`],
+      textoAntes: `Não tenho ${login ? 'esse login' : 'essa chave'} no cofre. Pode guardar para mim? Vai direto para o cofre; eu não vejo o valor.`,
+      aprova: {
+        ferramenta: 'cofre_pedir',
+        titulo: `Pedir ${login ? 'o login' : 'a chave'} "${nome}"`,
+        resumo: '',
+        risco: 'medio',
+        argumentos: {
+          tipo: login ? 'login' : 'chave',
+          nome,
+          ...(endereco ? { site: endereco } : {}),
+          motivo: 'para fazer o que você pediu',
+        },
+      },
+      conclui: () => ({
+        texto: `Obrigada! ${nome} está no cofre e eu já posso usar ${login ? 'para entrar no site, digitando na minha tela' : 'nos meus comandos'}, sem ver o valor.`,
       }),
     }
   }
@@ -2277,8 +2339,56 @@ function trata(p: Pedido): [number, unknown] {
       }
       return [200, painel()]
 
+    case 'nuvens':
+      return [
+        200,
+        {
+          publico: true,
+          provedores: NUVENS_DEMO.map((n) => ({ ...n, temChave: cofre.some((c) => c.nome === n.chave) })),
+        },
+      ]
+
     case 'maquinas': {
       if (!r3) {
+        if (m === 'POST' && b.tipo === 'nuvem') {
+          const n = NUVENS_DEMO.find((x) => x.id === b.provedor)
+          if (!n) throw new ErroPedido(400, 'Escolha o provedor de nuvem.')
+          if (!cofre.some((c) => c.nome === n.chave))
+            throw new ErroPedido(400, `Guarde a chave da API em ${n.chave} no cofre antes.`)
+          const mq = criaMaquinaDemo(String(b.nome ?? '').trim() || `VPS na ${n.nome}`, 'nuvem', false)
+          mq.nuvem = {
+            provedor: n.id,
+            idExterno: String(Math.floor(Math.random() * 9e8)),
+            regiao: String(b.regiao ?? n.regioes[0]?.id),
+            tamanho: String(b.tamanho ?? n.tamanhos[0]?.id),
+            ip: null,
+          }
+          avisa({ tipo: 'maquina', maquina: mq })
+          // na demonstração a VPS "sobe" em segundos
+          setTimeout(() => {
+            if (!maquinas.includes(mq) || !mq.nuvem) return
+            mq.nuvem = { ...mq.nuvem, ip: `203.0.113.${10 + maquinas.length}` }
+            avisa({ tipo: 'maquina', maquina: mq })
+          }, 2500)
+          setTimeout(() => {
+            if (!maquinas.includes(mq)) return
+            Object.assign(mq, {
+              estado: 'ligada',
+              ultimoSinal: agora(),
+              sistema: {
+                so: 'Linux',
+                host: `broto-vps`,
+                cpus: 2,
+                memoriaMb: 4096,
+                tela: true,
+                navegador: true,
+                versao: '0.1.0',
+              },
+            })
+            avisa({ tipo: 'maquina', maquina: mq })
+          }, 6000)
+          return [201, { maquina: mq }]
+        }
         if (m === 'POST') {
           const tipo = String(b.tipo ?? 'conectada') as Maquina['tipo']
           const mq = criaMaquinaDemo(String(b.nome ?? '').trim() || 'Nova máquina', tipo, tipo === 'servidor')
@@ -2568,6 +2678,27 @@ function trata(p: Pedido): [number, unknown] {
         return [200, aprovacoes.filter((a) => !estado || a.estado === estado)]
       }
       const ap = exige(aprovacoes.find((x) => x.id === r3))
+      if (ap.ferramenta === 'cofre_pedir' && b.decisao !== 'recusada') {
+        if (ap.estado !== 'pendente') throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
+        if (!b.valor) throw new ErroPedido(400, 'Digite o valor para guardar.')
+        const args = ap.argumentos as { tipo?: string; nome?: string; site?: string; motivo?: string }
+        const nome = String(args.nome ?? 'CHAVE')
+        const existe = cofre.find((x) => x.nome.toLowerCase() === nome.toLowerCase())
+        if (existe)
+          Object.assign(existe, {
+            atualizadoEm: agora(),
+            ...(b.usuario ? { usuario: String(b.usuario) } : {}),
+          })
+        else
+          criaItemCofreDemo({
+            tipo: args.tipo === 'login' ? 'login' : 'chave',
+            nome,
+            site: args.site ?? '',
+            usuario: String(b.usuario ?? ''),
+            descricao: args.motivo ?? '',
+            agentes: [ap.agenteId],
+          })
+      }
       return [200, decide(ap, b.decisao === 'recusada' ? 'recusada' : 'aprovada', Boolean(b.sempre))]
     }
 

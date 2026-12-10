@@ -351,7 +351,18 @@ export interface Maquina {
   } | null
   ultimoSinal: number | null
   erro: string | null
+  /** tipo nuvem: onde a VPS foi criada */
+  nuvem: NuvemDaMaquina | null
   criadoEm: number
+}
+
+/** Uma VPS criada pelo broto.chat na conta da pessoa num provedor de nuvem. */
+export interface NuvemDaMaquina {
+  provedor: 'digitalocean' | 'hetzner'
+  idExterno: string
+  regiao: string
+  tamanho: string
+  ip: string | null
 }
 
 /** Quem está com a tela de um agente: ninguém (o agente usa) ou uma pessoa (assumiu). */
@@ -642,8 +653,8 @@ export const GRUPOS_FERRAMENTAS: { id: string; nome: string; descricao: string; 
   {
     id: 'cofre',
     nome: 'Cofre',
-    descricao: 'Usar logins e chaves guardados, sem ver os valores',
-    padrao: 'nenhum',
+    descricao: 'Ler: ver os nomes e pedir um login ou chave a você. Escrever: usar, sem ver os valores',
+    padrao: 'ler',
   },
   {
     id: 'wiki',

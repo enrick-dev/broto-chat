@@ -1,0 +1,15 @@
+{
+  "name": "@broto/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "broto": "src/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@broto/maquina": "workspace:*"
+  }
+}

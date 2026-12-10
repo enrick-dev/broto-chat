@@ -65,6 +65,10 @@ export function conectaMaquina(op: OpcoesMaquina) {
         return telas.teclado(o.agente, o)
       case 'navegador':
         return telas.navegador(o.agente, o.url)
+      case 'pagina': {
+        const { tipo: _, agente, ...acao } = o
+        return telas.pagina(agente, acao)
+      }
       case 'desliga-tela':
         telas.desliga(o.agente)
         return { ok: true }

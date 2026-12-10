@@ -106,6 +106,30 @@ describe('api', () => {
     expect(agente.sempreAprovado).toContain('rodar_comando')
   })
 
+  test('o agente pede uma chave, a pessoa guarda no cartão e ele continua sem ver o valor', async () => {
+    const w = await pede('GET', `/api/w/${ws}`)
+    const dm = w.dados.conversas.find((c: { tipo: string }) => c.tipo === 'direta')
+    await pede('POST', `/api/w/${ws}/conversas/${dm.id}/mensagens`, { texto: 'peça a chave STRIPE_KEY' })
+    await app.motor.ocioso()
+    const [ap] = (await pede('GET', `/api/w/${ws}/aprovacoes?estado=pendente`)).dados
+    expect(ap.ferramenta).toBe('cofre_pedir')
+    const sem = await pede('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'aprovada' })
+    expect(sem.status).toBe(400)
+    const r = await pede('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, {
+      decisao: 'aprovada',
+      valor: 'sk_123segredo',
+    })
+    expect(r.status).toBe(200)
+    await app.motor.ocioso()
+    const item = (await pede('GET', `/api/w/${ws}/cofre`)).dados.find(
+      (i: { nome: string }) => i.nome === 'STRIPE_KEY',
+    )
+    expect(item.agentes).toEqual([w.dados.agentes[0].id])
+    const ms = (await pede('GET', `/api/w/${ws}/conversas/${dm.id}/mensagens`)).dados
+    expect(ms.at(-1).texto).toContain('STRIPE_KEY')
+    expect(JSON.stringify(ms)).not.toContain('sk_123segredo')
+  })
+
   test('tarefa começa e vai para revisão', async () => {
     const w = await pede('GET', `/api/w/${ws}`)
     const t = (
