@@ -10,6 +10,7 @@ import type {
   Execucao,
   GRUPOS_FERRAMENTAS,
   Habilidade,
+  ItemCaixa,
   Memoria,
   Mensagem,
   PaginaWiki,
@@ -54,6 +55,10 @@ export interface Membro {
   nome: string
   email: string
   cargo: Cargo
+}
+export interface Caixa {
+  itens: ItemCaixa[]
+  vistaEm: number
 }
 export interface Painel {
   workspace: Workspace
@@ -217,6 +222,9 @@ export const api = {
   mudaHabilidade: (ws: string, id: string, d: Partial<DadosHabilidade>) =>
     pede<Habilidade>('PATCH', w(ws, `/habilidades/${id}`), d),
   apagaHabilidade: (ws: string, id: string) => pede('DELETE', w(ws, `/habilidades/${id}`)),
+  caixa: (ws: string) => pede<Caixa>('GET', w(ws, '/caixa')),
+  caixaVista: (ws: string) => pede<Caixa>('POST', w(ws, '/caixa/vista')),
+  caixaArquiva: (ws: string, chaves: string[]) => pede<Caixa>('POST', w(ws, '/caixa/arquiva'), { chaves }),
   wiki: (ws: string) => pede<PaginaWiki[]>('GET', w(ws, '/wiki')),
   criaPagina: (ws: string, d: { titulo: string; corpo: string }) =>
     pede<PaginaWiki>('POST', w(ws, '/wiki'), d),

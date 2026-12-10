@@ -681,6 +681,38 @@ export class Banco {
     return linhas.map(paraMensagem)
   }
 
+  /** Mensagens do workspace com @ desde um momento (a caixa de entrada procura menções nelas). */
+  mensagensComMencao(workspaceId: Id, desde: number, limite = 400): Mensagem[] {
+    return this.todos(
+      `SELECT m.* FROM mensagens m JOIN conversas c ON c.id = m.conversa_id
+       WHERE c.workspace_id = ? AND m.criado_em >= ? AND m.texto LIKE '%@%'
+       ORDER BY m.criado_em DESC LIMIT ?`,
+      workspaceId,
+      desde,
+      limite,
+    ).map(paraMensagem)
+  }
+
+  // ---- caixa de entrada
+
+  estadoCaixa(workspaceId: Id, pessoaId: Id): { vistaEm: number; arquivadas: string[] } {
+    const l = this.um('SELECT * FROM caixas WHERE workspace_id = ? AND pessoa_id = ?', workspaceId, pessoaId)
+    return l ? { vistaEm: n(l.vista_em), arquivadas: json(l.arquivadas, []) } : { vistaEm: 0, arquivadas: [] }
+  }
+
+  mudaCaixa(workspaceId: Id, pessoaId: Id, d: Partial<{ vistaEm: number; arquivadas: string[] }>) {
+    const x = { ...this.estadoCaixa(workspaceId, pessoaId), ...d }
+    this.roda(
+      `INSERT INTO caixas (workspace_id, pessoa_id, vista_em, arquivadas) VALUES (?, ?, ?, ?)
+       ON CONFLICT (workspace_id, pessoa_id) DO UPDATE SET vista_em = excluded.vista_em, arquivadas = excluded.arquivadas`,
+      workspaceId,
+      pessoaId,
+      x.vistaEm,
+      JSON.stringify(x.arquivadas.slice(-500)),
+    )
+    return this.estadoCaixa(workspaceId, pessoaId)
+  }
+
   // ---- execuções
 
   criaExecucao(

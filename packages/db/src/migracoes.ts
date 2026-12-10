@@ -253,4 +253,13 @@ export const MIGRACOES: string[] = [
     UNIQUE (workspace_id, slug)
   );
   `,
+  `
+  CREATE TABLE caixas (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    pessoa_id TEXT NOT NULL REFERENCES pessoas(id) ON DELETE CASCADE,
+    vista_em INTEGER NOT NULL DEFAULT 0,
+    arquivadas TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (workspace_id, pessoa_id)
+  );
+  `,
 ]

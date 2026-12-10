@@ -3201,3 +3201,144 @@ kbd {
 .wiki-corpo .titulo-md:first-child {
   margin-top: 0;
 }
+
+/* ---- caixa de entrada */
+.caixa-lista {
+  list-style: none;
+  margin: 0 0 22px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.caixa-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--raio-cartao);
+}
+.caixa-item:hover {
+  background: var(--superficie);
+}
+.caixa-item.novo::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ao-vivo);
+}
+.caixa-aprovacao,
+.caixa-revisao {
+  border: 1px solid color-mix(in srgb, var(--atencao) 35%, var(--linha));
+  background: color-mix(in srgb, var(--atencao) 5%, transparent);
+}
+.caixa-quem {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+}
+.caixa-tipo {
+  position: absolute;
+  right: -4px;
+  bottom: -2px;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--elevada);
+  border: 1px solid var(--linha);
+  color: var(--texto-suave);
+}
+.caixa-falha .caixa-tipo {
+  color: var(--erro);
+}
+.caixa-aprovacao .caixa-tipo,
+.caixa-revisao .caixa-tipo {
+  color: var(--atencao);
+}
+.caixa-mencao .caixa-tipo {
+  color: var(--ao-vivo);
+}
+.caixa-wiki .caixa-tipo {
+  color: var(--agendado);
+}
+.caixa-textos {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.caixa-titulo {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.caixa-item.novo .caixa-titulo {
+  font-weight: 650;
+}
+.caixa-texto {
+  color: var(--texto-suave);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.caixa-lado {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.caixa-arquivar {
+  opacity: 0;
+}
+.caixa-item:hover .caixa-arquivar,
+.caixa-arquivar:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .caixa-arquivar {
+    opacity: 1;
+  }
+}
+@media (max-width: 63.99rem) {
+  .caixa-aprovacao,
+  .caixa-revisao {
+    flex-wrap: wrap;
+  }
+  .caixa-aprovacao .caixa-lado,
+  .caixa-revisao .caixa-lado {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .caixa-lado {
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    gap: 2px;
+  }
+  .caixa-aprovacao .caixa-lado,
+  .caixa-revisao .caixa-lado {
+    flex-direction: row;
+    align-items: center;
+  }
+}

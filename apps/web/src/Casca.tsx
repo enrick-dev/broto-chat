@@ -9,6 +9,7 @@ import { Aprovar } from './telas/Aprovar'
 import { Atalhos } from './telas/Atalhos'
 import { Biblioteca } from './telas/Biblioteca'
 import { Busca } from './telas/Busca'
+import { Caixa, naoVistos } from './telas/Caixa'
 import { Conversa } from './telas/Conversa'
 import { Inicio } from './telas/Inicio'
 import { Loja } from './telas/Loja'
@@ -23,6 +24,7 @@ export function Casca({ caminho }: { caminho: string }) {
   const painel = useEstado((e) => e.painel)
   const conta = useEstado((e) => e.conta)
   const execucoes = useEstado((e) => e.execucoes)
+  const caixaNova = naoVistos(useEstado((e) => e.caixa))
   // null: fechado; '' : modelo automático; outro: id do modelo
   const [novoAgente, setNovoAgente] = useState<string | null>(null)
   const [atalhos, setAtalhos] = useState(false)
@@ -72,6 +74,7 @@ export function Casca({ caminho }: { caminho: string }) {
     p = casa('/ajustes', rota) ?? casa('/ajustes/:secao', rota)
     if (p) return <Ajustes secao={p.secao ?? 'geral'} />
     if (rota === '/aprovar') return <Aprovar />
+    if (rota === '/caixa') return <Caixa />
     return <Inicio novoAgente={() => setNovoAgente('')} />
   })()
 
@@ -106,7 +109,9 @@ export function Casca({ caminho }: { caminho: string }) {
               ? 'ajustes'
               : rota === '/aprovar'
                 ? 'aprovar'
-                : 'inicio'
+                : rota === '/caixa'
+                  ? 'caixa'
+                  : 'inicio'
 
   const ir = (c: string) => {
     setLista(false)
@@ -128,12 +133,13 @@ export function Casca({ caminho }: { caminho: string }) {
         >
           <Broto cor="ouro" estado={estadoTime} tamanho={30} interativo seguir />
         </a>
+        <ItemTrilho icone="inicio" rotulo="Início" ativo={ativo === 'inicio'} onClick={() => ir('')} />
         <ItemTrilho
-          icone="inicio"
-          rotulo="Início"
-          ativo={ativo === 'inicio'}
-          contador={pendentes}
-          onClick={() => ir('')}
+          icone="caixa"
+          rotulo={caixaNova ? `Caixa de entrada · ${caixaNova} novos` : 'Caixa de entrada'}
+          ativo={ativo === 'caixa'}
+          contador={caixaNova}
+          onClick={() => ir('/caixa')}
         />
         <ItemTrilho
           icone="conversa"
@@ -243,10 +249,10 @@ export function Casca({ caminho }: { caminho: string }) {
         <ItemCelular icone="conversa" texto="Conversas" ativo={lista} onClick={() => setLista((v) => !v)} />
         <ItemCelular
           icone="caixa"
-          texto="Aprovar"
-          ativo={ativo === 'aprovar'}
-          contador={pendentes}
-          onClick={() => ir('/aprovar')}
+          texto="Caixa"
+          ativo={ativo === 'caixa' || ativo === 'aprovar'}
+          contador={caixaNova}
+          onClick={() => ir('/caixa')}
         />
         <ItemCelular
           icone="grade"

@@ -12,9 +12,10 @@ const cfg = config({ DATA_DIR: dir, OLLAMA_URL: 'http://127.0.0.1:1' })
 let app: ReturnType<typeof criaApp>
 let cookie = ''
 let ws = ''
+const banco = new Banco()
 
 beforeAll(async () => {
-  app = criaApp({ config: cfg, db: new Banco(), cifra: await criaCifra('x'.repeat(32)) })
+  app = criaApp({ config: cfg, db: banco, cifra: await criaCifra('x'.repeat(32)) })
 })
 afterAll(() => {
   app.motor.encerra()
@@ -262,5 +263,26 @@ describe('api', () => {
     expect(lista[0].id).toBe(b.dados.id)
     expect((await pede('DELETE', `/api/w/${ws}/wiki/${a.dados.id}`)).status).toBe(200)
     expect((await pede('GET', `/api/w/${ws}/wiki/${a.dados.id}`)).status).toBe(404)
+  })
+
+  test('caixa: menção e aprovação aparecem; vista e arquivada valem', async () => {
+    const w = await pede('GET', `/api/w/${ws}`)
+    const geral = w.dados.conversas.find((c: { nome: string }) => c.nome === 'geral')
+    const lia = w.dados.agentes[0]
+    // uma menção vinda de um agente, como o motor faria
+    banco.criaMensagem({
+      conversaId: geral.id,
+      autorTipo: 'agente',
+      autorId: lia.id,
+      texto: '@Ana pode olhar?',
+    })
+    const cx = (await pede('GET', `/api/w/${ws}/caixa`)).dados
+    const mencao = cx.itens.find((i: { tipo: string }) => i.tipo === 'mencao')
+    expect(mencao?.autor).toBe(lia.nome)
+    expect(cx.vistaEm).toBe(0)
+    const vista = (await pede('POST', `/api/w/${ws}/caixa/vista`)).dados
+    expect(vista.vistaEm).toBeGreaterThan(0)
+    const arq = (await pede('POST', `/api/w/${ws}/caixa/arquiva`, { chaves: [mencao.chave] })).dados
+    expect(arq.itens.some((i: { chave: string }) => i.chave === mencao.chave)).toBe(false)
   })
 })
