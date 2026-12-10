@@ -57,6 +57,9 @@ function useMidia(q: string) {
  * um cartão com a lista de conversas, o conteúdo e o painel do agente. Abaixo de 64rem vira uma
  * coluna com barra inferior.
  */
+/** O app de computador (Mac), quando a página roda dentro dele. */
+const appDoComputador = () => (window as unknown as { brotoApp?: { marca(n: number): void } }).brotoApp
+
 export function Casca({ caminho }: { caminho: string }) {
   const painel = useEstado((e) => e.painel)
   const conta = useEstado((e) => e.conta)
@@ -76,6 +79,16 @@ export function Casca({ caminho }: { caminho: string }) {
     largo,
   )
   const [abas, setAbas] = usePreferencia<string[]>(`abas:${ws0}`, [])
+  // no app de Mac: o número do Dock é o mesmo "pede você" da tela, e o menu leva aos ajustes
+  useEffect(() => {
+    appDoComputador()?.marca(pede)
+  }, [pede])
+  useEffect(() => {
+    if (!ws0) return
+    const ir = (e: Event) => vai(`/w/${ws0}/${(e as CustomEvent<string>).detail}`)
+    window.addEventListener('broto:ir', ir)
+    return () => window.removeEventListener('broto:ir', ir)
+  }, [ws0])
   const [atalhos, setAtalhos] = useState(false)
   const [busca, setBusca] = useState(false)
   const [listaCelular, setListaCelular] = useState(false)
