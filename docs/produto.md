@@ -67,10 +67,10 @@ O molde segue o Gerenciador Local (layout e jeito de usar, com código nosso; ve
 | Loja | agentes, habilidades e apps prontos para adicionar |
 | Início | pedido rápido (vai para o principal), atalhos de habilidades, o time numa faixa, precisa de você, trabalhando agora, entregas, rotinas de hoje |
 | Conversa | mensagens com cartões de aprovação, entrega e erro; threads; @menção chama agente no canal |
-| Agente | visão, instruções, memória, acesso por grupo de ferramenta e por app, cérebro (provedor, modelo, reserva, principal), computador (arquivos), rotinas |
+| Agente | visão, instruções, memória, acesso por grupo de ferramenta e por app, cérebro (provedor, modelo, reserva, principal), computador (máquina, tela ao vivo com assumir e ampliar, arquivos), rotinas |
 | Novo agente | página própria: Broto grande, cor, personalidade, nome, função, com o que ajuda, modelo e sugestões prontas embaixo |
 | Trabalho | agora, tarefas em quadro, rotinas, agentes, entregas |
-| Configurações | geral (tema, regra de aprovação, "Como fiz"), provedores, apps (conexões MCP com estado e ferramentas), pessoas, uso e custo (gráfico por dia), auditoria |
+| Configurações | geral (tema, regra de aprovação, "Como fiz"), provedores, apps (conexões MCP com estado e ferramentas), máquinas (neste servidor, Docker, conectada, nuvem em breve), cofre (logins e chaves), pessoas, uso e custo (gráfico por dia), auditoria |
 
 ## O Broto vivo
 

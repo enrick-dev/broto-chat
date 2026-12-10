@@ -1,8 +1,20 @@
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, extname, join, relative, resolve } from 'node:path'
 import type { Banco } from '@broto/db'
-import type { Acesso, Agente, AjustesWorkspace, Aviso, Execucao, Parte, Risco } from '@broto/tipos'
+import type {
+  Acesso,
+  Agente,
+  AjustesWorkspace,
+  Aviso,
+  Execucao,
+  Id,
+  Parte,
+  RespostaExec,
+  RespostaTela,
+  Risco,
+} from '@broto/tipos'
 import type { DefinicaoFerramenta } from './historico'
+import type { MaquinasDoMotor } from './motor'
 
 export interface Contexto {
   db: Banco
@@ -14,7 +26,14 @@ export interface Contexto {
   partes: Parte[]
   /** pede outra execução (chamar outro agente) */
   enfileira: (e: Execucao) => void
+  /** a máquina do agente, quando ele tem uma */
+  maquina?: { id: Id; central: MaquinasDoMotor }
+  /** o valor de um item do cofre */
+  cofre?: (itemId: Id) => Promise<string | null>
 }
+
+/** O que uma ferramenta devolve: texto, ou texto e uma foto da tela. */
+export type Saida = string | { texto: string; imagem?: string }
 
 export interface Ferramenta extends DefinicaoFerramenta {
   grupo: string
@@ -24,7 +43,7 @@ export interface Ferramenta extends DefinicaoFerramenta {
   risco: (args: Record<string, unknown>) => Risco
   /** frase curta para o passo e para a aprovação */
   titulo: (args: Record<string, unknown>) => string
-  executa: (ctx: Contexto, args: Record<string, unknown>) => Promise<string>
+  executa: (ctx: Contexto, args: Record<string, unknown>) => Promise<Saida>
 }
 
 const texto = (v: unknown, padrao = '') => (typeof v === 'string' ? v : padrao)
@@ -129,14 +148,48 @@ export const FERRAMENTAS: Ferramenta[] = [
     nome: 'rodar_comando',
     grupo: 'comandos',
     nivel: 'escrever',
-    descricao: 'Roda um comando de terminal (sh) na sua pasta, com limite de 60 segundos.',
-    parametros: obj({ comando: str('o comando') }, ['comando']),
+    descricao:
+      'Roda um comando de terminal (bash) na sua pasta, com limite de 60 segundos. Com segredos, as chaves do cofre entram como variáveis de ambiente (você não vê os valores).',
+    parametros: obj(
+      {
+        comando: str('o comando'),
+        segredos: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'nomes de chaves do cofre, como GITHUB_TOKEN',
+        },
+      },
+      ['comando'],
+    ),
     risco: () => 'alto',
-    titulo: (a) => `Rodar \`${texto(a.comando).slice(0, 80)}\``,
+    titulo: (a) =>
+      `Rodar \`${texto(a.comando).slice(0, 80)}\`${Array.isArray(a.segredos) && a.segredos.length ? ` com ${a.segredos.join(', ')}` : ''}`,
     async executa(ctx, a) {
+      // as chaves do cofre viram variáveis; a saída volta com os valores escondidos
+      const env: Record<string, string> = {}
+      for (const n of Array.isArray(a.segredos) ? a.segredos.map(String) : []) {
+        const it = itemDoCofre(ctx, n)
+        env[it.tipo === 'chave' ? it.nome : n.toUpperCase().replace(/[^A-Z0-9_]/g, '_')] = await valorDoCofre(
+          ctx,
+          it.id,
+        )
+      }
+      const esconde = (t: string) =>
+        Object.values(env).reduce((x, v) => (v.length >= 4 ? x.split(v).join('••••') : x), t)
+      if (ctx.maquina) {
+        const m = ctx.maquina
+        if (!m.central.ligada(m.id)) throw new Error('a sua máquina está desligada agora')
+        const r = await m.central.pede<RespostaExec>(
+          m.id,
+          { tipo: 'exec', agente: ctx.agente.id, comando: texto(a.comando), env, segundos: 60 },
+          75_000,
+        )
+        return `código de saída ${r.codigo}\n${esconde(r.saida).slice(0, LIMITE) || '(sem saída)'}`
+      }
       await mkdir(ctx.pasta, { recursive: true })
       const proc = Bun.spawn(['sh', '-c', texto(a.comando)], {
         cwd: ctx.pasta,
+        env: { ...process.env, ...env },
         stdout: 'pipe',
         stderr: 'pipe',
         timeout: 60_000,
@@ -146,7 +199,7 @@ export const FERRAMENTAS: Ferramenta[] = [
         new Response(proc.stderr).text(),
         proc.exited,
       ])
-      const tudo = `${saida}${erro ? `\n[stderr]\n${erro}` : ''}`.slice(0, LIMITE)
+      const tudo = esconde(`${saida}${erro ? `\n[stderr]\n${erro}` : ''}`).slice(0, LIMITE)
       return `código de saída ${codigo}\n${tudo || '(sem saída)'}`
     },
   },
@@ -475,6 +528,231 @@ FERRAMENTAS.push(
 export const ferramenta = (nome: string) => FERRAMENTAS.find((f) => f.nome === nome)
 
 /** Ferramentas que o agente pode usar, pelo acesso de cada grupo. */
+// ---- computador: a tela, o mouse, o teclado e o navegador da máquina do agente
+
+/** A máquina do agente, ligada e livre (ninguém assumiu a tela). */
+function maquinaLivre(ctx: Contexto) {
+  const m = ctx.maquina
+  if (!m) throw new Error('você não tem uma máquina; peça para ligarem uma no seu perfil')
+  if (!m.central.ligada(m.id)) throw new Error('a sua máquina está desligada agora')
+  const quem = m.central.assumidaPor(m.id, ctx.agente.id)
+  if (quem) {
+    const nome = ctx.db.pessoa(quem)?.nome ?? 'uma pessoa'
+    throw new Error(`${nome} assumiu a sua tela agora. Espere ${nome} devolver, ou siga só com comandos.`)
+  }
+  return m
+}
+
+/** Uma foto da tela, para o modelo ver o resultado do que fez. */
+async function foto(ctx: Contexto, texto: string): Promise<Saida> {
+  const m = maquinaLivre(ctx)
+  await Bun.sleep(400)
+  const t = await m.central.pede<RespostaTela>(m.id, { tipo: 'tela', agente: ctx.agente.id }, 30_000)
+  return { texto: `${texto} Tela de ${t.largura}×${t.altura}.`, imagem: t.png }
+}
+
+const num = (descricao: string) => ({ type: 'number', description: descricao })
+
+/** As ferramentas que só existem para quem tem máquina. */
+export const DA_MAQUINA = new Set([
+  'tela_ver',
+  'tela_clicar',
+  'tela_digitar',
+  'tela_tecla',
+  'tela_rolar',
+  'navegador_abrir',
+  'cofre_digitar',
+])
+
+FERRAMENTAS.push(
+  {
+    nome: 'tela_ver',
+    grupo: 'computador',
+    nivel: 'ler',
+    descricao:
+      'Tira uma foto da tela do seu computador (1280×800). Use antes de clicar, para saber onde estão as coisas.',
+    parametros: obj({}),
+    risco: () => 'baixo',
+    titulo: () => 'Olhar a tela',
+    executa: (ctx) => foto(ctx, 'Esta é a sua tela agora.'),
+  },
+  {
+    nome: 'tela_clicar',
+    grupo: 'computador',
+    nivel: 'escrever',
+    descricao:
+      'Clica num ponto da tela (em pixels, a partir do canto de cima à esquerda) e devolve a tela depois.',
+    parametros: obj(
+      {
+        x: num('posição horizontal, de 0 a 1279'),
+        y: num('posição vertical, de 0 a 799'),
+        botao: { type: 'string', enum: ['esquerdo', 'direito'], description: 'padrão: esquerdo' },
+        duplo: { type: 'boolean', description: 'clique duplo' },
+      },
+      ['x', 'y'],
+    ),
+    risco: () => 'baixo',
+    titulo: (a) => `Clicar em ${Math.round(Number(a.x))}, ${Math.round(Number(a.y))}`,
+    async executa(ctx, a) {
+      const m = maquinaLivre(ctx)
+      const acao = a.duplo ? 'duplo' : a.botao === 'direito' ? 'direito' : 'clicar'
+      await m.central.pede(m.id, {
+        tipo: 'mouse',
+        agente: ctx.agente.id,
+        acao,
+        x: Number(a.x),
+        y: Number(a.y),
+      })
+      return foto(ctx, 'Cliquei.')
+    },
+  },
+  {
+    nome: 'tela_digitar',
+    grupo: 'computador',
+    nivel: 'escrever',
+    descricao: 'Digita um texto onde o cursor está. Para senhas e chaves, use cofre_digitar.',
+    parametros: obj({ texto: str('o texto') }, ['texto']),
+    risco: () => 'baixo',
+    titulo: (a) => `Digitar "${texto(a.texto).slice(0, 40)}"`,
+    async executa(ctx, a) {
+      const m = maquinaLivre(ctx)
+      await m.central.pede(m.id, { tipo: 'teclado', agente: ctx.agente.id, texto: texto(a.texto) })
+      return foto(ctx, 'Digitei.')
+    },
+  },
+  {
+    nome: 'tela_tecla',
+    grupo: 'computador',
+    nivel: 'escrever',
+    descricao:
+      'Aperta teclas ou atalhos, separados por espaço, no formato do xdotool: Return, Tab, Escape, BackSpace, ctrl+l, ctrl+a, alt+F4.',
+    parametros: obj({ teclas: str('as teclas, como "ctrl+l" ou "Return"') }, ['teclas']),
+    risco: () => 'baixo',
+    titulo: (a) => `Apertar ${texto(a.teclas)}`,
+    async executa(ctx, a) {
+      const m = maquinaLivre(ctx)
+      await m.central.pede(m.id, { tipo: 'teclado', agente: ctx.agente.id, teclas: texto(a.teclas) })
+      return foto(ctx, 'Apertei.')
+    },
+  },
+  {
+    nome: 'tela_rolar',
+    grupo: 'computador',
+    nivel: 'escrever',
+    descricao: 'Rola a tela (ou o que estiver sob o ponto x, y) para cima ou para baixo.',
+    parametros: obj(
+      {
+        direcao: { type: 'string', enum: ['cima', 'baixo'] },
+        quantidade: num('quanto rolar, de 1 a 30 (padrão 5)'),
+        x: num('opcional: onde rolar'),
+        y: num('opcional: onde rolar'),
+      },
+      ['direcao'],
+    ),
+    risco: () => 'baixo',
+    titulo: (a) => `Rolar para ${texto(a.direcao, 'baixo')}`,
+    async executa(ctx, a) {
+      const m = maquinaLivre(ctx)
+      await m.central.pede(m.id, {
+        tipo: 'mouse',
+        agente: ctx.agente.id,
+        acao: 'rolar',
+        direcao: a.direcao === 'cima' ? 'cima' : 'baixo',
+        quantidade: Number(a.quantidade ?? 5),
+        ...(a.x !== undefined && a.y !== undefined ? { x: Number(a.x), y: Number(a.y) } : {}),
+      })
+      return foto(ctx, 'Rolei.')
+    },
+  },
+  {
+    nome: 'navegador_abrir',
+    grupo: 'computador',
+    nivel: 'escrever',
+    descricao:
+      'Abre um endereço no seu navegador (na sua tela, com os logins que você já fez nele) e devolve a tela. Use para sites que precisam de login ou de cliques; para só ler uma página pública, abrir_pagina é mais rápido.',
+    parametros: obj({ url: str('endereço completo, com https://') }, ['url']),
+    risco: () => 'baixo',
+    titulo: (a) =>
+      `Abrir ${texto(a.url)
+        .replace(/^https?:\/\//, '')
+        .slice(0, 60)} no navegador`,
+    async executa(ctx, a) {
+      const m = maquinaLivre(ctx)
+      const url = texto(a.url)
+      if (!/^https?:\/\//.test(url)) throw new Error('o endereço precisa começar com http:// ou https://')
+      await m.central.pede(m.id, { tipo: 'navegador', agente: ctx.agente.id, url }, 60_000)
+      return foto(ctx, `Abri ${url}.`)
+    },
+  },
+)
+
+// ---- cofre: logins e chaves que o agente usa sem nunca ver
+
+/** O item do cofre que este agente pode usar, pelo nome. */
+function itemDoCofre(ctx: Contexto, nome: string) {
+  const it = ctx.db.itemCofrePorNome(ctx.agente.workspaceId, nome)
+  if (!it) throw new Error(`não há "${nome}" no cofre`)
+  if (it.agentes && !it.agentes.includes(ctx.agente.id))
+    throw new Error(`você não tem permissão para usar "${nome}"`)
+  return it
+}
+
+async function valorDoCofre(ctx: Contexto, id: Id) {
+  const v = await ctx.cofre?.(id)
+  if (!v) throw new Error('o cofre não está disponível neste servidor')
+  ctx.db.marcaUsoCofre(id)
+  return v
+}
+
+FERRAMENTAS.push(
+  {
+    nome: 'cofre_listar',
+    grupo: 'cofre',
+    nivel: 'ler',
+    descricao:
+      'Lista os logins e chaves do cofre que você pode usar (só os nomes; os valores você nunca vê).',
+    parametros: obj({}),
+    risco: () => 'baixo',
+    titulo: () => 'Ver o que há no cofre',
+    async executa(ctx) {
+      const itens = ctx.db
+        .cofre(ctx.agente.workspaceId)
+        .filter((i) => !i.agentes || i.agentes.includes(ctx.agente.id))
+      if (!itens.length) return 'O cofre está vazio para você.'
+      return itens
+        .map((i) =>
+          i.tipo === 'login'
+            ? `- login "${i.nome}": ${i.site}, usuário ${i.usuario}`
+            : `- chave ${i.nome}${i.descricao ? `: ${i.descricao}` : ''} (use em rodar_comando com segredos: ["${i.nome}"])`,
+        )
+        .join('\n')
+    },
+  },
+  {
+    nome: 'cofre_digitar',
+    grupo: 'cofre',
+    nivel: 'escrever',
+    descricao:
+      'Digita, na sua tela, o usuário ou a senha de um login do cofre (ou o valor de uma chave) onde o cursor está. Você não vê o valor. Clique no campo antes.',
+    parametros: obj(
+      {
+        nome: str('nome do item no cofre'),
+        campo: { type: 'string', enum: ['usuario', 'senha'], description: 'o que digitar (chaves: senha)' },
+      },
+      ['nome', 'campo'],
+    ),
+    risco: () => 'medio',
+    titulo: (a) => `Digitar ${a.campo === 'usuario' ? 'o usuário' : 'a senha'} de "${texto(a.nome)}"`,
+    async executa(ctx, a) {
+      const m = maquinaLivre(ctx)
+      const it = itemDoCofre(ctx, texto(a.nome))
+      const valor = a.campo === 'usuario' && it.tipo === 'login' ? it.usuario : await valorDoCofre(ctx, it.id)
+      await m.central.pede(m.id, { tipo: 'teclado', agente: ctx.agente.id, texto: valor })
+      return foto(ctx, `Digitei ${a.campo === 'usuario' ? 'o usuário' : 'a senha'} de "${it.nome}".`)
+    },
+  },
+)
+
 export function disponiveis(acessos: Record<string, Acesso>): Ferramenta[] {
   return FERRAMENTAS.filter((f) => {
     const a = acessos[f.grupo] ?? 'nenhum'

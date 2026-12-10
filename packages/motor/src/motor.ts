@@ -1,10 +1,21 @@
 import { mkdir } from 'node:fs/promises'
 import type { Banco } from '@broto/db'
-import type { Agente, Aviso, Conversa, Execucao, Id, Parte, Passo, Rotina, Workspace } from '@broto/tipos'
+import type {
+  Agente,
+  Aviso,
+  Conversa,
+  Execucao,
+  Id,
+  Ordem,
+  Parte,
+  Passo,
+  Rotina,
+  Workspace,
+} from '@broto/tipos'
 import type { Apps } from './apps'
 import { proxima } from './cron'
-import { type Contexto, disponiveis, pastaDoAgente, precisaAprovacao } from './ferramentas'
-import type { Chamada, Provedor, Resultado, Turno } from './historico'
+import { type Contexto, DA_MAQUINA, disponiveis, pastaDoAgente, precisaAprovacao } from './ferramentas'
+import { aliviaImagens, type Chamada, type Provedor, type Resultado, type Turno } from './historico'
 import { anthropic } from './provedores/anthropic'
 import { claudeCode } from './provedores/claudeCode'
 import { demo } from './provedores/demo'
@@ -28,6 +39,17 @@ export interface OpcoesMotor {
   paralelas?: number
   /** voltas de ferramenta por execução antes de desistir */
   maxVoltas?: number
+  /** as máquinas onde os agentes trabalham (tela, navegador, comandos) */
+  maquinas?: MaquinasDoMotor
+  /** o valor de um item do cofre, decifrado na hora de usar */
+  cofre?: (itemId: Id) => Promise<string | null>
+}
+
+/** O que o motor precisa da central de máquinas do servidor. */
+export interface MaquinasDoMotor {
+  ligada(maquinaId: Id): boolean
+  pede<T = unknown>(maquinaId: Id, ordem: Ordem, ms?: number): Promise<T>
+  assumidaPor(maquinaId: Id, agenteId: Id): Id | null
 }
 
 const agora = () => Date.now()
@@ -175,7 +197,9 @@ export class Motor {
       `Hoje é ${new Date().toLocaleString('pt-BR', { timeZone: ws.ajustes.fuso, dateStyle: 'full', timeStyle: 'short' })}.`,
       'Responda em português do Brasil. Comece pelo resultado, em 2 ou 3 frases curtas; detalhes só se pedirem.',
       linguagem,
-      'Você tem um computador próprio: uma pasta de trabalho onde pode ler e escrever arquivos.',
+      agente.maquinaId
+        ? 'Você tem um computador próprio, com tela de 1280×800, navegador e terminal. Para sites que pedem login ou cliques, abra no navegador (navegador_abrir), olhe a tela (tela_ver) e use mouse e teclado; os comandos rodam nele. Senhas e chaves vêm do cofre (cofre_listar, cofre_digitar, rodar_comando com segredos): nunca peça a senha na conversa.'
+        : 'Você tem um computador próprio: uma pasta de trabalho onde pode ler e escrever arquivos.',
       'Quando produzir um documento, escreva o arquivo e use a ferramenta entregar.',
       'Ações arriscadas (rodar comandos, enviar dados) podem pedir o ok de uma pessoa; isso é normal, apenas siga.',
       outros ? `Colegas que você pode chamar: ${outros}.` : '',
@@ -283,9 +307,13 @@ export class Motor {
       avisa: (a) => this.avisa(ws.id, a),
       partes,
       enfileira: (x) => this.enfileira(x),
+      ...(agente.maquinaId && this.o.maquinas
+        ? { maquina: { id: agente.maquinaId, central: this.o.maquinas } }
+        : {}),
+      ...(this.o.cofre ? { cofre: this.o.cofre } : {}),
     }
     const salva = (d: Parameters<Banco['atualizaExecucao']>[1]) => {
-      const x = db.atualizaExecucao(e.id, { passos, historico, ...d })
+      const x = db.atualizaExecucao(e.id, { passos, historico: aliviaImagens(historico), ...d })
       if (x) this.avisa(ws.id, { tipo: 'execucao', execucao: x })
       return x
     }
@@ -299,7 +327,11 @@ export class Motor {
     }
 
     // as ferramentas desta execução: as do broto (pelo acesso) e as dos apps conectados
-    const kit = [...disponiveis(agente.acessos), ...(this.o.apps?.ferramentasPara(agente) ?? [])]
+    // sem máquina, nada de tela nem cofre na tela
+    const kit = [
+      ...disponiveis(agente.acessos).filter((f) => agente.maquinaId || !DA_MAQUINA.has(f.nome)),
+      ...(this.o.apps?.ferramentasPara(agente) ?? []),
+    ]
     const acha = (nome: string) => kit.find((f) => f.nome === nome)
 
     const executa = async (c: Chamada): Promise<Resultado> => {
@@ -315,9 +347,11 @@ export class Motor {
       passo(f.titulo(c.argumentos), 'rodando')
       this.estado(ws.id, agente.id, 'trabalhando', f.titulo(c.argumentos))
       try {
-        const conteudo = await f.executa(ctx, c.argumentos)
+        const r = await f.executa(ctx, c.argumentos)
         marcaUltimo('feito')
-        return { chamadaId: c.id, nome: c.nome, conteudo }
+        return typeof r === 'string'
+          ? { chamadaId: c.id, nome: c.nome, conteudo: r }
+          : { chamadaId: c.id, nome: c.nome, conteudo: r.texto, ...(r.imagem ? { imagem: r.imagem } : {}) }
       } catch (erro) {
         marcaUltimo('falhou')
         return { chamadaId: c.id, nome: c.nome, conteudo: `Erro: ${(erro as Error).message}`, erro: true }
@@ -382,7 +416,7 @@ export class Motor {
         const pedido = () =>
           provedor.responde({
             sistema: this.sistema(agente, ws),
-            turnos: historico,
+            turnos: aliviaImagens(historico),
             ferramentas,
             modelo: cerebro.modelo,
             esforco: agente.esforco,

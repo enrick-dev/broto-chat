@@ -1,0 +1,322 @@
+import { join, resolve } from 'node:path'
+import type { Banco } from '@broto/db'
+import type {
+  Aviso,
+  DaMaquina,
+  DoServidor,
+  EstadoTela,
+  Id,
+  Maquina,
+  Ordem,
+  RespostaExec,
+  RespostaTela,
+} from '@broto/tipos'
+import type { Server, ServerWebSocket, Subprocess } from 'bun'
+import { COOKIE } from './auth'
+
+const hash = (t: string) => new Bun.CryptoHasher('sha256').update(t).digest('hex')
+export const novoToken = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
+export const hashToken = hash
+
+type Dados =
+  | { tipo: 'canal'; maquinaId: Id }
+  | { tipo: 'tela-maquina'; sessao: string }
+  | { tipo: 'tela-pessoa'; sessao: string }
+
+interface Sessao {
+  maquinaId: Id
+  workspaceId: Id
+  agenteId: Id
+  pessoaId: Id
+  somenteVer: boolean
+  pessoa: ServerWebSocket<Dados> | null
+  maquina: ServerWebSocket<Dados> | null
+  /** o que chegou de um lado antes do outro abrir */
+  fila: (string | Buffer)[]
+}
+
+interface Ligada {
+  ws: ServerWebSocket<Dados>
+  pendentes: Map<string, { ok: (v: unknown) => void; falha: (e: Error) => void; relogio: Timer }>
+}
+
+export interface OpcoesMaquinas {
+  db: Banco
+  avisa: (ws: Id, a: Aviso) => void
+  /** endereço que a máquina usa para falar com este servidor */
+  enderecoInterno: () => string
+  dataDir: string
+}
+
+/**
+ * A central das máquinas: guarda quem está ligado, manda ordens e espera a resposta, e liga quem
+ * assiste uma tela ao VNC da máquina (as duas pontas falam com o servidor, nunca entre si).
+ */
+export class CentralMaquinas {
+  private ligadas = new Map<Id, Ligada>()
+  private sessoes = new Map<string, Sessao>()
+  /** quem assumiu a tela de um agente: chave maquina:agente */
+  private assumidas = new Map<string, Id>()
+  private filhas = new Map<Id, Subprocess>()
+  private seq = 0
+
+  constructor(private o: OpcoesMaquinas) {}
+
+  ligada(id: Id) {
+    return this.ligadas.has(id)
+  }
+
+  /** Manda uma ordem e espera a resposta (ou o tempo acabar). */
+  pede<T = unknown>(maquinaId: Id, ordem: Ordem, ms = 130_000): Promise<T> {
+    const l = this.ligadas.get(maquinaId)
+    if (!l) return Promise.reject(new Error('a máquina deste agente está desligada'))
+    const id = `o${++this.seq}`
+    return new Promise<T>((ok, falha) => {
+      const relogio = setTimeout(() => {
+        l.pendentes.delete(id)
+        falha(new Error('a máquina não respondeu a tempo'))
+      }, ms)
+      l.pendentes.set(id, { ok: ok as (v: unknown) => void, falha, relogio })
+      const m: DoServidor = { t: 'pede', id, ordem }
+      l.ws.send(JSON.stringify(m))
+    })
+  }
+
+  exec(maquinaId: Id, o: Omit<Extract<Ordem, { tipo: 'exec' }>, 'tipo'>) {
+    return this.pede<RespostaExec>(maquinaId, { tipo: 'exec', ...o }, ((o.segundos ?? 120) + 10) * 1000)
+  }
+
+  tela(maquinaId: Id, agente: Id) {
+    return this.pede<RespostaTela>(maquinaId, { tipo: 'tela', agente }, 30_000)
+  }
+
+  /** Quem assumiu a tela do agente (uma pessoa), ou null se é o agente quem usa. */
+  assumidaPor(maquinaId: Id, agenteId: Id) {
+    return this.assumidas.get(`${maquinaId}:${agenteId}`) ?? null
+  }
+
+  estadoTela(maquinaId: Id, agenteId: Id): EstadoTela {
+    const assistindo = [...this.sessoes.values()].filter(
+      (s) => s.maquinaId === maquinaId && s.agenteId === agenteId && s.pessoa,
+    ).length
+    return { maquinaId, agenteId, assumidaPor: this.assumidaPor(maquinaId, agenteId), assistindo }
+  }
+
+  private avisaTela(s: Sessao) {
+    this.o.avisa(s.workspaceId, { tipo: 'tela', tela: this.estadoTela(s.maquinaId, s.agenteId) })
+  }
+
+  /** Atende os WebSockets das máquinas e de quem assiste; devolve true se cuidou do pedido. */
+  upgrade(req: Request, server: Server<Dados>): boolean {
+    const url = new URL(req.url)
+    if (url.pathname === '/api/maquina/canal') {
+      const m = this.o.db.maquinaPorToken(hash(url.searchParams.get('token') ?? ''))
+      if (!m) {
+        // aceita e fecha com código próprio, para a máquina saber que não adianta insistir
+        return server.upgrade(req, { data: { tipo: 'canal', maquinaId: '' } })
+      }
+      return server.upgrade(req, { data: { tipo: 'canal', maquinaId: m.id } })
+    }
+    if (url.pathname === '/api/maquina/tela') {
+      const sessao = url.searchParams.get('sessao') ?? ''
+      const s = this.sessoes.get(sessao)
+      const m = this.o.db.maquinaPorToken(hash(url.searchParams.get('token') ?? ''))
+      if (!s || !m || m.id !== s.maquinaId) return false
+      return server.upgrade(req, { data: { tipo: 'tela-maquina', sessao } })
+    }
+    const p = url.pathname.match(/^\/api\/w\/([^/]+)\/maquinas\/([^/]+)\/tela\/([^/]+)$/)
+    if (p) {
+      const [, ws = '', maquinaId = '', agenteId = ''] = p
+      const token = (req.headers.get('cookie') ?? '')
+        .split(/;\s*/)
+        .find((c) => c.startsWith(`${COOKIE}=`))
+        ?.slice(COOKIE.length + 1)
+      const pessoa = token ? this.o.db.pessoaDaSessao(hash(decodeURIComponent(token))) : null
+      const m = this.o.db.maquina(maquinaId)
+      const agente = this.o.db.agente(agenteId)
+      if (!pessoa || !this.o.db.cargo(ws, pessoa.id) || m?.workspaceId !== ws || agente?.workspaceId !== ws)
+        return false
+      const l = this.ligadas.get(maquinaId)
+      if (!l) return false
+      const somenteVer = url.searchParams.get('modo') !== 'assumir'
+      const sessao = `s${++this.seq}${Math.random().toString(36).slice(2, 8)}`
+      this.sessoes.set(sessao, {
+        maquinaId,
+        workspaceId: ws,
+        agenteId,
+        pessoaId: pessoa.id,
+        somenteVer,
+        pessoa: null,
+        maquina: null,
+        fila: [],
+      })
+      const ok = server.upgrade(req, { data: { tipo: 'tela-pessoa', sessao } })
+      if (!ok) this.sessoes.delete(sessao)
+      return ok
+    }
+    return false
+  }
+
+  readonly websocket = {
+    open: (ws: ServerWebSocket<Dados>) => {
+      const d = ws.data
+      if (d.tipo === 'canal') {
+        if (!d.maquinaId) return ws.close(4001, 'token recusado')
+        const antiga = this.ligadas.get(d.maquinaId)
+        if (antiga) antiga.ws.close(4000, 'outra conexão desta máquina')
+        this.ligadas.set(d.maquinaId, { ws, pendentes: new Map() })
+        return
+      }
+      const s = this.sessoes.get(d.sessao)
+      if (!s) return ws.close()
+      if (d.tipo === 'tela-pessoa') {
+        s.pessoa = ws
+        if (!s.somenteVer) this.assumidas.set(`${s.maquinaId}:${s.agenteId}`, s.pessoaId)
+        const l = this.ligadas.get(s.maquinaId)
+        const m: DoServidor = {
+          t: 'abre-tela',
+          sessao: d.sessao,
+          agente: s.agenteId,
+          somenteVer: s.somenteVer,
+        }
+        l?.ws.send(JSON.stringify(m))
+        this.avisaTela(s)
+      } else {
+        s.maquina = ws
+        for (const x of s.fila.splice(0)) ws.send(x)
+      }
+    },
+    message: (ws: ServerWebSocket<Dados>, msg: string | Buffer) => {
+      const d = ws.data
+      if (d.tipo === 'canal') return this.daMaquina(d.maquinaId, msg)
+      const s = this.sessoes.get(d.sessao)
+      if (!s) return
+      const outro = d.tipo === 'tela-pessoa' ? s.maquina : s.pessoa
+      if (outro) outro.send(msg)
+      else if (d.tipo === 'tela-pessoa') s.fila.push(msg)
+    },
+    close: (ws: ServerWebSocket<Dados>) => {
+      const d = ws.data
+      if (d.tipo === 'canal') {
+        const l = this.ligadas.get(d.maquinaId)
+        if (l?.ws !== ws) return
+        this.ligadas.delete(d.maquinaId)
+        for (const p of l.pendentes.values()) {
+          clearTimeout(p.relogio)
+          p.falha(new Error('a máquina desligou no meio do trabalho'))
+        }
+        const m = this.o.db.atualizaMaquina(d.maquinaId, { estado: 'desligada', ultimoSinal: Date.now() })
+        if (m) this.o.avisa(m.workspaceId, { tipo: 'maquina', maquina: m })
+        return
+      }
+      this.encerraSessao(d.sessao)
+    },
+  }
+
+  private encerraSessao(sessao: string) {
+    const s = this.sessoes.get(sessao)
+    if (!s) return
+    this.sessoes.delete(sessao)
+    s.pessoa?.close()
+    s.maquina?.close()
+    const chave = `${s.maquinaId}:${s.agenteId}`
+    if (!s.somenteVer && this.assumidas.get(chave) === s.pessoaId) this.assumidas.delete(chave)
+    const m: DoServidor = { t: 'fecha-tela', sessao }
+    this.ligadas.get(s.maquinaId)?.ws.send(JSON.stringify(m))
+    this.avisaTela(s)
+  }
+
+  private daMaquina(maquinaId: Id, bruto: string | Buffer) {
+    let m: DaMaquina
+    try {
+      m = JSON.parse(String(bruto)) as DaMaquina
+    } catch {
+      return
+    }
+    if (m.t === 'ola') {
+      const mq = this.o.db.atualizaMaquina(maquinaId, {
+        estado: 'ligada',
+        sistema: m.sistema,
+        ultimoSinal: Date.now(),
+        erro: null,
+      })
+      if (mq) this.o.avisa(mq.workspaceId, { tipo: 'maquina', maquina: mq })
+    } else if (m.t === 'resposta') {
+      const l = this.ligadas.get(maquinaId)
+      const p = l?.pendentes.get(m.id)
+      if (!p || !l) return
+      l.pendentes.delete(m.id)
+      clearTimeout(p.relogio)
+      if (m.ok) p.ok(m.dados)
+      else p.falha(new Error(m.erro ?? 'a máquina não conseguiu'))
+    } else if (m.t === 'tela-fechou') this.encerraSessao(m.sessao)
+  }
+
+  /**
+   * "Neste servidor": o próprio servidor roda o programa da máquina ao lado dele. Bom para o
+   * computador pessoal e para uma VPS: sem instalar nada a mais.
+   */
+  ligaNoServidor(m: Maquina, token: string) {
+    this.filhas.get(m.id)?.kill()
+    const raiz = join(resolve(this.o.dataDir), 'maquinas', m.id)
+    const programa = resolve(import.meta.dir, '../../maquina/src/main.ts')
+    const filha = Bun.spawn(
+      [process.execPath, programa, '--servidor', this.o.enderecoInterno(), '--token', token, '--raiz', raiz],
+      { stdout: 'inherit', stderr: 'inherit' },
+    )
+    this.filhas.set(m.id, filha)
+    return filha
+  }
+
+  /** "Docker neste servidor": um contêiner por máquina, com tela e navegador (imagem broto-maquina). */
+  async ligaNoDocker(m: Maquina, token: string) {
+    const tem = Bun.spawnSync(['docker', 'image', 'inspect', 'broto-maquina'], {
+      stdout: 'ignore',
+      stderr: 'ignore',
+    })
+    if (tem.exitCode !== 0)
+      throw new Error(
+        'falta a imagem broto-maquina: rode "docker build -f apps/maquina/Dockerfile -t broto-maquina ." na pasta do projeto',
+      )
+    const endereco = this.o.enderecoInterno().replace('localhost', 'host.docker.internal')
+    const p = Bun.spawnSync([
+      'docker',
+      'run',
+      '-d',
+      '--name',
+      `broto-maquina-${m.id}`,
+      '--add-host',
+      'host.docker.internal:host-gateway',
+      '--shm-size',
+      '1g',
+      '-e',
+      `BROTO_SERVIDOR=${endereco}`,
+      '-e',
+      `BROTO_TOKEN=${token}`,
+      '-v',
+      `broto-maquina-${m.id}:/dados`,
+      '--restart',
+      'unless-stopped',
+      'broto-maquina',
+    ])
+    if (p.exitCode !== 0) throw new Error(`o Docker recusou: ${p.stderr.toString().slice(0, 300)}`)
+  }
+
+  /** Tira a máquina: avisa quem estiver ligado e para o que este servidor tiver ligado. */
+  remove(m: Maquina) {
+    const l = this.ligadas.get(m.id)
+    if (l) {
+      const tchau: DoServidor = { t: 'tchau', motivo: 'removida' }
+      l.ws.send(JSON.stringify(tchau))
+      l.ws.close(4001, 'removida')
+    }
+    this.filhas.get(m.id)?.kill()
+    this.filhas.delete(m.id)
+    if (m.tipo === 'docker') Bun.spawnSync(['docker', 'rm', '-f', `broto-maquina-${m.id}`])
+  }
+
+  encerra() {
+    for (const f of this.filhas.values()) f.kill()
+    for (const l of this.ligadas.values()) l.ws.close()
+  }
+}

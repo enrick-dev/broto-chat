@@ -2241,3 +2241,300 @@ button.painel-linha {
 .fios-mais {
   margin: 6px 0 0 8px;
 }
+
+/* ---- máquinas, tela ao vivo e cofre */
+.tela-ao-vivo {
+  position: relative;
+  aspect-ratio: 1280 / 800;
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--moldura);
+  border: 1px solid color-mix(in srgb, var(--texto) 8%, transparent);
+}
+.tela-ao-vivo.assumida {
+  border-color: var(--atencao);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--atencao) 30%, transparent);
+}
+.tela-vnc {
+  position: absolute;
+  inset: 0;
+}
+.tela-vnc > div {
+  background: transparent !important;
+}
+.tela-aviso {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--texto-suave);
+  font-size: 13px;
+  background: color-mix(in srgb, var(--moldura) 80%, transparent);
+}
+.tela-parada {
+  width: 100%;
+  aspect-ratio: 1280 / 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 12px;
+  border: 1px dashed color-mix(in srgb, var(--texto) 15%, transparent);
+  background: var(--superficie);
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+.computador-agente {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.computador-topo {
+  font-size: 13px;
+}
+.computador-acoes {
+  gap: 6px;
+}
+.estado-maquina {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.miniatura-tela {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1280 / 800;
+  margin-bottom: 16px;
+  padding: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--texto) 8%, transparent);
+  background: var(--moldura);
+  cursor: pointer;
+}
+.miniatura-tela img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.miniatura-rotulo {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  font-size: 12px;
+}
+.ponto-vivo {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff5f5f;
+  animation: pulso-vivo 1.6s ease-in-out infinite;
+}
+.maquina-linha {
+  align-items: flex-start;
+}
+.maquina-icone {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--elevada);
+  color: var(--texto-suave);
+}
+.maquina-agentes {
+  display: flex;
+  gap: 2px;
+  margin-top: 4px;
+}
+.tipos-maquina {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.tipo-maquina {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--texto) 8%, transparent);
+  background: var(--superficie);
+  color: var(--texto);
+  text-align: left;
+  cursor: pointer;
+}
+.tipo-maquina.sel {
+  border-color: var(--acento);
+  box-shadow: 0 0 0 1px var(--acento);
+}
+.tipo-maquina:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.selo-breve {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--elevada);
+  color: var(--texto-suave);
+  font-size: 11px;
+  font-weight: 500;
+}
+.nova-maquina input {
+  flex: 1;
+}
+.aviso-comando {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 18px;
+  border-color: color-mix(in srgb, var(--acento) 45%, transparent);
+}
+.comando-maquina {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 8px 8px 12px;
+  border-radius: 10px;
+  background: var(--moldura);
+}
+.comando-maquina code {
+  flex: 1;
+  font-size: 12.5px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.valor-escondido {
+  color: var(--texto-fraco);
+  letter-spacing: 1px;
+}
+.form-cofre {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.quem-usa {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.quem-usa .pilula {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* tela de mentira da demonstração */
+.tela-demo {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(160deg, #2b3446, #1c2230);
+  padding: 4%;
+}
+.tela-demo-janela {
+  height: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f6f6f6;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+}
+.tela-demo-barra {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  background: #e3e3e3;
+  font-size: 9px;
+  color: #555;
+}
+.tela-demo-barra i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c9c9c9;
+}
+.tela-demo-barra span {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: #fff;
+}
+.tela-demo-corpo {
+  flex: 1;
+  display: flex;
+}
+.tela-demo-lado {
+  width: 22%;
+  padding: 8px;
+  background: #ececec;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tela-demo-lado b {
+  height: 7px;
+  border-radius: 4px;
+  background: #d4d4d4;
+}
+.tela-demo-lista {
+  flex: 1;
+  padding: 8px 12px;
+  font-size: 10px;
+  color: #333;
+}
+.tela-demo-lista p {
+  padding: 5px 0;
+  border-bottom: 1px solid #e6e6e6;
+}
+.tela-demo-cursor {
+  position: absolute;
+  left: 46%;
+  top: 38%;
+  width: 0;
+  height: 0;
+  border-left: 7px solid #111;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  transform: rotate(-30deg);
+  animation: cursor-anda 4s ease-in-out infinite;
+}
+@keyframes cursor-anda {
+  50% {
+    left: 58%;
+    top: 47%;
+  }
+}
+.tela-grande {
+  width: min(1320px, calc(100vw - 48px), calc((100dvh - 120px) * 1.6 + 24px));
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.5);
+}
+.tela-grande-topo {
+  gap: 8px;
+  margin-bottom: 10px;
+}

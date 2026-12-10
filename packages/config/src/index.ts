@@ -9,6 +9,8 @@ export const esquema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   /** endereço público, usado em links e cookies */
   PUBLIC_URL: z.url().default('http://localhost:3000'),
+  /** como as máquinas deste servidor falam com ele (padrão: http://localhost:PORT) */
+  ENDERECO_INTERNO: z.url().optional(),
   /** pasta dos dados locais: banco SQLite, segredo e o "computador" de cada agente */
   DATA_DIR: z.string().default('.broto'),
   /** segredo-mestre: as chaves de cifra derivam dele; sem ele, um é gerado em DATA_DIR */

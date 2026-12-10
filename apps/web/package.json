@@ -10,10 +10,11 @@
     "demo": "vite build -c vite.demo.config.ts"
   },
   "dependencies": {
+    "@broto/tipos": "workspace:*",
     "@broto/tokens": "workspace:*",
+    "@novnc/novnc": "1.7.0",
     "react": "19.2.1",
-    "react-dom": "19.2.1",
-    "@broto/tipos": "workspace:*"
+    "react-dom": "19.2.1"
   },
   "devDependencies": {
     "@types/react": "19.2.7",

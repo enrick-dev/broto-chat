@@ -1,0 +1,184 @@
+import { cpus, hostname, platform, release, totalmem } from 'node:os'
+import { type DaMaquina, type DoServidor, type Ordem, VERSAO_PROTOCOLO } from '@broto/tipos'
+import { spawn } from 'bun'
+import { filtroSomenteVer, recursos, Telas } from './tela'
+
+export interface OpcoesMaquina {
+  /** endereço do servidor do broto.chat, como http://localhost:3000 */
+  servidor: string
+  /** o token que o servidor deu ao criar esta máquina */
+  token: string
+  /** onde ficam as pastas e as telas dos agentes */
+  raiz: string
+  /** avisos para o terminal */
+  log?: (msg: string) => void
+}
+
+const LIMITE_SAIDA = 20_000
+const ws = (http: string) => http.replace(/^http/, 'ws').replace(/\/$/, '')
+
+/** Roda um comando na pasta do agente, com tempo-limite e saída cortada. */
+async function exec(o: Extract<Ordem, { tipo: 'exec' }>, pasta: string, display: number | null) {
+  const p = spawn(['bash', '-lc', o.comando], {
+    cwd: pasta,
+    env: {
+      ...process.env,
+      HOME: pasta,
+      ...(display !== null ? { DISPLAY: `:${display}` } : {}),
+      ...(o.env ?? {}),
+    },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+  const limite = setTimeout(() => p.kill(), Math.min(600, o.segundos ?? 120) * 1000)
+  const [saida, erro] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()])
+  const codigo = await p.exited
+  clearTimeout(limite)
+  const tudo = `${saida}${erro ? `${saida ? '\n' : ''}${erro}` : ''}`
+  return { saida: tudo.length > LIMITE_SAIDA ? `${tudo.slice(0, LIMITE_SAIDA)}\n… (cortado)` : tudo, codigo }
+}
+
+/**
+ * Liga esta máquina ao servidor e obedece às ordens até alguém mandar parar. Reconecta sozinha
+ * quando a conexão cai (o servidor reiniciou, a rede voltou).
+ */
+export function conectaMaquina(op: OpcoesMaquina) {
+  const log = op.log ?? (() => {})
+  const telas = new Telas(op.raiz)
+  const streams = new Map<string, { vnc: import('node:net').Socket; canal: WebSocket }>()
+  let socket: WebSocket | null = null
+  let parado = false
+  let espera = 500
+  let tentativa: ReturnType<typeof setTimeout> | undefined
+
+  const manda = (m: DaMaquina) => socket?.readyState === WebSocket.OPEN && socket.send(JSON.stringify(m))
+
+  const obedece = async (o: Ordem): Promise<unknown> => {
+    switch (o.tipo) {
+      case 'exec':
+        return exec(o, telas.pasta(o.agente), telas.display(o.agente))
+      case 'tela':
+        return telas.foto(o.agente)
+      case 'mouse':
+        return telas.mouse(o.agente, o)
+      case 'teclado':
+        return telas.teclado(o.agente, o)
+      case 'navegador':
+        return telas.navegador(o.agente, o.url)
+      case 'desliga-tela':
+        telas.desliga(o.agente)
+        return { ok: true }
+    }
+  }
+
+  const abreTela = async (sessao: string, agente: string, somenteVer: boolean) => {
+    try {
+      const vnc = await telas.abreVnc(agente)
+      const canal = new WebSocket(
+        `${ws(op.servidor)}/api/maquina/tela?sessao=${encodeURIComponent(sessao)}&token=${encodeURIComponent(op.token)}`,
+      )
+      canal.binaryType = 'arraybuffer'
+      const filtro = somenteVer ? filtroSomenteVer() : null
+      const fecha = () => {
+        vnc.destroy()
+        if (canal.readyState <= WebSocket.OPEN) canal.close()
+        if (streams.delete(sessao)) manda({ t: 'tela-fechou', sessao })
+      }
+      const fila: Buffer[] = []
+      vnc.on('data', (d: Buffer) => {
+        if (canal.readyState === WebSocket.OPEN) canal.send(d)
+        else fila.push(d)
+      })
+      canal.onopen = () => {
+        for (const d of fila.splice(0)) canal.send(d)
+      }
+      canal.onmessage = (e) => {
+        const d = Buffer.from(e.data as ArrayBuffer)
+        const passa = filtro ? filtro(d) : d
+        if (passa.length) vnc.write(passa)
+      }
+      canal.onclose = fecha
+      vnc.on('close', fecha)
+      vnc.on('error', fecha)
+      streams.set(sessao, { vnc, canal })
+    } catch (e) {
+      log(`tela de ${agente}: ${(e as Error).message}`)
+      manda({ t: 'tela-fechou', sessao })
+    }
+  }
+
+  const liga = () => {
+    if (parado) return
+    const s = new WebSocket(`${ws(op.servidor)}/api/maquina/canal?token=${encodeURIComponent(op.token)}`)
+    socket = s
+    s.onopen = () => {
+      espera = 500
+      const r = recursos()
+      manda({
+        t: 'ola',
+        versao: VERSAO_PROTOCOLO,
+        sistema: {
+          so: `${platform()} ${release()}`,
+          host: hostname(),
+          cpus: cpus().length,
+          memoriaMb: Math.round(totalmem() / 1024 / 1024),
+          tela: r.tela,
+          navegador: Boolean(r.navegador),
+          versao: '0.1.0',
+        },
+      })
+      log(`ligada em ${op.servidor}`)
+    }
+    s.onmessage = async (e) => {
+      let m: DoServidor
+      try {
+        m = JSON.parse(String(e.data)) as DoServidor
+      } catch {
+        return
+      }
+      if (m.t === 'pede') {
+        try {
+          manda({ t: 'resposta', id: m.id, ok: true, dados: await obedece(m.ordem) })
+        } catch (erro) {
+          manda({ t: 'resposta', id: m.id, ok: false, erro: (erro as Error).message })
+        }
+      } else if (m.t === 'abre-tela') abreTela(m.sessao, m.agente, m.somenteVer)
+      else if (m.t === 'fecha-tela') {
+        const st = streams.get(m.sessao)
+        st?.vnc.destroy()
+        st?.canal.close()
+        streams.delete(m.sessao)
+      } else if (m.t === 'tchau') {
+        log(`o servidor desligou esta máquina: ${m.motivo}`)
+        para()
+      }
+    }
+    s.onclose = (e) => {
+      if (parado) return
+      // token recusado: não adianta tentar de novo
+      if (e.code === 4001) {
+        log('o servidor recusou o token desta máquina')
+        parado = true
+        return
+      }
+      tentativa = setTimeout(liga, espera)
+      espera = Math.min(espera * 2, 15_000)
+    }
+    s.onerror = () => {}
+  }
+
+  const para = () => {
+    parado = true
+    clearTimeout(tentativa)
+    for (const st of streams.values()) {
+      st.vnc.destroy()
+      st.canal.close()
+    }
+    streams.clear()
+    socket?.close()
+    telas.desligaTudo()
+  }
+
+  liga()
+  return { para, telas }
+}
