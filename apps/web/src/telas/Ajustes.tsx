@@ -20,6 +20,7 @@ import { opcaoAgente } from '../ui/opcoes'
 import { PaginaComNav } from '../ui/Pagina'
 import { AppsSecao } from './Apps'
 import { AutonomiaSecao } from './AutonomiaSecao'
+import { ComputadorSecao, ponteDoApp } from './Computador'
 import { AvatarPessoa, ContaSecao, Linha, NotificacoesSecao, PessoasSecao, WorkspaceSecao } from './Conta'
 import { CargosSecao } from './equipe/Cargos'
 import { HistoricoSecao } from './HistoricoSecao'
@@ -86,7 +87,18 @@ export function Ajustes({ secao, raiz = false }: { secao: string; raiz?: boolean
       raiz={raiz}
       ir={(k) => vai(`/w/${ws}/ajustes/${k}`)}
       voltar={() => vai(`/w/${ws}/ajustes`)}
-      grupos={GRUPOS.map((g) => ({
+      grupos={[
+        // no app de computador: a seção do próprio computador
+        ...GRUPOS,
+        ...(ponteDoApp()
+          ? [
+              {
+                titulo: 'Este computador',
+                itens: [['computador', 'Este computador', 'computador']] as [string, string, string][],
+              },
+            ]
+          : []),
+      ].map((g) => ({
         ...(g.titulo ? { titulo: g.titulo } : {}),
         itens: g.itens.filter(([k]) => pode(k)).map(([k, t, i]) => ({ chave: k, rotulo: t, icone: i })),
       }))}
@@ -107,6 +119,7 @@ export function Ajustes({ secao, raiz = false }: { secao: string; raiz?: boolean
         {secao === 'historico' && <HistoricoSecao />}
         {secao === 'auditoria' && pode('auditoria') && <Auditoria />}
         {secao === 'workspace' && <WorkspaceSecao />}
+        {secao === 'computador' && <ComputadorSecao />}
       </div>
     </PaginaComNav>
   )
