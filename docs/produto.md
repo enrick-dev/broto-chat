@@ -68,8 +68,8 @@ O molde segue o Gerenciador Local (layout e jeito de usar, com código nosso; ve
 | Tela | O que tem |
 |---|---|
 | Agentes | galeria com o Broto grande de cada agente, estado, cérebro e reserva, filtros, principal marcado |
-| Caixa de entrada | pede você (aprovar ali mesmo, revisar), @menções, entregas, páginas da wiki que agentes mexeram e falhas; novos marcados, arquivar |
-| Biblioteca | arquivos entregues (busca, filtro por agente, fixados no topo), habilidades (criar, editar, usar) e a wiki do time (páginas com [[ligações]], fixadas, citações) |
+| Caixa de entrada | pede você (aprovar ali mesmo, revisar), @menções, entregas, notas do cérebro que agentes mexeram e falhas; novos marcados, arquivar |
+| Biblioteca | arquivos entregues (busca, filtro por agente, fixados no topo), habilidades (criar, editar, usar) e o cérebro do time (notas com tipo, resumo e seções, [[ligações]], sugestões dos agentes para revisar, saúde, regras e modelos Geral e Desenvolvimento, exportar para Obsidian) |
 | Loja | agentes, habilidades e apps prontos para adicionar |
 | Início | pedido rápido (vai para o principal), atalhos de habilidades, o time numa faixa, precisa de você, trabalhando agora, entregas, rotinas de hoje |
 | Conversa | mensagens com cartões de aprovação, entrega e erro; threads; @menção chama agente no canal |

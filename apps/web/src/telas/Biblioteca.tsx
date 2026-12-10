@@ -9,21 +9,24 @@ import { Escolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
 import { opcaoAgente, opcoesAgentes } from '../ui/opcoes'
 import { PaginaComAbas } from '../ui/Pagina'
-import { Wiki } from './Wiki'
+import { Cerebro } from './Cerebro'
 
 const ABAS: [string, string][] = [
   ['arquivos', 'Arquivos'],
   ['habilidades', 'Habilidades'],
-  ['wiki', 'Wiki'],
+  ['wiki', 'Cérebro'],
 ]
 
-/** Tudo o que o time produziu e sabe fazer: entregas (com fixadas no topo) e habilidades. */
+/** Tudo o que o time produziu, sabe fazer e sabe: entregas, habilidades e o cérebro. */
 export function Biblioteca({ aba, id }: { aba: string; id?: string | undefined }) {
   const ws = useEstado((e) => e.ws) as string
   const titulo: Record<string, [string, string]> = {
     arquivos: ['Arquivos', 'O que os agentes entregaram. Fixe no topo o que o time usa sempre.'],
     habilidades: ['Habilidades', 'Jeitos de fazer que o time salvou. Chame com /nome em qualquer conversa.'],
-    wiki: ['Wiki', 'O que todo mundo precisa saber. Os agentes leem antes de perguntar.'],
+    wiki: [
+      'Cérebro',
+      'O que o time sabe e decidiu. Os agentes buscam aqui antes de perguntar e registram o que aprendem.',
+    ],
   }
   const [, texto] = titulo[aba] ?? titulo.arquivos ?? ['', '']
   return (
@@ -39,7 +42,7 @@ export function Biblioteca({ aba, id }: { aba: string; id?: string | undefined }
         icone: k === 'arquivos' ? 'arquivo' : k === 'habilidades' ? 'raio' : 'wiki',
       }))}
     >
-      {aba === 'habilidades' ? <Habilidades /> : aba === 'wiki' ? <Wiki id={id} /> : <Arquivos />}
+      {aba === 'habilidades' ? <Habilidades /> : aba === 'wiki' ? <Cerebro id={id} /> : <Arquivos />}
     </PaginaComAbas>
   )
 }

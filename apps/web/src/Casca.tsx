@@ -376,7 +376,7 @@ export function Casca({ caminho }: { caminho: string }) {
         <ItemTrilho
           icone="biblioteca"
           rotulo="Biblioteca"
-          titulo="Arquivos, habilidades e wiki"
+          titulo="Arquivos, habilidades e cérebro"
           ativo={pagina === 'biblioteca'}
           vivo={bibliotecaNova}
           onClick={() => ir('/biblioteca')}

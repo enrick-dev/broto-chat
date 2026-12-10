@@ -99,7 +99,7 @@ export function Busca({ fecha }: { fecha: () => void }) {
         chave: `w${p.id}`,
         grupo: 'Biblioteca',
         rotulo: p.titulo,
-        sub: 'wiki',
+        sub: p.resumo || 'cérebro',
         icone: <Icone nome="biblioteca" tamanho={18} />,
         faz: () => vai(`/w/${ws}/biblioteca/wiki/${p.id}`),
       })
@@ -111,7 +111,7 @@ export function Busca({ fecha }: { fecha: () => void }) {
       ['Rotinas', '/trabalho/rotinas', 'relogio', 'página'],
       ['Arquivos', '/biblioteca', 'arquivo', 'página'],
       ['Habilidades', '/biblioteca/habilidades', 'raio', 'página'],
-      ['Wiki do time', '/biblioteca/wiki', 'wiki', 'página'],
+      ['Cérebro do time', '/biblioteca/wiki', 'wiki', 'página'],
       ['Novo agente', '/novo', 'mais', 'ação'],
       ['Conectar um app', '/ajustes/apps', 'tomada', 'ação'],
       ['Convidar pessoas', '/ajustes/pessoas', 'pessoas', 'ação'],

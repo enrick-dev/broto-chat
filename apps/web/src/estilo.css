@@ -3342,3 +3342,464 @@ kbd {
     align-items: center;
   }
 }
+
+/* ---- cérebro (a wiki com tipos, revisão, saúde e regras) */
+.cerebro .wiki-indice {
+  gap: 12px;
+}
+.cerebro-atalhos {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--linha);
+}
+.cerebro-atalho,
+.cerebro-grupo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--raio-controle);
+  background: transparent;
+  color: var(--texto-suave);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.cerebro-atalho:hover,
+.cerebro-grupo:hover {
+  background: var(--superficie);
+  color: var(--texto);
+}
+.cerebro-atalho.sel {
+  background: var(--elevada);
+  color: var(--texto);
+}
+.cerebro-conta {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--superficie);
+  font-size: 11.5px;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.cerebro-conta.forte {
+  background: var(--ia);
+  color: var(--fundo);
+  font-weight: 600;
+}
+.cerebro-grupos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cerebro-grupo {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.cerebro-ponto {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.cerebro .wiki-item-titulo,
+.cerebro .wiki-item .item-sub {
+  width: 100%;
+  min-width: 0;
+}
+.cerebro .wiki-item .item-sub {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.cerebro .wiki-item.apagado .wiki-item-titulo {
+  color: var(--texto-suave);
+}
+.cerebro .wiki-item-titulo .etiqueta {
+  font-size: 10.5px;
+}
+.cerebro-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--cor);
+  background: color-mix(in srgb, var(--cor) 14%, transparent);
+}
+.cerebro .wiki-topo > .linha:first-of-type {
+  margin-bottom: 8px;
+}
+.cerebro-resumo {
+  margin: 6px 0 0;
+  font-size: 15.5px;
+  color: var(--texto-suave);
+}
+.cerebro-resumo.falta {
+  font-size: 13px;
+  font-style: italic;
+}
+.cerebro-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.cerebro-tag {
+  color: var(--ia);
+}
+.cerebro-aviso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: var(--raio-cartao);
+  border: 1px solid color-mix(in srgb, var(--papel, var(--atencao)) 35%, var(--linha));
+  background: color-mix(in srgb, var(--papel, var(--atencao)) 8%, transparent);
+  font-size: 13.5px;
+}
+.cerebro-aviso > span {
+  flex: 1 1 260px;
+}
+.cerebro-aviso > .icone {
+  color: var(--papel, var(--atencao));
+}
+.cerebro-aviso.papel-ia {
+  --papel: var(--ia);
+}
+.cerebro-aviso.papel-atencao {
+  --papel: var(--atencao);
+}
+.cerebro-proposta {
+  margin-bottom: 14px;
+}
+.cerebro-proposta .cerebro-aviso {
+  margin-bottom: 8px;
+}
+.cerebro-diff {
+  max-height: 360px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-cartao);
+  font-family: var(--fonte-codigo);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  color: var(--texto-suave);
+}
+.cerebro-diff .mais {
+  display: block;
+  color: var(--texto);
+  background: color-mix(in srgb, var(--pronto) 14%, transparent);
+}
+.cerebro-diff .menos {
+  display: block;
+  text-decoration: line-through;
+  background: color-mix(in srgb, var(--erro) 10%, transparent);
+}
+.cerebro-secoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--linha);
+}
+.cerebro-secoes small {
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+.cerebro-secoes .falta {
+  color: var(--atencao);
+}
+.cerebro-ligacoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 32px;
+}
+.pilula.quebrada {
+  color: var(--erro);
+  text-decoration: line-through;
+  cursor: default;
+}
+.cerebro-campos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.cerebro-escrita {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 14px;
+  align-items: start;
+}
+.cerebro-escrita > :only-child {
+  grid-column: 1 / -1;
+}
+.cerebro-modelo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--raio-cartao);
+  background: var(--superficie);
+}
+.cerebro-modelo ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cerebro-modelo li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+  color: var(--texto-suave);
+}
+.cerebro-modelo li button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  font-weight: 600;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.cerebro-modelo li.feita button {
+  color: var(--pronto);
+  cursor: default;
+}
+.cerebro-vista h2 {
+  margin: 0 0 6px;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+.cerebro-vista h3 {
+  margin: 28px 0 10px;
+  font-size: 15px;
+}
+.cerebro-vazio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 40px 0;
+}
+.cerebro-cartoes {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cerebro-cartao {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-cartao);
+}
+.cerebro-cartao p {
+  margin: 0;
+}
+.cerebro-cartao-titulo {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.cerebro-cartao-titulo:hover {
+  text-decoration: underline;
+}
+.cerebro-custos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 16px 0 20px;
+}
+.cerebro-custos > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: var(--raio-cartao);
+  background: var(--superficie);
+}
+.cerebro-custos strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.cerebro-custos span {
+  font-size: 12px;
+  color: var(--texto-suave);
+}
+.cerebro-saude {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--linha);
+}
+.cerebro-saude > li {
+  border-bottom: 1px solid var(--linha);
+}
+.cerebro-saude-linha {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cerebro-saude-linha:disabled {
+  cursor: default;
+}
+.cerebro-saude-n {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--cor-p, var(--texto));
+  background: color-mix(in srgb, var(--cor-p, var(--texto)) 12%, transparent);
+}
+.cerebro-saude-n.papel-erro {
+  --cor-p: var(--erro);
+}
+.cerebro-saude-n.papel-atencao {
+  --cor-p: var(--atencao);
+}
+.cerebro-saude-n.papel-pronto {
+  --cor-p: var(--pronto);
+}
+.cerebro-saude-n.papel-neutro {
+  --cor-p: var(--texto-suave);
+}
+.cerebro-saude-notas {
+  padding: 0 4px 12px 42px;
+}
+.cerebro-modelos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+.cerebro-modelo-cartao {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-cartao);
+}
+.cerebro-modelo-cartao p {
+  margin: 0;
+}
+.cerebro-modelo-cartao .pilula {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cerebro-tipos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--linha);
+}
+.cerebro-tipos > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--linha);
+}
+.cerebro-tipo-nome {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.cerebro-tipo-nome .cerebro-ponto {
+  margin-top: 6px;
+}
+.cerebro-tipo-controles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cerebro-tipo-controles .escolha {
+  width: 150px;
+}
+.cerebro-tipos .segmentado button {
+  font-size: 12px;
+}
+.cerebro-novo-tipo {
+  margin-top: 10px;
+}
+.cerebro-novo-tipo input {
+  max-width: 280px;
+}
+.cerebro-interruptores {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.cerebro-interruptores > .linha {
+  align-items: center;
+  gap: 16px;
+}
+.cerebro-proibidas {
+  width: 100%;
+  font-family: var(--fonte-codigo);
+  font-size: 13px;
+}
+@media (max-width: 63.99rem) {
+  .cerebro-escrita,
+  .cerebro-campos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

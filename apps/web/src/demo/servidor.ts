@@ -5,13 +5,16 @@ import {
   AJUSTES_PADRAO,
   type Aprovacao,
   type Aviso,
+  aplicaModelo,
   CATALOGO_APPS,
   type CargoTime,
   type Conexao,
   type Conversa,
   type Convite,
+  confereSensivel,
   criaCiclo,
   custo,
+  deMarkdown,
   type Entrega,
   type EstadoTela,
   type Evento,
@@ -35,14 +38,19 @@ import {
   PREFERENCIAS_PADRAO,
   PROVEDORES,
   type Preferencias,
+  paraMarkdown,
+  pontuaNota,
   QUEM_FALA_PADRAO,
+  REGRAS_CEREBRO_PADRAO,
   type Risco,
   type Rotina,
   type Sessao,
   type Setor,
+  saudeDo,
   somaUsoPorPessoa,
   type Tarefa,
   TODAS_PERMISSOES,
+  trechoDe,
   type Workspace,
 } from '@broto/tipos'
 import { descreve, proxima, valida } from '../../../../packages/motor/src/cron'
@@ -695,6 +703,15 @@ function slugLivre(base: string) {
 const ordenaPaginas = () =>
   paginas.sort((x, y) => Number(y.fixada) - Number(x.fixada) || y.atualizadoEm - x.atualizadoEm)
 
+/** Nota escrita por uma pessoa também não leva segredo. */
+function confereDemo(b: Record<string, unknown>) {
+  const motivos = confereSensivel(
+    [b.titulo, b.resumo, b.corpo].filter((x) => typeof x === 'string').join('\n'),
+    ws.ajustes.cerebro.nuncaGuardar,
+  )
+  if (motivos.length) throw new ErroPedido(400, `Não dá para guardar: ${motivos.join('; ')}.`)
+}
+
 function criaPagina(
   titulo: string,
   corpo: string,
@@ -712,8 +729,15 @@ function criaPagina(
     editorTipo: autor.tipo,
     editorId: autor.id,
     fixada: false,
+    tipo: 'nota',
+    resumo: '',
+    tags: [],
+    setorId: null,
+    estado: 'ativa',
+    proposta: null,
     criadoEm: agora(),
     atualizadoEm: agora(),
+    revisadaEm: d.atualizadoEm ?? agora(),
     ...d,
   }
   paginas.push(p)
@@ -1013,45 +1037,46 @@ function planeja(e: Execucao, a: Agente): Plano {
     }
   }
 
-  if (/\b(documente|registre|coloque|escreva|anote|atualize)\b.*\bwiki\b/.test(baixo)) {
-    if (acesso('wiki') !== 'escrever') return sem('wiki', 'escrever na wiki')
+  if (/\b(documente|registre|coloque|escreva|anote|atualize)\b.*\b(wiki|c[ée]rebro)\b/.test(baixo)) {
+    if (acesso('wiki') !== 'escrever') return sem('wiki', 'escrever no cérebro')
     const assunto =
       pedido
         .replace(
-          /^.*?\b(documente|registre|coloque|escreva|anote|atualize)( na wiki)?( que| sobre| o| a)?\s*/i,
+          /^.*?\b(documente|registre|coloque|escreva|anote|atualize)( n[oa] (wiki|c[ée]rebro))?( que| sobre| o| a)?\s*/i,
           '',
         )
-        .replace(/\s*(na|da) wiki.*$/i, '')
+        .replace(/\s*(n[oa]|d[oa]) (wiki|c[ée]rebro).*$/i, '')
         .replace(/[.!]+$/, '') || 'Notas do time'
     const titulo = assunto.charAt(0).toUpperCase() + assunto.slice(1, 60)
     return {
-      passos: ['Ler a wiki', `Escrever "${titulo}" na wiki`],
+      passos: [`Buscar "${titulo}" no cérebro`, `Registrar "${titulo}" como lição`],
       conclui: () => {
         const existe = paginas.find((p) => p.slug === nomeDeSlug(titulo))
-        const corpo = `# ${titulo}\n\n${pedido}\n\n- Registrado por ${a.nome} em ${new Date().toLocaleDateString('pt-BR')}\n- Ligado a [[como-o-time-trabalha]]`
+        const corpo = `## O que aconteceu\n\n${pedido}\n\n## Causa\n\n## O que mudou\n\nRegistrado por ${a.nome} em ${new Date().toLocaleDateString('pt-BR')}. Ver [[como-o-time-trabalha]].`
         const p = existe
           ? Object.assign(existe, {
               corpo,
               editorTipo: 'agente' as const,
               editorId: a.id,
               atualizadoEm: agora(),
+              revisadaEm: agora(),
             })
-          : criaPagina(titulo, corpo, { tipo: 'agente', id: a.id })
+          : criaPagina(titulo, corpo, { tipo: 'agente', id: a.id }, { tipo: 'licao', resumo: titulo })
         ordenaPaginas()
         avisa({ tipo: 'pagina', pagina: p })
         registra('wiki.escrita', `${a.nome} escreveu ${p.titulo} na wiki`, { tipo: 'agente', id: a.id })
         return {
           texto: existe
-            ? `Atualizei a página **${p.titulo}** na wiki. Todo o time (e os outros agentes) já vê.`
-            : `Criei a página **${p.titulo}** na wiki. Todo o time (e os outros agentes) já vê.`,
+            ? `Atualizei **${p.titulo}** no cérebro. Todo o time (e os outros agentes) já vê.`
+            : `Registrei **${p.titulo}** no cérebro, como lição aprendida. Todo o time (e os outros agentes) já vê.`,
           partes: [{ tipo: 'pagina', paginaId: p.id, titulo: p.titulo, nova: !existe }],
         }
       },
     }
   }
 
-  if (/\bwiki\b/.test(baixo) || /\b(deploy|guia de estilo|clientes?)\b.*\?/.test(baixo)) {
-    if (acesso('wiki') === 'nenhum') return sem('wiki', 'ler a wiki')
+  if (/\b(wiki|c[ée]rebro)\b/.test(baixo) || /\b(deploy|guia de estilo|clientes?)\b.*\?/.test(baixo)) {
+    if (acesso('wiki') === 'nenhum') return sem('wiki', 'ler o cérebro')
     const termo = (
       pedido.match(/sobre ([^?.!]+)/i)?.[1] ??
       pedido.match(/\b(deploy|estilo|clientes?)\b/i)?.[1] ??
@@ -1060,22 +1085,27 @@ function planeja(e: Execucao, a: Agente): Plano {
       .trim()
       .toLowerCase()
     const achadas = termo
-      ? paginas.filter((p) => p.titulo.toLowerCase().includes(termo) || p.corpo.toLowerCase().includes(termo))
+      ? paginas
+          .filter((p) => p.estado === 'ativa')
+          .map((p) => ({ p, n: pontuaNota(p, termo) }))
+          .filter((x) => x.n > 0)
+          .sort((x, y) => y.n - x.n)
+          .map((x) => x.p)
       : paginas
     const p = achadas[0]
     return {
       passos: [
-        termo ? `Procurar "${termo}" na wiki` : 'Ler a wiki',
-        ...(p ? [`Ler a página ${p.slug}`] : []),
+        termo ? `Buscar "${termo}" no cérebro` : 'Ler o índice do cérebro',
+        ...(p ? [`Ler ${p.slug}`] : []),
       ],
       conclui: () => ({
         texto: p
-          ? `Segundo a página **${p.titulo}** da wiki:\n\n${p.corpo
+          ? `Segundo **${p.titulo}**, no cérebro do time:\n\n${p.corpo
               .split('\n')
               .filter((l) => /^(\s*[-*]|\s*\d+\.)\s/.test(l))
               .slice(0, 5)
               .join('\n')}\n\nQuer que eu atualize alguma coisa nela?`
-          : 'Não achei nada sobre isso na wiki. Quer que eu escreva uma página?',
+          : 'Não achei nada sobre isso no cérebro. Quer que eu registre?',
       }),
     }
   }
@@ -1631,30 +1661,157 @@ function semeia() {
   criaMemoria(ana, 'Separar fato de opinião em seções diferentes', 'agente', t0 - 12 * DIA)
   criaMemoria(rui, 'Custos em reais, com duas casas', 'pessoa', t0 - 19 * DIA)
 
-  // wiki do time
+  // cérebro do time: os dois modelos, notas com tipo, uma sugestão, uma mudança proposta e uma vencida
+  ws.ajustes.cerebro = {
+    ...aplicaModelo(REGRAS_CEREBRO_PADRAO, 'desenvolvimento'),
+    nuncaGuardar: ['salário'],
+  }
   criaPagina(
     'Como o time trabalha',
     '# Como o time trabalha\n\nO **broto.chat** junta pessoas e agentes nas mesmas conversas.\n\n## Quem faz o quê\n\n- **Lia** é o braço direito: organiza a semana e responde "o que há de novo"\n- **Teo** cuida do código e dos testes\n- **Ana** pesquisa e sempre cita a fonte\n- **Rui** acompanha custos e boletos\n- **Bia** testa no celular antes de cada entrega\n\n## Combinados\n\n- Pedidos que mexem fora do computador do agente pedem o seu ok\n- Toda entrega vai para a Biblioteca, com o arquivo e quem fez\n- Antes de perguntar, o agente lê esta wiki\n\nVeja também [[guia-de-estilo]] e [[deploy-do-beta]].',
     { tipo: 'pessoa', id: eu.id },
-    { fixada: true, criadoEm: t0 - 38 * DIA, atualizadoEm: t0 - 2 * DIA },
+    {
+      fixada: true,
+      tipo: 'empresa',
+      resumo: 'Quem faz o quê entre pessoas e agentes, e os combinados do time',
+      tags: ['time'],
+      criadoEm: t0 - 38 * DIA,
+      atualizadoEm: t0 - 2 * DIA,
+    },
   )
   criaPagina(
     'Guia de estilo',
     '# Guia de estilo\n\n> Escreva como quem fala com um colega, não como um manual.\n\n- Frases curtas. Resultado primeiro, detalhes depois.\n- Sem jargão quando a pessoa não programa.\n- Datas por extenso: _sexta, 12 de dezembro_.\n- Valores em reais, com duas casas.\n\n## Nas mensagens\n\n- Comece pelo que mudou\n- Use listas para três itens ou mais\n- Nunca diga "como uma IA"',
     { tipo: 'pessoa', id: 'p-marina' },
-    { criadoEm: t0 - 30 * DIA, atualizadoEm: t0 - 9 * DIA },
+    {
+      tipo: 'empresa',
+      resumo: 'Frases curtas, resultado primeiro, sem jargão, valores em reais',
+      tags: ['escrita'],
+      criadoEm: t0 - 30 * DIA,
+      atualizadoEm: t0 - 9 * DIA,
+    },
   )
   criaPagina(
     'Deploy do beta',
     '# Deploy do beta\n\nO beta sai **às sextas**, depois que a Bia aprova o teste no celular.\n\n1. `bun test` na raiz, tudo verde\n2. `bun run build`\n3. Bia roda /teste-no-celular\n4. Teo publica e posta em #lancamento\n\nSe algo quebrar, volte a versão anterior e avise em #geral. Quem responde pelo beta: Enrick.',
     { tipo: 'agente', id: teo.id },
-    { editorTipo: 'pessoa', editorId: eu.id, criadoEm: t0 - 15 * DIA, atualizadoEm: t0 - 3 * HORA },
+    {
+      tipo: 'runbook',
+      resumo: 'Sai às sextas, depois do teste no celular; volta a versão se quebrar',
+      tags: ['deploy', 'beta'],
+      setorId: setorProduto.id,
+      editorTipo: 'pessoa',
+      editorId: eu.id,
+      criadoEm: t0 - 15 * DIA,
+      atualizadoEm: t0 - 3 * HORA,
+      proposta: {
+        titulo: 'Deploy do beta',
+        resumo: 'Sai às sextas, depois do teste no celular e do build verde no CI',
+        corpo:
+          '## Quando usar\n\nToda sexta, para publicar o beta.\n\n## Passo a passo\n\n1. `bun test` na raiz, tudo verde\n2. `bun run build`\n3. Esperar o CI ficar verde\n4. Bia roda /teste-no-celular\n5. Teo publica e posta em #lancamento\n\n## Como saber que deu certo\n\nA versão nova aparece em Ajustes › Sobre.\n\n## Se der errado\n\nVolte a versão anterior e avise em #geral.',
+        motivo: 'Na última sexta o build passou local e quebrou no CI; vale esperar o CI.',
+        agenteId: teo.id,
+        em: t0 - 50 * MIN,
+      },
+    },
   )
   criaPagina(
     'Clientes',
     '# Clientes\n\n- **Estúdio Norte**: fala com a Lia; prefere resumo às segundas\n- **Caio (contrato)**: retorno marcado; revisar cláusula de renovação\n- **Padaria Flor**: orçamento com o Rui, em reais\n\nAtualizada pela Lia a partir das conversas. Detalhes de cada um em [[como-o-time-trabalha]].',
     { tipo: 'agente', id: lia.id },
-    { criadoEm: t0 - 6 * DIA, atualizadoEm: t0 - 26 * HORA },
+    {
+      tipo: 'cliente',
+      resumo: 'Estúdio Norte, Padaria Flor e o contrato do Caio: o que combinamos',
+      tags: ['clientes'],
+      criadoEm: t0 - 6 * DIA,
+      atualizadoEm: t0 - 26 * HORA,
+    },
+  )
+  criaPagina(
+    'Ações de risco pedem ok',
+    '## Regra\n\nTodo agente pede o ok de uma pessoa antes de mexer fora do próprio computador: mandar e-mail, publicar, pagar, apagar.\n\n## Por que existe\n\nUm agente pode entender errado. O ok custa segundos e evita o estrago.\n\n## Onde vale\n\nTodos os agentes e todas as conversas.\n\n## Se for quebrada\n\nAlgo sai em nome do time sem ninguém ver. Ver [[sqlite-local-primeiro]].',
+    { tipo: 'pessoa', id: eu.id },
+    {
+      tipo: 'regra',
+      resumo: 'Fora do computador do agente, só com o ok de uma pessoa',
+      tags: ['aprovacao'],
+      criadoEm: t0 - 33 * DIA,
+      atualizadoEm: t0 - 10 * DIA,
+    },
+  )
+  criaPagina(
+    'SQLite local primeiro',
+    '## Contexto\n\nQueríamos que o broto.chat rodasse num notebook sem instalar banco.\n\n## Decisão\n\nSQLite num arquivo só, no lugar do Postgres.\n\n## Alternativas\n\nPostgres no Docker: mais um passo para quem instala.\n\n## Consequências\n\nUm processo só; para vários servidores, voltar a pensar.',
+    { tipo: 'pessoa', id: eu.id },
+    {
+      tipo: 'adr',
+      resumo: 'Banco num arquivo só para instalar sem nada',
+      tags: ['banco'],
+      criadoEm: t0 - 36 * DIA,
+      atualizadoEm: t0 - 36 * DIA,
+    },
+  )
+  criaPagina(
+    'Composer some atrás do teclado',
+    '## Sintoma\n\nNo iPhone, com uma thread aberta, o campo de mensagem ficava atrás do teclado.\n\n## Causa raiz\n\nO rodapé não respeitava a área segura da tela.\n\n## Correção\n\n`padding-bottom: max(12px, env(safe-area-inset-bottom))`.\n\n## Como evitar\n\nTeste no celular antes de toda sexta, ver [[deploy-do-beta]].',
+    { tipo: 'agente', id: bia.id },
+    {
+      tipo: 'bug',
+      resumo: 'Área segura do iPhone escondia o campo com thread aberta',
+      tags: ['celular'],
+      setorId: setorProduto.id,
+      criadoEm: t0 - 2 * DIA,
+      atualizadoEm: t0 - 2 * DIA,
+    },
+  )
+  criaPagina(
+    'Testes do celular são manuais',
+    '## Descrição\n\nO teste no celular depende da Bia rodar na mão.\n\n## Impacto\n\nToda sexta trava se ela estiver ocupada.\n\n## Sugestão\n\nAutomatizar com Playwright em 390 px.\n\n## Situação\n\nAberta.',
+    { tipo: 'agente', id: teo.id },
+    {
+      tipo: 'divida',
+      resumo: 'Sexta depende de teste manual; automatizar em 390 px',
+      tags: ['testes'],
+      criadoEm: t0 - 5 * DIA,
+      atualizadoEm: t0 - 5 * DIA,
+    },
+  )
+  criaPagina(
+    'Anthropic',
+    '## Para que serve\n\nO cérebro de quase todos os agentes.\n\n## Como liga\n\nChave em ANTHROPIC_API_KEY, guardada no cofre.\n\n## Mapeamento\n\nOpus para pesquisa, Sonnet para o dia a dia, Haiku para vendas.\n\n## Problemas conhecidos\n\nLimite de uso por minuto em horário de pico.',
+    { tipo: 'pessoa', id: eu.id },
+    {
+      tipo: 'integracao',
+      resumo: 'Cérebro dos agentes; chave no cofre; limite por minuto no pico',
+      tags: ['ia'],
+      criadoEm: t0 - 200 * DIA,
+      atualizadoEm: t0 - 200 * DIA,
+    },
+  )
+  criaPagina(
+    'Entrega',
+    '## Significado\n\nUm arquivo que um agente terminou e deixou na Biblioteca.\n\n## Exemplo\n\n"A Ana fez a entrega do radar de concorrentes."',
+    { tipo: 'agente', id: lia.id },
+    {
+      tipo: 'glossario',
+      resumo: 'Arquivo pronto que um agente deixa na Biblioteca',
+      criadoEm: t0 - 20 * DIA,
+      atualizadoEm: t0 - 20 * DIA,
+    },
+  )
+  criaPagina(
+    'Teto de gasto por agente',
+    '## Regra\n\nNenhum agente passa de US$ 30 por mês sem alguém aumentar o limite.\n\n## Por que existe\n\nEm novembro a Ana gastou o dobro numa pesquisa que entrou em laço.\n\n## Onde vale\n\nTodos os agentes com modelo pago.\n\n## Se for quebrada\n\nA conta do mês estoura sem ninguém perceber.',
+    { tipo: 'agente', id: rui.id },
+    {
+      tipo: 'regra',
+      estado: 'sugerida',
+      resumo: 'Limite de US$ 30 por agente no mês',
+      tags: ['custos'],
+      setorId: operacoes.id,
+      criadoEm: t0 - 40 * MIN,
+      atualizadoEm: t0 - 40 * MIN,
+    },
   )
 
   // habilidades do time
@@ -3508,14 +3665,61 @@ function trata(p: Pedido): [number, unknown] {
         if (m === 'POST') {
           const titulo = String(b.titulo ?? '').trim()
           if (!titulo) throw new ErroPedido(400, 'falta o título')
-          const p = criaPagina(titulo, String(b.corpo ?? ''), { tipo: 'pessoa', id: eu.id })
-          registra('wiki.criada', `Criou a página ${p.titulo} na wiki`, { tipo: 'pessoa', id: eu.id })
+          confereDemo(b)
+          const p = criaPagina(
+            titulo,
+            String(b.corpo ?? ''),
+            { tipo: 'pessoa', id: eu.id },
+            {
+              tipo: String(b.tipo ?? 'nota'),
+              resumo: String(b.resumo ?? ''),
+              tags: (b.tags as string[] | undefined) ?? [],
+              setorId: (b.setorId as string | null | undefined) ?? null,
+            },
+          )
+          registra('wiki.criada', `Registrou ${p.titulo} no cérebro`, { tipo: 'pessoa', id: eu.id })
           avisa({ tipo: 'pagina', pagina: p })
           return [201, p]
         }
         return [200, paginas]
       }
       const p = exige(paginas.find((x) => x.id === r3))
+      if (r4 === 'revisao' && m === 'POST') {
+        const aceita = b.acao === 'aceitar'
+        if (p.estado === 'sugerida') {
+          if (aceita)
+            Object.assign(p, { estado: 'ativa', revisadaEm: agora(), editorTipo: 'pessoa', editorId: eu.id })
+          else paginas.splice(paginas.indexOf(p), 1)
+        } else if (p.proposta) {
+          if (aceita)
+            Object.assign(p, {
+              titulo: p.proposta.titulo,
+              resumo: p.proposta.resumo,
+              corpo: p.proposta.corpo,
+              atualizadoEm: agora(),
+              revisadaEm: agora(),
+              editorTipo: 'pessoa',
+              editorId: eu.id,
+            })
+          p.proposta = null
+        } else throw new ErroPedido(409, 'Não há nada para revisar nesta nota.')
+        registra(
+          aceita ? 'cerebro.aceito' : 'cerebro.descartado',
+          `${aceita ? 'Aceitou' : 'Descartou'} a sugestão em "${p.titulo}"`,
+          {
+            tipo: 'pessoa',
+            id: eu.id,
+          },
+        )
+        const ficou = paginas.includes(p)
+        avisa(ficou ? { tipo: 'pagina', pagina: p } : { tipo: 'pagina', pagina: p, removida: true })
+        return [200, ficou ? p : { ok: true }]
+      }
+      if (r4 === 'confirmar' && m === 'POST') {
+        p.revisadaEm = agora()
+        avisa({ tipo: 'pagina', pagina: p })
+        return [200, p]
+      }
       if (m === 'DELETE') {
         paginas.splice(paginas.indexOf(p), 1)
         avisa({ tipo: 'pagina', pagina: p, removida: true })
@@ -3533,6 +3737,11 @@ function trata(p: Pedido): [number, unknown] {
         if (novo.titulo !== undefined) p.titulo = String(novo.titulo).trim() || p.titulo
         if (novo.corpo !== undefined) p.corpo = String(novo.corpo)
         if (novo.fixada !== undefined) p.fixada = Boolean(novo.fixada)
+        confereDemo(b)
+        for (const k of ['tipo', 'resumo', 'tags', 'setorId', 'estado'] as const)
+          if (novo[k] !== undefined) Object.assign(p, { [k]: novo[k] })
+        if (novo.corpo !== undefined || novo.titulo !== undefined || novo.resumo !== undefined)
+          p.revisadaEm = agora()
         p.editorTipo = 'pessoa'
         p.editorId = eu.id
         p.atualizadoEm = agora()
@@ -3541,6 +3750,75 @@ function trata(p: Pedido): [number, unknown] {
         return [200, p]
       }
       return [200, p]
+    }
+
+    case 'cerebro': {
+      const r = ws.ajustes.cerebro
+      if (r3 === 'busca') {
+        const q = p.busca.get('q') ?? ''
+        const tipo = p.busca.get('tipo')
+        return [
+          200,
+          paginas
+            .filter((x) => x.estado !== 'arquivada' && (!tipo || x.tipo === tipo))
+            .map((x) => ({ x, n: pontuaNota(x, q) }))
+            .filter((y) => y.n > 0)
+            .sort((a, b) => b.n - a.n)
+            .slice(0, 30)
+            .map(({ x }) => ({ id: x.id, trecho: trechoDe(x.corpo, q) })),
+        ]
+      }
+      if (r3 === 'saude') return [200, saudeDo(paginas, r)]
+      if (r3 === 'exportar')
+        return [
+          200,
+          {
+            regras: r,
+            arquivos: paginas.filter((x) => x.estado !== 'sugerida').map((x) => paraMarkdown(x, r)),
+          },
+        ]
+      if (r3 === 'importar' && m === 'POST') {
+        let criadas = 0
+        let atualizadas = 0
+        const recusadas: { caminho: string; motivo: string }[] = []
+        for (const a of (b.arquivos as { caminho: string; conteudo: string }[]) ?? []) {
+          if (!/\.md$/i.test(a.caminho)) continue
+          const n = deMarkdown(a.caminho, a.conteudo, r)
+          const motivos = confereSensivel(`${n.titulo}\n${n.resumo}\n${n.corpo}`, r.nuncaGuardar)
+          if (motivos.length) {
+            recusadas.push({ caminho: a.caminho, motivo: motivos.join('; ') })
+            continue
+          }
+          const existe = paginas.find((x) => x.slug === n.slug)
+          if (existe) {
+            Object.assign(existe, {
+              titulo: n.titulo,
+              resumo: n.resumo,
+              corpo: n.corpo,
+              tipo: n.tipo,
+              tags: n.tags,
+              atualizadoEm: agora(),
+            })
+            atualizadas++
+          } else {
+            criaPagina(
+              n.titulo,
+              n.corpo,
+              { tipo: 'pessoa', id: eu.id },
+              { slug: slugLivre(n.slug), tipo: n.tipo, resumo: n.resumo, tags: n.tags },
+            )
+            criadas++
+          }
+        }
+        ordenaPaginas()
+        for (const x of paginas) avisa({ tipo: 'pagina', pagina: x })
+        registra('cerebro.importado', `Importou ${criadas + atualizadas} notas para o cérebro`, {
+          tipo: 'pessoa',
+          id: eu.id,
+        })
+        return [200, { criadas, atualizadas, recusadas }]
+      }
+      break
     }
 
     case 'habilidades': {
