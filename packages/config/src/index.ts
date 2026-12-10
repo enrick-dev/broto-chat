@@ -25,6 +25,16 @@ export const esquema = z.object({
   OLLAMA_URL: z.url().default('http://localhost:11434'),
   /** comando do Claude Code CLI, para agentes que rodam com ele */
   CLAUDE_BIN: z.string().default('claude'),
+  /**
+   * servidor de e-mail para convites e avisos: smtps://usuario:senha@host:465 (TLS direto) ou
+   * smtp://host:25 (sem cifra, só em rede local). Sem ele, convites viram só link.
+   */
+  SMTP_URL: z
+    .string()
+    .regex(/^smtps?:\/\//, 'use smtp:// ou smtps://')
+    .optional(),
+  /** remetente dos e-mails */
+  SMTP_DE: z.string().default('broto.chat <naoresponda@broto.chat>'),
   /** intervalo do agendador de rotinas, em ms */
   AGENDADOR_MS: z.coerce.number().int().positive().default(30_000),
 })

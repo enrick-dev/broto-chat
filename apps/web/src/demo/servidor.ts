@@ -8,6 +8,7 @@ import {
   CATALOGO_APPS,
   type Conexao,
   type Conversa,
+  type Convite,
   type Entrega,
   type EstadoTela,
   type Evento,
@@ -25,9 +26,12 @@ import {
   type Parte,
   type Participante,
   type Passo,
+  PREFERENCIAS_PADRAO,
   PROVEDORES,
+  type Preferencias,
   type Risco,
   type Rotina,
+  type Sessao,
   type Tarefa,
   type Workspace,
 } from '@broto/tipos'
@@ -65,6 +69,9 @@ interface PessoaD {
   nome: string
   email: string
   cargo: 'dono' | 'admin' | 'membro'
+  foto?: string | null
+  idioma?: 'pt-BR' | 'en' | 'es'
+  doisFatores?: boolean
   criadoEm: number
 }
 
@@ -93,6 +100,28 @@ const pessoas: PessoaD[] = [
   },
 ]
 let logado = true
+let preferencias: Preferencias = structuredClone(PREFERENCIAS_PADRAO)
+const convites: Convite[] = []
+const sessoesDemo: Sessao[] = [
+  {
+    id: 's-este',
+    tipo: 'navegador',
+    nome: 'Este navegador',
+    criadoEm: agora() - 3 * DIA,
+    usadoEm: agora(),
+    expiraEm: agora() + 27 * DIA,
+    atual: true,
+  },
+  {
+    id: 's-celular',
+    tipo: 'navegador',
+    nome: 'Safari no iOS',
+    criadoEm: agora() - 9 * DIA,
+    usadoEm: agora() - 20 * HORA,
+    expiraEm: agora() + 21 * DIA,
+    atual: false,
+  },
+]
 
 const ws: Workspace = {
   id: 'broto',
@@ -247,7 +276,12 @@ export class FonteDemo {
 
 // ---- repositórios
 
-function registra(tipo: string, resumo: string, ator: { tipo: Evento['atorTipo']; id: string | null }) {
+function registra(
+  tipo: string,
+  resumo: string,
+  ator: { tipo: Evento['atorTipo']; id: string | null },
+  dados: Record<string, unknown> = {},
+) {
   eventos.unshift({
     id: novoId('ev'),
     workspaceId: ws.id,
@@ -255,7 +289,7 @@ function registra(tipo: string, resumo: string, ator: { tipo: Evento['atorTipo']
     atorTipo: ator.tipo,
     atorId: ator.id,
     resumo,
-    dados: {},
+    dados,
     criadoEm: agora(),
   })
 }
@@ -289,6 +323,9 @@ function criaAgente(d: Partial<Agente> & { nome: string }, criadoEm = agora()): 
     atividade: d.atividade ?? '',
     responsavelId: eu.id,
     maquinaId: d.maquinaId ?? null,
+    pausado: d.pausado ?? false,
+    limiteMensal: d.limiteMensal ?? null,
+    sitesLiberados: d.sitesLiberados ?? null,
     arquivado: false,
     criadoEm,
   }
@@ -432,9 +469,13 @@ function criaTarefa(d: Partial<Tarefa> & { titulo: string }): Tarefa {
     agenteId: null,
     criadaPor: eu.id,
     conversaId: null,
+    prioridade: 'normal',
+    arquivada: false,
+    comentarios: [],
     criadoEm: agora(),
     atualizadoEm: agora(),
     ...d,
+    prazo: d.prazo ?? null,
   }
   tarefas.push(t)
   return t
@@ -533,6 +574,7 @@ function criaItemCofreDemo(
     usuario: d.usuario ?? '',
     descricao: d.descricao ?? '',
     agentes: d.agentes ?? null,
+    expiraEm: d.expiraEm ?? null,
     criadoPor: eu.id,
     criadoEm,
     atualizadoEm: criadoEm,
@@ -750,6 +792,12 @@ async function anda(e: Execucao, a: Agente, textos: string[]) {
 async function roda(e: Execucao) {
   const a = agente(e.agenteId)
   if (!a || paradas.has(e.id)) return
+  if (a.pausado) {
+    const erro = `${a.nome} está pausado. Volte a ligar no perfil dele para continuar.`
+    salva(e, { estado: 'falhou', erro })
+    posta(e, a, '', [{ tipo: 'erro', texto: erro }])
+    return
+  }
   salva(e, { estado: 'rodando' })
   defineEstado(a, 'pensando', e.titulo)
   await espera(900 + Math.random() * 600)
@@ -1464,9 +1512,10 @@ function semeia() {
     t0 - 12 * DIA,
   )
   criaItemCofreDemo(
-    { tipo: 'chave', nome: 'OPENAI_API_KEY', descricao: 'Para scripts de teste' },
+    { tipo: 'chave', nome: 'OPENAI_API_KEY', descricao: 'Para scripts de teste', expiraEm: t0 + 5 * DIA },
     t0 - 7 * DIA,
   )
+  ana.sitesLiberados = ['agentes.chat', 'exemplo.ai', 'github.com']
   rui.reserva = { provedor: 'anthropic', modelo: 'claude-haiku-5-5' }
 
   // memória: o que cada um já sabe
@@ -1958,6 +2007,19 @@ function semeia() {
     2 * DIA,
     'Tom direto, 3 parágrafos, com o link de cadastro.',
   )
+  Object.assign(tarefas[tarefas.length - 1] as Tarefa, {
+    prazo: new Date(t0 + 2 * DIA).setHours(0, 0, 0, 0),
+    prioridade: 'alta',
+    comentarios: [
+      {
+        id: 'cm1',
+        autorTipo: 'pessoa',
+        autorId: 'p-marina',
+        texto: 'Use o tom da página de cadastro.',
+        em: t0 - DIA,
+      },
+    ],
+  })
   tf('Revisar textos das telas vazias', 'a_fazer', null, DIA)
   tf(
     'Botão de enviar some atrás do teclado no iPhone',
@@ -2372,8 +2434,75 @@ function trata(p: Pedido): [number, unknown] {
   const m = p.metodo
 
   if (r0 === 'health') return [200, { ok: true, versao: 'demo' }]
+  if (r0 === 'convite') {
+    const cv = exige(
+      convites.find((x) => x.token === r1 && !x.aceitoEm),
+      'Este convite já foi usado ou foi cancelado.',
+    )
+    if (r2 === 'aceitar') {
+      cv.aceitoEm = agora()
+      return [200, { workspaceId: ws.id, workspaces: [{ ...ws, cargo: eu.cargo }] }]
+    }
+    return [200, { workspace: ws.nome, email: cv.email, cargo: cv.cargo }]
+  }
+  if (r0 === 'workspaces' && m === 'POST')
+    throw new ErroPedido(409, 'Na demonstração há um workspace só. Instale o broto.chat para ter vários.')
   if (r0 === 'conta') {
+    if (!r1 && m === 'PATCH') {
+      if (typeof b.nome === 'string' && b.nome.trim()) eu.nome = b.nome.trim()
+      if (b.foto !== undefined) eu.foto = (b.foto as string | null) ?? null
+      if (b.idioma) eu.idioma = b.idioma as PessoaD['idioma']
+      return [200, conta().pessoa]
+    }
     if (!r1) return [200, conta()]
+    if (r1 === 'senha') {
+      if (String(b.nova ?? '').length < 8)
+        throw new ErroPedido(400, 'a senha precisa de pelo menos 8 caracteres')
+      for (let i = sessoesDemo.length - 1; i >= 0; i--)
+        if (!sessoesDemo[i]?.atual && sessoesDemo[i]?.tipo === 'navegador') sessoesDemo.splice(i, 1)
+      return [200, { ok: true }]
+    }
+    if (r1 === 'sessoes') {
+      if (m === 'DELETE') {
+        const i = sessoesDemo.findIndex((x) => x.id === r2)
+        if (i < 0) throw new ErroPedido(404, 'Sessão não encontrada.')
+        sessoesDemo.splice(i, 1)
+        return [200, { ok: true }]
+      }
+      return [200, sessoesDemo]
+    }
+    if (r1 === 'tokens') {
+      const token = `brt_demo${Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => (x % 36).toString(36)).join('')}`
+      sessoesDemo.push({
+        id: novoId('tk'),
+        tipo: 'token',
+        nome: String(b.nome ?? 'Token'),
+        criadoEm: agora(),
+        usadoEm: null,
+        expiraEm: null,
+        atual: false,
+      })
+      return [201, { token }]
+    }
+    if (r1 === 'dois-fatores') {
+      if (r2 === 'iniciar') {
+        const segredo = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'
+        return [
+          200,
+          { segredo, link: `otpauth://totp/broto.chat:${eu.email}?secret=${segredo}&issuer=broto.chat` },
+        ]
+      }
+      if (r2 === 'ligar') {
+        if (!/^\d{6}$/.test(String(b.codigo ?? '').replace(/\s/g, '')))
+          throw new ErroPedido(400, 'Digite os 6 números do app.')
+        eu.doisFatores = true
+        return [200, conta().pessoa]
+      }
+      if (r2 === 'desligar') {
+        eu.doisFatores = false
+        return [200, conta().pessoa]
+      }
+    }
     if (r1 === 'sair') {
       logado = false
       return [200, { ok: true }]
@@ -2388,7 +2517,103 @@ function trata(p: Pedido): [number, unknown] {
   if (r1 !== ws.id) throw new ErroPedido(404, 'Workspace não encontrado.')
 
   switch (r2) {
+    case 'pessoas':
+      return [
+        200,
+        {
+          membros: pessoas.map(({ id, nome, email, cargo }) => ({ id, nome, email, cargo })),
+          convites: convites.filter((x) => !x.aceitoEm),
+          email: false,
+        },
+      ]
+    case 'convites': {
+      if (m === 'DELETE') {
+        const i = convites.findIndex((x) => x.id === r3)
+        if (i >= 0) convites.splice(i, 1)
+        return [200, { ok: true }]
+      }
+      const email = String(b.email ?? '')
+        .trim()
+        .toLowerCase()
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new ErroPedido(400, 'E-mail inválido.')
+      if (pessoas.some((x) => x.email === email)) throw new ErroPedido(409, 'Essa pessoa já está no time.')
+      const cv: Convite = {
+        id: novoId('cv'),
+        workspaceId: ws.id,
+        email,
+        cargo: b.cargo === 'admin' ? 'admin' : 'membro',
+        token: Array.from(crypto.getRandomValues(new Uint8Array(18)), (x) => (x % 36).toString(36)).join(''),
+        criadoPor: eu.id,
+        criadoEm: agora(),
+        aceitoEm: null,
+      }
+      convites.unshift(cv)
+      registra('pessoa.convidada', `Convidou ${email}`, { tipo: 'pessoa', id: eu.id })
+      return [201, { convite: cv, link: `${location.origin}/convite/${cv.token}`, enviado: false }]
+    }
+    case 'membros': {
+      const alvo = exige(
+        pessoas.find((x) => x.id === r3),
+        'Essa pessoa não está no time.',
+      )
+      const donos = pessoas.filter((x) => x.cargo === 'dono').length
+      if (m === 'PATCH') {
+        const cargo = b.cargo as PessoaD['cargo']
+        if (alvo.cargo === 'dono' && cargo !== 'dono' && donos < 2)
+          throw new ErroPedido(409, 'O time precisa de pelo menos um dono.')
+        alvo.cargo = cargo
+        registra('pessoa.cargo', `Mudou ${alvo.nome} para ${cargo}`, { tipo: 'pessoa', id: eu.id })
+        return [200, pessoas.map(({ id, nome, email, cargo: c }) => ({ id, nome, email, cargo: c }))]
+      }
+      if (m === 'DELETE') {
+        if (alvo.cargo === 'dono' && donos < 2)
+          throw new ErroPedido(409, 'O time precisa de pelo menos um dono. Passe a posse antes de sair.')
+        pessoas.splice(pessoas.indexOf(alvo), 1)
+        registra('pessoa.saiu', `Tirou ${alvo.nome} do time`, { tipo: 'pessoa', id: eu.id })
+        return [200, { ok: true }]
+      }
+      break
+    }
+    case 'preferencias':
+      if (m === 'PUT') preferencias = b as unknown as Preferencias
+      return [200, preferencias]
+    case 'exportar':
+      return [
+        200,
+        {
+          formato: 'broto.chat/1',
+          exportadoEm: new Date().toISOString(),
+          workspace: ws,
+          membros: pessoas,
+          agentes: agentes.map((a) => ({ ...a, memorias: memorias.filter((x) => x.agenteId === a.id) })),
+          conversas: conversas.map((c) => ({
+            ...c,
+            mensagens: mensagens.filter((x) => x.conversaId === c.id),
+          })),
+          tarefas,
+          rotinas: rotinas.map(({ token: _, ...x }) => x),
+          habilidades,
+          entregas,
+          cofre,
+          auditoria: eventos,
+        },
+      ]
+    case 'mensagens': {
+      const msg = exige(
+        mensagens.find((x) => x.id === r3),
+        'Mensagem não encontrada.',
+      )
+      if (msg.autorTipo !== 'pessoa' || msg.autorId !== eu.id)
+        throw new ErroPedido(403, 'Só dá para editar as suas mensagens.')
+      const texto = String(b.texto ?? '').trim()
+      if (!texto) throw new ErroPedido(400, 'Escreva alguma coisa.')
+      msg.texto = texto
+      avisa({ tipo: 'mensagem-alterada', conversaId: msg.conversaId, mensagem: msg })
+      return [200, msg]
+    }
     case undefined:
+      if (m === 'DELETE')
+        throw new ErroPedido(409, 'Na demonstração não dá para apagar o workspace. Em um broto.chat seu, dá.')
       if (m === 'PATCH') {
         if (typeof b.nome === 'string') ws.nome = b.nome
         if (b.ajustes) Object.assign(ws.ajustes, b.ajustes)
@@ -2504,9 +2729,18 @@ function trata(p: Pedido): [number, unknown] {
         return [200, [...cofre].sort((x, y) => x.nome.localeCompare(y.nome))]
       }
       const it = exige(cofre.find((x) => x.id === r3))
+      if (r4 === 'historico')
+        return [200, eventos.filter((e) => e.tipo.startsWith('cofre.') && e.dados.itemId === it.id)]
       if (m === 'PATCH') {
-        const { valor: _, ...resto } = b as Partial<ItemCofre> & { valor?: string }
+        const { valor, ...resto } = b as Partial<ItemCofre> & { valor?: string }
         Object.assign(it, resto, { atualizadoEm: agora() })
+        registra(
+          'cofre.alterado',
+          valor ? `Trocou o valor de ${it.nome}` : `Mudou ${Object.keys(resto).join(', ')} de ${it.nome}`,
+          { tipo: 'pessoa', id: eu.id },
+          { itemId: it.id },
+        )
+        avisa({ tipo: 'cofre', item: it })
         return [200, it]
       }
       if (m === 'DELETE') {
@@ -2583,11 +2817,14 @@ function trata(p: Pedido): [number, unknown] {
           const novo = b as Partial<Agente>
           if (novo.nome && novo.nome.toLowerCase() !== a.nome.toLowerCase() && agentePorNome(novo.nome))
             throw new ErroPedido(409, `Já existe um agente chamado ${novo.nome}.`)
+          const antes = Object.fromEntries(Object.keys(novo).map((k) => [k, a[k as keyof Agente]]))
           Object.assign(a, novo)
-          registra('agente.alterado', `Mudou ${Object.keys(novo).join(', ')} de ${a.nome}`, {
-            tipo: 'pessoa',
-            id: eu.id,
-          })
+          registra(
+            'agente.alterado',
+            `Mudou ${Object.keys(novo).join(', ')} de ${a.nome}`,
+            { tipo: 'pessoa', id: eu.id },
+            { agenteId: a.id, antes },
+          )
           avisa({ tipo: 'agente', agente: a })
           return [200, a]
         }
@@ -2616,6 +2853,43 @@ function trata(p: Pedido): [number, unknown] {
         return [200, a]
       }
       if (r4 === 'conversa') return [200, conversaParaLista(direta(a))]
+      if (r4 === 'duplicar') {
+        let n = `${a.nome} 2`
+        for (let i = 3; agentePorNome(n); i++) n = `${a.nome} ${i}`
+        const {
+          id: _i,
+          nome: _n,
+          estado: _e,
+          atividade: _at,
+          estadoDesde: _ed,
+          criadoEm: _c,
+          pausado: _p,
+          maquinaId: _m,
+          ...resto
+        } = a
+        const novo = criaAgente({ ...resto, nome: n })
+        registra('agente.criado', `Duplicou ${a.nome} como ${n}`, { tipo: 'pessoa', id: eu.id })
+        avisa({ tipo: 'agente', agente: novo })
+        const dm = direta(novo)
+        avisa({ tipo: 'conversa', conversa: conversaParaLista(dm) })
+        return [201, { agente: novo, conversaId: dm.id }]
+      }
+      if (r4 === 'versoes')
+        return [
+          200,
+          eventos
+            .filter(
+              (e) =>
+                e.tipo === 'agente.alterado' &&
+                e.dados.agenteId === a.id &&
+                typeof (e.dados.antes as { instrucoes?: unknown } | undefined)?.instrucoes === 'string',
+            )
+            .map((e) => ({
+              em: e.criadoEm,
+              por: pessoas.find((x) => x.id === e.atorId)?.nome ?? 'Sistema',
+              instrucoes: (e.dados.antes as { instrucoes: string }).instrucoes,
+            })),
+        ]
       if (r4 === 'memorias') {
         if (m === 'POST') {
           const texto = String(b.texto ?? '').trim()
@@ -2678,7 +2952,34 @@ function trata(p: Pedido): [number, unknown] {
         conversas.find((c) => c.id === r3),
         'Conversa não encontrada.',
       )
+      if (r4 === 'refazer') {
+        const lista = mensagens
+          .filter((x) => x.conversaId === conv.id)
+          .sort((x, y) => x.criadoEm - y.criadoEm)
+        const pedido = [...lista].reverse().find((x) => x.autorTipo === 'pessoa')
+        if (!pedido) throw new ErroPedido(400, 'Não há pedido para refazer.')
+        const quem =
+          conv.agenteId ??
+          [...lista].reverse().find((x) => x.autorTipo === 'agente' && x.criadoEm > pedido.criadoEm)?.autorId
+        const a = exige(quem ? agente(quem) : null, 'Nenhum agente para refazer.')
+        const e = criaExecucao({
+          agenteId: a.id,
+          conversaId: conv.id,
+          threadId: (b.threadId as string | null) ?? null,
+          pedido: pedido.texto,
+          titulo: resumoDe(pedido.texto),
+        })
+        avisa({ tipo: 'execucao', execucao: e })
+        enfileira(e)
+        return [201, e]
+      }
       if (!r4) {
+        if (m === 'DELETE') {
+          if (conv.tipo !== 'canal') throw new ErroPedido(400, 'Só canais podem ser apagados.')
+          conversas.splice(conversas.indexOf(conv), 1)
+          registra('conversa.apagada', `Apagou o canal #${conv.nome}`, { tipo: 'pessoa', id: eu.id })
+          return [200, { ok: true }]
+        }
         if (m === 'PATCH') {
           if (typeof b.nome === 'string') conv.nome = b.nome
           if (typeof b.descricao === 'string') conv.descricao = b.descricao
@@ -2769,11 +3070,20 @@ function trata(p: Pedido): [number, unknown] {
             titulo,
             descricao: String(b.descricao ?? ''),
             agenteId: (b.agenteId as string | null) ?? null,
+            prazo: typeof b.prazo === 'number' ? b.prazo : null,
+            prioridade: b.prioridade === 'alta' || b.prioridade === 'baixa' ? b.prioridade : 'normal',
           })
           avisa({ tipo: 'tarefa', tarefa: t })
           return [201, t]
         }
         return [200, [...tarefas].sort((a, b) => b.numero - a.numero)]
+      }
+      if (r3 === 'arquivar-feitas') {
+        for (const t of tarefas.filter((x) => x.estado === 'feita' && !x.arquivada)) {
+          t.arquivada = true
+          avisa({ tipo: 'tarefa', tarefa: t })
+        }
+        return [200, { ok: true }]
       }
       const t = exige(tarefas.find((x) => x.id === r3))
       if (r4 === 'comecar') {
@@ -2792,6 +3102,17 @@ function trata(p: Pedido): [number, unknown] {
         avisa({ tipo: 'execucao', execucao: e })
         enfileira(e)
         return [201, e]
+      }
+      if (r4 === 'comentarios') {
+        const texto = String(b.texto ?? '').trim()
+        if (!texto) throw new ErroPedido(400, 'Escreva o comentário.')
+        t.comentarios = [
+          ...t.comentarios,
+          { id: novoId('cm'), autorTipo: 'pessoa', autorId: eu.id, texto, em: agora() },
+        ]
+        t.atualizadoEm = agora()
+        avisa({ tipo: 'tarefa', tarefa: t })
+        return [201, t]
       }
       if (m === 'DELETE') {
         tarefas.splice(tarefas.indexOf(t), 1)
@@ -2835,6 +3156,7 @@ function trata(p: Pedido): [number, unknown] {
         return [200, rotinas.map(comDescricao)]
       }
       const r = exige(rotinas.find((x) => x.id === r3))
+      if (r4 === 'execucoes') return [200, execucoes.filter((e) => e.rotinaId === r.id).slice(0, 30)]
       if (r4 === 'rodar') {
         disparaRotina(r, true)
         return [200, { ok: true }]
@@ -3075,8 +3397,17 @@ function trata(p: Pedido): [number, unknown] {
       return [200, [...por.values()]]
     }
 
-    case 'auditoria':
-      return [200, eventos.slice(0, 200)]
+    case 'auditoria': {
+      const desde = Number(p.busca.get('desde')) || 0
+      const ate = Number(p.busca.get('ate')) || Number.POSITIVE_INFINITY
+      const ator = p.busca.get('ator')
+      return [
+        200,
+        eventos
+          .filter((e) => e.criadoEm >= desde && e.criadoEm < ate && (!ator || e.atorId === ator))
+          .slice(0, 300),
+      ]
+    }
   }
   throw new ErroPedido(404, 'Não encontrado.')
 }

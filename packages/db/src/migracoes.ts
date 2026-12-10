@@ -296,4 +296,36 @@ export const MIGRACOES: string[] = [
   `
   ALTER TABLE maquinas ADD COLUMN nuvem TEXT;
   `,
+  `
+  ALTER TABLE agentes ADD COLUMN pausado INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE agentes ADD COLUMN limite_mensal REAL;
+  ALTER TABLE agentes ADD COLUMN sites_liberados TEXT;
+  ALTER TABLE tarefas ADD COLUMN prazo INTEGER;
+  ALTER TABLE tarefas ADD COLUMN prioridade TEXT NOT NULL DEFAULT 'normal';
+  ALTER TABLE tarefas ADD COLUMN arquivada INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tarefas ADD COLUMN comentarios TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE cofre ADD COLUMN expira_em INTEGER;
+  ALTER TABLE pessoas ADD COLUMN foto TEXT;
+  ALTER TABLE pessoas ADD COLUMN idioma TEXT NOT NULL DEFAULT 'pt-BR';
+  ALTER TABLE pessoas ADD COLUMN totp TEXT;
+  ALTER TABLE sessoes ADD COLUMN tipo TEXT NOT NULL DEFAULT 'navegador';
+  ALTER TABLE sessoes ADD COLUMN nome TEXT NOT NULL DEFAULT '';
+  ALTER TABLE sessoes ADD COLUMN usado_em INTEGER;
+  CREATE TABLE convites (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    email TEXT NOT NULL COLLATE NOCASE,
+    cargo TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    criado_por TEXT,
+    criado_em INTEGER NOT NULL,
+    aceito_em INTEGER
+  );
+  CREATE TABLE preferencias (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    pessoa_id TEXT NOT NULL REFERENCES pessoas(id) ON DELETE CASCADE,
+    dados TEXT NOT NULL DEFAULT '{}',
+    PRIMARY KEY (workspace_id, pessoa_id)
+  );
+  `,
 ]

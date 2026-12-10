@@ -5,6 +5,7 @@ import type {
   Cargo,
   Conexao,
   Conversa,
+  Convite,
   Entrega,
   EstadoTela,
   Evento,
@@ -20,7 +21,9 @@ import type {
   Participante,
   Pessoa,
   PROVEDORES,
+  Preferencias,
   Rotina,
+  Sessao,
   Tarefa,
   Workspace,
 } from '@broto/tipos'
@@ -29,6 +32,8 @@ export class ErroApi extends Error {
   constructor(
     readonly status: number,
     msg: string,
+    /** o corpo da resposta (ex.: precisaCodigo na entrada com dois fatores) */
+    readonly dados?: Record<string, unknown>,
   ) {
     super(msg)
   }
@@ -43,7 +48,11 @@ async function pede<T>(metodo: string, caminho: string, corpo?: unknown): Promis
   })
   const dados = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text()
   if (!r.ok)
-    throw new ErroApi(r.status, (dados as { erro?: string })?.erro ?? 'Não deu certo. Tente de novo.')
+    throw new ErroApi(
+      r.status,
+      (dados as { erro?: string })?.erro ?? 'Não deu certo. Tente de novo.',
+      typeof dados === 'object' && dados ? (dados as Record<string, unknown>) : undefined,
+    )
   return dados as T
 }
 
@@ -137,10 +146,38 @@ export interface Nuvens {
 
 export const api = {
   conta: () => pede<Conta>('GET', '/conta'),
-  cadastro: (d: { nome: string; email: string; senha: string; workspace?: string }) =>
+  cadastro: (d: { nome: string; email: string; senha: string; workspace?: string; convite?: string }) =>
     pede<Conta>('POST', '/conta/cadastro', d),
-  entrar: (d: { email: string; senha: string }) => pede<Conta>('POST', '/conta/entrar', d),
+  entrar: (d: { email: string; senha: string; codigo?: string }) => pede<Conta>('POST', '/conta/entrar', d),
   sair: () => pede('POST', '/conta/sair'),
+  mudaConta: (d: { nome?: string; foto?: string | null; idioma?: Pessoa['idioma'] }) =>
+    pede<Pessoa>('PATCH', '/conta', d),
+  mudaSenha: (atual: string, nova: string) => pede('POST', '/conta/senha', { atual, nova }),
+  sessoes: () => pede<Sessao[]>('GET', '/conta/sessoes'),
+  fechaSessao: (id: string) => pede('DELETE', `/conta/sessoes/${id}`),
+  criaToken: (nome: string) => pede<{ token: string }>('POST', '/conta/tokens', { nome }),
+  iniciaDoisFatores: () => pede<{ segredo: string; link: string }>('POST', '/conta/dois-fatores/iniciar'),
+  ligaDoisFatores: (segredo: string, codigo: string) =>
+    pede<Pessoa>('POST', '/conta/dois-fatores/ligar', { segredo, codigo }),
+  desligaDoisFatores: (senha: string) => pede<Pessoa>('POST', '/conta/dois-fatores/desligar', { senha }),
+  criaWorkspace: (nome: string) => pede<Workspace>('POST', '/workspaces', { nome }),
+  convite: (token: string) =>
+    pede<{ workspace: string; email: string; cargo: Cargo }>('GET', `/convite/${token}`),
+  aceitaConvite: (token: string) =>
+    pede<{ workspaceId: string; workspaces: WsComCargo[] }>('POST', `/convite/${token}/aceitar`),
+
+  pessoas: (ws: string) =>
+    pede<{ membros: Membro[]; convites: Convite[]; email: boolean }>('GET', w(ws, '/pessoas')),
+  convida: (ws: string, email: string, cargo: 'admin' | 'membro') =>
+    pede<{ convite: Convite; link: string; enviado: boolean }>('POST', w(ws, '/convites'), { email, cargo }),
+  cancelaConvite: (ws: string, id: string) => pede('DELETE', w(ws, `/convites/${id}`)),
+  mudaCargo: (ws: string, pessoa: string, cargo: Cargo) =>
+    pede<Membro[]>('PATCH', w(ws, `/membros/${pessoa}`), { cargo }),
+  tiraDoTime: (ws: string, pessoa: string) => pede('DELETE', w(ws, `/membros/${pessoa}`)),
+  preferencias: (ws: string) => pede<Preferencias>('GET', w(ws, '/preferencias')),
+  salvaPreferencias: (ws: string, p: Preferencias) => pede<Preferencias>('PUT', w(ws, '/preferencias'), p),
+  urlExportar: (ws: string) => `/api${w(ws, '/exportar')}`,
+  apagaWorkspace: (ws: string, confirma: string) => pede('DELETE', w(ws), { confirma }),
 
   painel: (ws: string) => pede<Painel>('GET', w(ws)),
   ajusta: (ws: string, d: { nome?: string; ajustes?: Partial<AjustesWorkspace> }) =>
@@ -159,6 +196,10 @@ export const api = {
   mudaAgente: (ws: string, id: string, d: Partial<Agente>) =>
     pede<Agente>('PATCH', w(ws, `/agentes/${id}`), d),
   arquiva: (ws: string, id: string) => pede<Agente>('POST', w(ws, `/agentes/${id}/arquivar`)),
+  duplica: (ws: string, id: string) =>
+    pede<{ agente: Agente; conversaId: string }>('POST', w(ws, `/agentes/${id}/duplicar`)),
+  versoes: (ws: string, id: string) =>
+    pede<{ em: number; por: string; instrucoes: string }[]>('GET', w(ws, `/agentes/${id}/versoes`)),
   conversaCom: (ws: string, id: string) => pede<Conversa>('POST', w(ws, `/agentes/${id}/conversa`)),
   arquivos: (ws: string, id: string, pasta = '.') =>
     pede<Arquivo[]>('GET', w(ws, `/agentes/${id}/arquivos?pasta=${encodeURIComponent(pasta)}`)),
@@ -176,6 +217,13 @@ export const api = {
   envia: (ws: string, id: string, texto: string, threadId: string | null = null) =>
     pede<Mensagem>('POST', w(ws, `/conversas/${id}/mensagens`), { texto, threadId }),
   lida: (ws: string, id: string) => pede('POST', w(ws, `/conversas/${id}/lida`)),
+  mudaConversa: (ws: string, id: string, d: { nome?: string; descricao?: string }) =>
+    pede<Conversa>('PATCH', w(ws, `/conversas/${id}`), d),
+  apagaConversa: (ws: string, id: string) => pede('DELETE', w(ws, `/conversas/${id}`)),
+  editaMensagem: (ws: string, id: string, texto: string) =>
+    pede<Mensagem>('PATCH', w(ws, `/mensagens/${id}`), { texto }),
+  refaz: (ws: string, id: string, threadId: string | null = null) =>
+    pede<Execucao>('POST', w(ws, `/conversas/${id}/refazer`), { threadId }),
 
   execucoes: (ws: string, estados?: string) =>
     pede<Execucao[]>('GET', w(ws, `/execucoes${estados ? `?estados=${estados}` : ''}`)),
@@ -193,8 +241,19 @@ export const api = {
     }),
 
   tarefas: (ws: string) => pede<Tarefa[]>('GET', w(ws, '/tarefas')),
-  criaTarefa: (ws: string, d: { titulo: string; descricao?: string; agenteId?: string | null }) =>
-    pede<Tarefa>('POST', w(ws, '/tarefas'), d),
+  criaTarefa: (
+    ws: string,
+    d: {
+      titulo: string
+      descricao?: string
+      agenteId?: string | null
+      prazo?: number | null
+      prioridade?: Tarefa['prioridade']
+    },
+  ) => pede<Tarefa>('POST', w(ws, '/tarefas'), d),
+  comentaTarefa: (ws: string, id: string, texto: string) =>
+    pede<Tarefa>('POST', w(ws, `/tarefas/${id}/comentarios`), { texto }),
+  arquivaFeitas: (ws: string) => pede('POST', w(ws, '/tarefas/arquivar-feitas')),
   mudaTarefa: (ws: string, id: string, d: Partial<Tarefa>) =>
     pede<Tarefa>('PATCH', w(ws, `/tarefas/${id}`), d),
   apagaTarefa: (ws: string, id: string) => pede('DELETE', w(ws, `/tarefas/${id}`)),
@@ -215,6 +274,7 @@ export const api = {
   mudaRotina: (ws: string, id: string, d: Partial<Rotina>) =>
     pede<RotinaD>('PATCH', w(ws, `/rotinas/${id}`), d),
   rodaRotina: (ws: string, id: string) => pede('POST', w(ws, `/rotinas/${id}/rodar`)),
+  execucoesDaRotina: (ws: string, id: string) => pede<Execucao[]>('GET', w(ws, `/rotinas/${id}/execucoes`)),
   apagaRotina: (ws: string, id: string) => pede('DELETE', w(ws, `/rotinas/${id}`)),
 
   entregas: (ws: string) => pede<Entrega[]>('GET', w(ws, '/entregas')),
@@ -229,7 +289,17 @@ export const api = {
       'GET',
       w(ws, `/uso?dias=${dias}`),
     ),
-  auditoria: (ws: string) => pede<Evento[]>('GET', w(ws, '/auditoria')),
+  auditoria: (ws: string, f: { desde?: number; ate?: number; ator?: string } = {}) =>
+    pede<Evento[]>(
+      'GET',
+      w(
+        ws,
+        `/auditoria?${Object.entries(f)
+          .filter(([, v]) => v !== undefined && v !== '')
+          .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+          .join('&')}`,
+      ),
+    ),
   usoDiario: (ws: string, dias = 30) => pede<UsoDia[]>('GET', w(ws, `/uso/diario?dias=${dias}`)),
 
   memorias: (ws: string, agenteId: string) => pede<Memoria[]>('GET', w(ws, `/agentes/${agenteId}/memorias`)),
@@ -274,13 +344,17 @@ export const api = {
   cofre: (ws: string) => pede<ItemCofre[]>('GET', w(ws, '/cofre')),
   criaItemCofre: (
     ws: string,
-    d: Pick<ItemCofre, 'tipo' | 'nome' | 'site' | 'usuario' | 'descricao' | 'agentes'> & { valor: string },
+    d: Pick<ItemCofre, 'tipo' | 'nome' | 'site' | 'usuario' | 'descricao' | 'agentes'> &
+      Partial<Pick<ItemCofre, 'expiraEm'>> & { valor: string },
   ) => pede<ItemCofre>('POST', w(ws, '/cofre'), d),
   mudaItemCofre: (
     ws: string,
     id: string,
-    d: Partial<Pick<ItemCofre, 'nome' | 'site' | 'usuario' | 'descricao' | 'agentes'> & { valor: string }>,
+    d: Partial<
+      Pick<ItemCofre, 'nome' | 'site' | 'usuario' | 'descricao' | 'agentes' | 'expiraEm'> & { valor: string }
+    >,
   ) => pede<ItemCofre>('PATCH', w(ws, `/cofre/${id}`), d),
+  historicoCofre: (ws: string, id: string) => pede<Evento[]>('GET', w(ws, `/cofre/${id}/historico`)),
   apagaItemCofre: (ws: string, id: string) => pede('DELETE', w(ws, `/cofre/${id}`)),
   caixa: (ws: string) => pede<Caixa>('GET', w(ws, '/caixa')),
   caixaVista: (ws: string) => pede<Caixa>('POST', w(ws, '/caixa/vista')),
