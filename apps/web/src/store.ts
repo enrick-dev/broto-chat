@@ -86,6 +86,15 @@ function aplica(a: Aviso) {
             : p.aprovacoes.filter((x) => x.id !== a.aprovacao.id),
       }))
       break
+    case 'habilidade':
+      mudaPainel((p) => ({
+        habilidades: a.removida
+          ? p.habilidades.filter((h) => h.id !== a.habilidade.id)
+          : p.habilidades.some((h) => h.id === a.habilidade.id)
+            ? p.habilidades.map((h) => (h.id === a.habilidade.id ? a.habilidade : h))
+            : [...p.habilidades, a.habilidade],
+      }))
+      break
     case 'execucao':
       muda((e) => {
         const x = { ...e.execucoes }

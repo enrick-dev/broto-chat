@@ -1,8 +1,15 @@
-import { type Acesso, type Agente as Ag, CORES_BROTO, type Execucao, type Provedor } from '@broto/tipos'
+import {
+  type Acesso,
+  type Agente as Ag,
+  CORES_BROTO,
+  type Execucao,
+  type Memoria,
+  type Provedor,
+} from '@broto/tipos'
 import { useEffect, useState } from 'react'
 import { type Arquivo, api, type Provedores, type RotinaD } from '../api'
 import { vai } from '../rota'
-import { ouveAvisos, useEstado } from '../store'
+import { ouveAvisos, recarrega, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, Campo, duracao, ESTADO_INFO, Etiqueta, quando, Segmentado, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
@@ -12,6 +19,7 @@ import { NovaRotina } from './Trabalho'
 const ABAS: [string, string][] = [
   ['visao', 'Visão geral'],
   ['instrucoes', 'Instruções'],
+  ['memoria', 'Memória'],
   ['acesso', 'Acesso'],
   ['cerebro', 'Cérebro'],
   ['computador', 'Computador'],
@@ -161,6 +169,7 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
       </nav>
       {aba === 'visao' && <Visao agente={agente} execucoes={execucoes} uso={uso} />}
       {aba === 'instrucoes' && <Instrucoes agente={agente} />}
+      {aba === 'memoria' && <MemoriaAba agente={agente} />}
       {aba === 'acesso' && <AcessoAba agente={agente} />}
       {aba === 'cerebro' && <Cerebro agente={agente} />}
       {aba === 'computador' && <Computador agente={agente} />}
@@ -543,6 +552,35 @@ function Cerebro({ agente }: { agente: Ag }) {
           />
         </section>
         <section className="cartao">
+          <h2>Cérebro de reserva</h2>
+          <p className="discreto">
+            Se o principal falhar (sem chave, fora do ar, sem internet), {agente.nome} troca para este e avisa
+            nos passos.
+          </p>
+          <select
+            aria-label="Cérebro de reserva"
+            value={agente.reserva ? `${agente.reserva.provedor}|${agente.reserva.modelo}` : ''}
+            onChange={(e) => {
+              const [p, m] = e.target.value.split('|')
+              salva({ reserva: p && m ? { provedor: p as Provedor, modelo: m } : null })
+            }}
+          >
+            <option value="">Sem reserva</option>
+            {provedores
+              ?.filter((p) => p.id !== agente.provedor || modelos(p.id).length > 1)
+              .flatMap((p) =>
+                modelos(p.id)
+                  .filter((m) => !(p.id === agente.provedor && m === agente.modelo))
+                  .map((m) => (
+                    <option key={`${p.id}|${m}`} value={`${p.id}|${m}`}>
+                      {p.nome} · {m}
+                    </option>
+                  )),
+              )}
+          </select>
+        </section>
+        <Principal agente={agente} />
+        <section className="cartao">
           <h2>Chaves</h2>
           <p className="discreto">Chaves de API ficam cifradas no seu computador.</p>
           <button
@@ -552,6 +590,176 @@ function Cerebro({ agente }: { agente: Ag }) {
           >
             Abrir provedores
           </button>
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function Principal({ agente }: { agente: Ag }) {
+  const painel = useEstado((e) => e.painel)
+  if (!painel) return null
+  const ws = painel.workspace
+  const eh = ws.ajustes.principalId === agente.id
+  const atual = painel.agentes.find((a) => a.id === ws.ajustes.principalId)
+  return (
+    <section className="cartao">
+      <h2>
+        <Icone nome="estrela" tamanho={15} className="inline" /> Agente principal
+      </h2>
+      <p className="discreto">
+        {eh
+          ? `${agente.nome} é o principal: responde no Início e sabe o que os colegas fizeram nas últimas 24 horas. Pergunte "o que há de novo?".`
+          : atual
+            ? `Hoje o principal é ${atual.nome}. O principal responde no Início e resume o trabalho do time.`
+            : 'O principal responde no Início e resume o trabalho do time.'}
+      </p>
+      {!eh && (
+        <Botao
+          pequeno
+          tipo="secundario"
+          icone="estrela"
+          onClick={() => api.ajusta(ws.id, { ajustes: { principalId: agente.id } }).then(() => recarrega())}
+        >
+          Tornar {agente.nome} o principal
+        </Botao>
+      )}
+    </section>
+  )
+}
+
+function MemoriaAba({ agente }: { agente: Ag }) {
+  const ws = useEstado((e) => e.ws) as string
+  const [lista, setLista] = useState<Memoria[] | null>(null)
+  const [nova, setNova] = useState('')
+  const [editando, setEditando] = useState<{ id: string; texto: string } | null>(null)
+  const [erro, setErro] = useState('')
+  useEffect(() => {
+    const carrega = () =>
+      api
+        .memorias(ws, agente.id)
+        .then(setLista)
+        .catch(() => setLista([]))
+    carrega()
+    return ouveAvisos((a) => {
+      if (a.tipo === 'memoria' && a.memoria.agenteId === agente.id) carrega()
+    })
+  }, [ws, agente.id])
+  const semAcesso = (agente.acessos.memoria ?? 'nenhum') === 'nenhum'
+  const adiciona = async () => {
+    const t = nova.trim()
+    if (!t) return
+    setErro('')
+    try {
+      await api.criaMemoria(ws, agente.id, t)
+      setNova('')
+    } catch (x) {
+      setErro((x as Error).message)
+    }
+  }
+  const linha = (m: Memoria) => (
+    <li key={m.id} className={m.estado === 'sugerida' ? 'sugerida' : ''}>
+      <Icone nome={m.origem === 'agente' ? 'memoria' : 'nome'} tamanho={15} />
+      {editando?.id === m.id ? (
+        <input
+          autoFocus
+          value={editando.texto}
+          aria-label="Editar memória"
+          onChange={(e) => setEditando({ id: m.id, texto: e.target.value })}
+          onKeyDown={async (e) => {
+            if (e.key === 'Escape') setEditando(null)
+            if (e.key === 'Enter' && editando.texto.trim()) {
+              await api.mudaMemoria(ws, m.id, { texto: editando.texto.trim() })
+              setEditando(null)
+            }
+          }}
+          onBlur={() => setEditando(null)}
+        />
+      ) : (
+        <span className="item-textos">
+          <span>{m.texto}</span>
+          <span className="item-sub">
+            {m.origem === 'agente' ? `${agente.nome} aprendeu` : 'você ensinou'} · {quando(m.criadoEm)}
+          </span>
+        </span>
+      )}
+      {m.estado === 'sugerida' && (
+        <Botao
+          pequeno
+          tipo="secundario"
+          icone="ok"
+          onClick={() => api.mudaMemoria(ws, m.id, { estado: 'ativa' })}
+        >
+          Manter
+        </Botao>
+      )}
+      <button
+        type="button"
+        className="botao-icone"
+        aria-label="Editar"
+        title="Editar"
+        onClick={() => setEditando({ id: m.id, texto: m.texto })}
+      >
+        <Icone nome="nome" tamanho={15} />
+      </button>
+      <button
+        type="button"
+        className="botao-icone"
+        aria-label={`Esquecer: ${m.texto}`}
+        title="Esquecer"
+        onClick={() => api.apagaMemoria(ws, m.id)}
+      >
+        <Icone nome="lixo" tamanho={15} />
+      </button>
+    </li>
+  )
+  return (
+    <div className="perfil-grade">
+      <section className="cartao coluna-larga">
+        <div className="cartao-topo">
+          <h2>O que {agente.nome} sabe</h2>
+          {lista && <span className="discreto pequeno">{lista.length} itens</span>}
+        </div>
+        {semAcesso && (
+          <p className="papel-texto-risco pequeno">
+            A memória está desligada em Acesso: {agente.nome} não lê nem guarda nada daqui.
+          </p>
+        )}
+        <form
+          className="linha"
+          onSubmit={(e) => {
+            e.preventDefault()
+            adiciona()
+          }}
+        >
+          <input
+            value={nova}
+            onChange={(e) => setNova(e.target.value)}
+            placeholder={`Ensine algo a ${agente.nome}: "Prefiro respostas em tópicos"`}
+            aria-label="Nova memória"
+            maxLength={500}
+          />
+          <Botao tipo="principal" type="submit" icone="mais" disabled={!nova.trim()}>
+            Ensinar
+          </Botao>
+        </form>
+        {erro && <p className="erro-texto">{erro}</p>}
+        {lista && lista.length === 0 && (
+          <p className="discreto">
+            Nada ainda. {agente.nome} guarda sozinho o que você pedir para lembrar ("lembre que…") e o que
+            você corrigir.
+          </p>
+        )}
+        {lista && lista.length > 0 && <ul className="lista-memorias">{lista.map(linha)}</ul>}
+      </section>
+      <div className="coluna">
+        <section className="cartao">
+          <h2>Como funciona</h2>
+          <p className="discreto">
+            Tudo aqui entra no começo de cada conversa de {agente.nome}. Ele guarda sozinho quando você pede
+            para lembrar ou corrige um jeito de fazer, e você pode editar ou apagar qualquer item.
+          </p>
+          <p className="discreto">A memória é só dele: cada agente tem a sua.</p>
         </section>
       </div>
     </div>

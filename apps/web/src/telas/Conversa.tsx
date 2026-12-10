@@ -7,6 +7,7 @@ import { Broto } from '../ui/Broto'
 import { Botao, BotaoIcone, duracao, ESTADO_INFO, Etiqueta } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { Composer, Mensagem } from '../ui/pecas'
+import { sugestoesPara } from '../ui/sugestoes'
 
 export function Conversa({ id, thread }: { id: string; thread: string | null }) {
   const ws = useEstado((e) => e.ws) as string
@@ -145,7 +146,7 @@ export function Conversa({ id, thread }: { id: string; thread: string | null }) 
               )}
               <p>
                 {agente
-                  ? `Peça algo para ${agente.nome}. Ela pode escrever arquivos, organizar tarefas e chamar colegas.`
+                  ? `Peça algo para ${agente.nome}: escrever arquivos, organizar tarefas, lembrar de coisas e chamar colegas.`
                   : 'Comece a conversa. Use @nome para chamar um agente.'}
               </p>
             </div>
@@ -171,6 +172,31 @@ export function Conversa({ id, thread }: { id: string; thread: string | null }) 
               />
             )
           })}
+          {agente && !mensagens.some((m) => m.autorTipo === 'pessoa') && !ativas.length && (
+            <div className="sugestoes-inicio">
+              <p className="discreto pequeno">Para começar</p>
+              <div className="filtros">
+                {sugestoesPara(agente).map((t) => (
+                  <button key={t} type="button" className="pilula" onClick={() => api.envia(ws, id, t)}>
+                    {t}
+                  </button>
+                ))}
+                {painel.habilidades
+                  .filter((h) => !h.agenteId || h.agenteId === agente.id)
+                  .slice(0, 2)
+                  .map((h) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      className="pilula"
+                      onClick={() => api.envia(ws, id, `/${h.nome}`)}
+                    >
+                      <Icone nome="raio" tamanho={12} /> /{h.nome}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
           <div ref={fim} />
         </div>
 

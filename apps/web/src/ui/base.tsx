@@ -54,6 +54,18 @@ export function Etiqueta({ papel, icone, children }: { papel: Papel; icone?: str
   )
 }
 
+/** Cor de cada Broto, para tingir o fundo do cartão do agente. */
+export const COR_HEX: Record<string, string> = {
+  ouro: '#f2c94c',
+  orange: '#f0894b',
+  rose: '#ee7fa6',
+  violet: '#9d80f0',
+  bleu: '#68a6ef',
+  turquoise: '#4cc9bd',
+  vert: '#68c48b',
+  ambre: '#e2a64a',
+}
+
 /** Papel de cor e texto de cada estado de agente. */
 export const ESTADO_INFO: Record<EstadoAgente, { papel: Papel; texto: string }> = {
   parado: { papel: 'neutro', texto: 'disponível' },

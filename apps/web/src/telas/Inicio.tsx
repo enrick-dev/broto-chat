@@ -38,16 +38,18 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
 
   if (!painel) return null
   const agentes = painel.agentes
-  const alvo = agentes.find((a) => a.id === para) ?? agentes[0]
+  const principal = agentes.find((a) => a.id === painel.workspace.ajustes.principalId)
+  const alvo = agentes.find((a) => a.id === para) ?? principal ?? agentes[0]
+  const atalhos = painel.habilidades.filter((x) => !x.agenteId).slice(0, 3)
   const ativas = Object.values(execucoes)
   const primeiro = conta?.pessoa?.nome.split(' ')[0]
   const h = new Date().getHours()
   const saudacao = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'
 
-  const pede = async () => {
-    if (!pedido.trim() || !alvo) return
+  const pede = async (texto = pedido) => {
+    if (!texto.trim() || !alvo) return
     const c = painel.conversas.find((x) => x.agenteId === alvo.id) ?? (await api.conversaCom(ws, alvo.id))
-    await api.envia(ws, c.id, pedido.trim())
+    await api.envia(ws, c.id, texto.trim())
     setPedido('')
     vai(`/w/${ws}/c/${c.id}`)
   }
@@ -87,6 +89,11 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
         >
           <label className="pedido-agente">
             <Broto cor={alvo.cor} estado={alvo.estado} tamanho={22} />
+            {alvo.id === principal?.id && (
+              <span className="estrela-principal" title="Agente principal">
+                <Icone nome="estrela" tamanho={11} />
+              </span>
+            )}
             <select value={alvo.id} onChange={(e) => setPara(e.target.value)} aria-label="Para qual agente">
               {agentes.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -106,6 +113,60 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
           </button>
         </form>
       )}
+      {alvo && (
+        <div className="filtros pedido-atalhos">
+          {principal && alvo.id === principal.id && !atalhos.some((x) => x.nome === 'o-que-ha-de-novo') && (
+            <button type="button" className="pilula" onClick={() => pede('O que há de novo?')}>
+              <Icone nome="estrela" tamanho={12} /> O que há de novo?
+            </button>
+          )}
+          {atalhos.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              className="pilula"
+              onClick={() => pede(`/${x.nome}`)}
+              title={x.descricao}
+            >
+              <Icone nome="raio" tamanho={12} /> {x.titulo}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <section className="time-faixa" aria-label="Seu time">
+        {agentes.map((a) => {
+          const pend = painel.aprovacoes.some((x) => x.agenteId === a.id)
+          return (
+            <button
+              key={a.id}
+              type="button"
+              className="time-membro"
+              onClick={async () => {
+                const c =
+                  painel.conversas.find((x) => x.agenteId === a.id) ?? (await api.conversaCom(ws, a.id))
+                vai(`/w/${ws}/c/${c.id}`)
+              }}
+              title={`${a.nome} · ${ESTADO_INFO[a.estado].texto}`}
+            >
+              <span className="time-broto">
+                <Broto cor={a.cor} estado={a.estado} tamanho={52} />
+                {pend && <span className="time-alerta" />}
+              </span>
+              <span className="time-nome">{a.nome}</span>
+              <span className={`time-estado papel-texto-${pend ? 'atencao' : ESTADO_INFO[a.estado].papel}`}>
+                {pend ? 'seu ok' : ESTADO_INFO[a.estado].texto}
+              </span>
+            </button>
+          )
+        })}
+        <button type="button" className="time-membro time-novo" onClick={novoAgente}>
+          <span className="time-broto">
+            <Icone nome="mais" tamanho={22} />
+          </span>
+          <span className="time-nome">Novo</span>
+        </button>
+      </section>
 
       <div className="inicio-grade">
         <div className="coluna">
@@ -135,11 +196,7 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
           <section className="cartao">
             <div className="cartao-topo">
               <h2>Entregas recentes</h2>
-              <button
-                type="button"
-                className="link-botao pequeno"
-                onClick={() => vai(`/w/${ws}/trabalho/entregas`)}
-              >
+              <button type="button" className="link-botao pequeno" onClick={() => vai(`/w/${ws}/biblioteca`)}>
                 Ver todas
               </button>
             </div>

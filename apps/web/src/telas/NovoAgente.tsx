@@ -8,18 +8,80 @@ import { Botao, BotaoIcone, Campo } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { MODELOS } from './modelos'
 
-export function NovoAgente({ fecha }: { fecha: () => void }) {
+/** Pelo nome, o papel: "pesquisa" vira um agente de pesquisa, como no Grok Bot. */
+const PISTAS: [RegExp, string, string][] = [
+  [
+    /pesquis|research|analis/i,
+    'Pesquisa',
+    'Você pesquisa assuntos na internet, compara fontes e entrega um resumo com os links usados.',
+  ],
+  [
+    /dev|c[oó]dig|program|engenh/i,
+    'Dev',
+    'Você programa, revisa código e investiga bugs. Escreva testes antes de corrigir.',
+  ],
+  [
+    /vend|sales|comercial/i,
+    'Vendas',
+    'Você prepara propostas, acompanha contatos e lembra de quem não respondeu.',
+  ],
+  [
+    /suporte|atendi|cliente|sac/i,
+    'Atendimento',
+    'Você responde clientes com educação e objetividade. Antes de prometer prazo, pergunte.',
+  ],
+  [
+    /finan|custo|conta|grana/i,
+    'Financeiro',
+    'Você acompanha custos e assinaturas e manda um resumo semanal com números.',
+  ],
+  [
+    /\bqa\b|teste|qualidade/i,
+    'QA',
+    'Você testa cada tela nova e abre uma tarefa para cada problema, com o passo a passo.',
+  ],
+  [
+    /e-?mail|inbox|caixa/i,
+    'E-mail',
+    'Você organiza a caixa de entrada: separa o urgente, resume o resto e prepara rascunhos.',
+  ],
+  [
+    /conte[uú]do|redat|post|social|blog/i,
+    'Conteúdo',
+    'Você escreve posts e textos curtos no tom da marca e sugere quando publicar.',
+  ],
+  [
+    /agenda|secret|assistente|chief|chefe/i,
+    'Braço direito',
+    'Você organiza a semana, marca retornos e chama o colega certo para cada pedido.',
+  ],
+]
+
+export function NovoAgente({
+  fecha,
+  modeloInicial,
+}: {
+  fecha: () => void
+  modeloInicial?: string | undefined
+}) {
   const ws = useEstado((e) => e.ws) as string
   const painel = useEstado((e) => e.painel)
-  // começa pelo primeiro modelo cujo nome ainda não existe no time
+  // começa pelo modelo pedido (Loja) ou pelo primeiro cujo nome ainda não existe no time
   const [modelo, setModelo] = useState(
     () =>
+      (modeloInicial && MODELOS.some((m) => m.id === modeloInicial) ? modeloInicial : undefined) ??
       MODELOS.find(
         (m) => m.nome && !painel?.agentes.some((a) => a.nome.toLowerCase() === m.nome.toLowerCase()),
-      )?.id ?? 'zero',
+      )?.id ??
+      'zero',
   )
+  const [pista, setPista] = useState('')
   const base = MODELOS.find((m) => m.id === modelo) ?? MODELOS[0]
-  const [nome, setNome] = useState(base?.nome ?? '')
+  const [nome, setNome] = useState(() =>
+    base?.nome && painel?.agentes.some((a) => a.nome.toLowerCase() === base.nome.toLowerCase())
+      ? ''
+      : (base?.nome ?? ''),
+  )
   const [funcao, setFuncao] = useState(base?.funcao ?? '')
   const [cor, setCor] = useState<string>(base?.cor ?? 'ouro')
   const [instrucoes, setInstrucoes] = useState(base?.instrucoes ?? '')
@@ -145,7 +207,24 @@ export function NovoAgente({ fecha }: { fecha: () => void }) {
               <div className="novo-agente-campos">
                 <div className="grade-2">
                   <Campo rotulo="Nome">
-                    <input value={nome} onChange={(e) => setNome(e.target.value)} required maxLength={40} />
+                    <input
+                      value={nome}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        setNome(v)
+                        // só infere quando a pessoa começou do zero e ainda não escreveu a função
+                        if (modelo !== 'zero') return
+                        const p = PISTAS.find(([re]) => re.test(v))
+                        if (p && (!funcao || funcao === pista)) {
+                          setFuncao(p[1])
+                          setInstrucoes(p[2])
+                          setPista(p[1])
+                        }
+                      }}
+                      required
+                      maxLength={40}
+                      placeholder="Ex.: Pesquisa, Vendas, Teo"
+                    />
                   </Campo>
                   <Campo rotulo="Função">
                     <input
@@ -204,6 +283,12 @@ export function NovoAgente({ fecha }: { fecha: () => void }) {
                     </select>
                   </Campo>
                 </div>
+                {pista && funcao === pista && (
+                  <p className="dica-pista">
+                    <Icone nome="ia" tamanho={13} /> Pelo nome, parece um agente de {pista.toLowerCase()}. Já
+                    preenchi a função e as instruções.
+                  </p>
+                )}
                 <Campo rotulo="Como trabalha" dica="Instruções que o agente segue sempre.">
                   <textarea value={instrucoes} onChange={(e) => setInstrucoes(e.target.value)} rows={4} />
                 </Campo>

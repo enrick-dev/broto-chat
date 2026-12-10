@@ -8,6 +8,8 @@ import type {
   Evento,
   Execucao,
   GRUPOS_FERRAMENTAS,
+  Habilidade,
+  Memoria,
   Mensagem,
   Participante,
   Pessoa,
@@ -58,6 +60,7 @@ export interface Painel {
   agentes: Agente[]
   conversas: Conversa[]
   aprovacoes: Aprovacao[]
+  habilidades: Habilidade[]
   provedores: typeof PROVEDORES
   grupos: typeof GRUPOS_FERRAMENTAS
 }
@@ -73,6 +76,14 @@ export interface Provedores {
   ollama: { url: string; ligado: boolean; modelos: string[] }
   claudeCode: { instalado: boolean }
 }
+export interface UsoDia {
+  dia: string
+  agenteId: string
+  execucoes: number
+  entrada: number
+  saida: number
+}
+export type DadosHabilidade = Pick<Habilidade, 'nome' | 'titulo' | 'descricao' | 'instrucao' | 'agenteId'>
 export interface Arquivo {
   nome: string
   pasta: boolean
@@ -142,7 +153,14 @@ export const api = {
   rotinas: (ws: string) => pede<RotinaD[]>('GET', w(ws, '/rotinas')),
   criaRotina: (
     ws: string,
-    d: { agenteId: string; nome: string; quando: string; instrucao: string; conversaId?: string | null },
+    d: {
+      agenteId: string
+      nome: string
+      quando?: string
+      gatilho?: 'agenda' | 'webhook'
+      instrucao: string
+      conversaId?: string | null
+    },
   ) => pede<RotinaD>('POST', w(ws, '/rotinas'), d),
   mudaRotina: (ws: string, id: string, d: Partial<Rotina>) =>
     pede<RotinaD>('PATCH', w(ws, `/rotinas/${id}`), d),
@@ -162,4 +180,25 @@ export const api = {
       w(ws, `/uso?dias=${dias}`),
     ),
   auditoria: (ws: string) => pede<Evento[]>('GET', w(ws, '/auditoria')),
+  usoDiario: (ws: string, dias = 30) => pede<UsoDia[]>('GET', w(ws, `/uso/diario?dias=${dias}`)),
+
+  memorias: (ws: string, agenteId: string) => pede<Memoria[]>('GET', w(ws, `/agentes/${agenteId}/memorias`)),
+  criaMemoria: (ws: string, agenteId: string, texto: string) =>
+    pede<Memoria>('POST', w(ws, `/agentes/${agenteId}/memorias`), { texto }),
+  mudaMemoria: (ws: string, id: string, d: Partial<Pick<Memoria, 'texto' | 'estado'>>) =>
+    pede<Memoria>('PATCH', w(ws, `/memorias/${id}`), d),
+  apagaMemoria: (ws: string, id: string) => pede('DELETE', w(ws, `/memorias/${id}`)),
+
+  habilidades: (ws: string) => pede<Habilidade[]>('GET', w(ws, '/habilidades')),
+  criaHabilidade: (
+    ws: string,
+    d: Partial<DadosHabilidade> & Pick<DadosHabilidade, 'nome' | 'titulo' | 'instrucao'>,
+  ) => pede<Habilidade>('POST', w(ws, '/habilidades'), d),
+  mudaHabilidade: (ws: string, id: string, d: Partial<DadosHabilidade>) =>
+    pede<Habilidade>('PATCH', w(ws, `/habilidades/${id}`), d),
+  apagaHabilidade: (ws: string, id: string) => pede('DELETE', w(ws, `/habilidades/${id}`)),
+
+  fixaEntrega: (ws: string, id: string, fixada: boolean) =>
+    pede<Entrega>('POST', w(ws, `/entregas/${id}/fixar`), { fixada }),
+  urlGatilho: (token: string) => `${location.origin}/api/gatilho/${token}`,
 }

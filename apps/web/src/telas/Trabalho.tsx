@@ -4,15 +4,13 @@ import { api, type RotinaD } from '../api'
 import { vai } from '../rota'
 import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
-import { Botao, Campo, duracao, ESTADO_INFO, Etiqueta, Interruptor, quando, Vazio } from '../ui/base'
+import { Botao, Campo, duracao, Etiqueta, Interruptor, quando, Segmentado, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
 
 const ABAS: [string, string][] = [
   ['agora', 'Agora'],
   ['tarefas', 'Tarefas'],
   ['rotinas', 'Rotinas'],
-  ['agentes', 'Agentes'],
-  ['entregas', 'Entregas'],
 ]
 
 export function Trabalho({ aba }: { aba: string }) {
@@ -44,8 +42,6 @@ export function Trabalho({ aba }: { aba: string }) {
       {aba === 'agora' && <Agora />}
       {aba === 'tarefas' && <Tarefas />}
       {aba === 'rotinas' && <Rotinas />}
-      {aba === 'agentes' && <Equipe />}
-      {aba === 'entregas' && <Entregas />}
     </div>
   )
 }
@@ -340,13 +336,20 @@ export function NovaRotina({ agenteId, fecha }: { agenteId?: string; fecha: () =
   const [agente, setAgente] = useState(agenteId ?? agentes[0]?.id ?? '')
   const [nome, setNome] = useState('')
   const [quando, setQuando] = useState('0 9 * * 1-5')
+  const [gatilho, setGatilho] = useState<'agenda' | 'webhook'>('agenda')
   const [instrucao, setInstrucao] = useState('')
   const [erro, setErro] = useState('')
   const cria = async (e: FormEvent) => {
     e.preventDefault()
     setErro('')
     try {
-      await api.criaRotina(ws, { agenteId: agente, nome, quando, instrucao })
+      await api.criaRotina(ws, {
+        agenteId: agente,
+        nome,
+        gatilho,
+        instrucao,
+        ...(gatilho === 'agenda' ? { quando } : {}),
+      })
       fecha()
     } catch (x) {
       setErro((x as Error).message)
@@ -375,21 +378,42 @@ export function NovaRotina({ agenteId, fecha }: { agenteId?: string; fecha: () =
           </Campo>
         )}
       </div>
-      <Campo rotulo="Quando" dica="Formato cron: minuto hora dia mês dia-da-semana.">
-        <input value={quando} onChange={(e) => setQuando(e.target.value)} required className="mono" />
-      </Campo>
-      <div className="filtros">
-        {SUGESTOES.map(([c, t]) => (
-          <button
-            key={c}
-            type="button"
-            className={`pilula ${quando === c ? 'sel' : ''}`}
-            onClick={() => setQuando(c)}
-          >
-            {t}
-          </button>
-        ))}
+      <div>
+        <p className="campo-rotulo">Quando roda</p>
+        <Segmentado
+          rotulo="Quando roda"
+          valor={gatilho}
+          opcoes={[
+            { valor: 'agenda', texto: 'Num horário' },
+            { valor: 'webhook', texto: 'Quando chamarem um endereço' },
+          ]}
+          muda={setGatilho}
+        />
       </div>
+      {gatilho === 'agenda' ? (
+        <>
+          <Campo rotulo="Horário" dica="Formato cron: minuto hora dia mês dia-da-semana.">
+            <input value={quando} onChange={(e) => setQuando(e.target.value)} required className="mono" />
+          </Campo>
+          <div className="filtros">
+            {SUGESTOES.map(([c, t]) => (
+              <button
+                key={c}
+                type="button"
+                className={`pilula ${quando === c ? 'sel' : ''}`}
+                onClick={() => setQuando(c)}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <p className="discreto pequeno">
+          A rotina ganha um endereço secreto. Um POST nele (de um formulário, de outro sistema, do Zapier) faz
+          o agente rodar com o corpo do pedido como dado.
+        </p>
+      )}
       <Campo rotulo="O que fazer">
         <textarea
           value={instrucao}
@@ -441,7 +465,9 @@ function Rotinas() {
           <span className="item-sub">
             {a?.nome} · {r.descricao}
             {r.ativa && r.proximaEm ? ` · próxima ${quando(r.proximaEm)}` : ''}
+            {r.ultimaEm ? ` · última ${quando(r.ultimaEm)}` : ''}
           </span>
+          {r.gatilho === 'webhook' && r.token && <EnderecoWebhook token={r.token} />}
         </span>
         {r.ultimoEstado === 'falhou' && <Etiqueta papel="erro">falhou</Etiqueta>}
         {r.ultimoEstado === 'pronta' && (
@@ -452,7 +478,7 @@ function Rotinas() {
         <Botao pequeno tipo="fantasma" icone="play" onClick={() => api.rodaRotina(ws, r.id)}>
           Rodar agora
         </Botao>
-        {r.quando !== 'uma vez' && (
+        {r.quando !== 'uma vez' && r.gatilho !== 'webhook' && (
           <Interruptor
             rotulo={`Rotina ${r.nome} ligada`}
             ligado={r.ativa}
@@ -513,78 +539,28 @@ function Rotinas() {
   )
 }
 
-function Equipe() {
-  const ws = useEstado((e) => e.ws) as string
-  const painel = useEstado((e) => e.painel)
-  if (!painel) return null
+function EnderecoWebhook({ token }: { token: string }) {
+  const [copiado, setCopiado] = useState(false)
+  const url = api.urlGatilho(token)
   return (
-    <section className="grade-agentes">
-      {painel.agentes.map((a) => {
-        const info = ESTADO_INFO[a.estado]
-        return (
-          <button
-            key={a.id}
-            type="button"
-            className="cartao-agente"
-            onClick={() => vai(`/w/${ws}/a/${a.id}`)}
-          >
-            <Broto cor={a.cor} estado={a.estado} tamanho={64} />
-            <strong>{a.nome}</strong>
-            <span className="discreto">{a.funcao || 'Agente'}</span>
-            <span className={`papel-texto-${info.papel} pequeno`}>
-              {a.atividade && a.estado !== 'parado' ? a.atividade : info.texto}
-            </span>
-          </button>
-        )
-      })}
-    </section>
-  )
-}
-
-function Entregas() {
-  const ws = useEstado((e) => e.ws) as string
-  const agentes = useEstado((e) => e.painel?.agentes) ?? []
-  const [lista, setLista] = useState<Awaited<ReturnType<typeof api.entregas>>>([])
-  useEffect(() => {
-    api
-      .entregas(ws)
-      .then(setLista)
-      .catch(() => {})
-  }, [ws])
-  if (lista.length === 0)
-    return (
-      <Vazio
-        titulo="Nenhuma entrega ainda"
-        texto="Documentos, relatórios e planilhas dos agentes aparecem aqui."
-        estado="parado"
-      />
-    )
-  return (
-    <ul className="lista-entregas grande">
-      {lista.map((e) => {
-        const a = agentes.find((x) => x.id === e.agenteId)
-        return (
-          <li key={e.id}>
-            <span className="entrega-icone">
-              <Icone nome="arquivo" tamanho={18} />
-            </span>
-            <span className="item-textos">
-              <span className="item-nome">{e.titulo}</span>
-              <span className="item-sub">
-                {a?.nome ?? '—'} · {quando(e.criadoEm)} · {e.formato.toUpperCase()} · {e.caminho}
-              </span>
-            </span>
-            <a
-              className="botao botao-secundario botao-p"
-              href={api.urlEntrega(ws, e.id)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Abrir
-            </a>
-          </li>
-        )
-      })}
-    </ul>
+    <span className="webhook">
+      <Icone nome="link" tamanho={13} />
+      <code title={url}>POST {url.replace(token, `${token.slice(0, 6)}…`)}</code>
+      <button
+        type="button"
+        className="link-botao pequeno"
+        onClick={() =>
+          navigator.clipboard
+            ?.writeText(url)
+            .then(() => {
+              setCopiado(true)
+              setTimeout(() => setCopiado(false), 1500)
+            })
+            .catch(() => {})
+        }
+      >
+        {copiado ? 'Copiado' : 'Copiar endereço'}
+      </button>
+    </span>
   )
 }
