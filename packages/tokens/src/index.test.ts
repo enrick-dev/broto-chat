@@ -45,10 +45,16 @@ const pares = [
   ['acento', 'bolha'],
 ] as const
 
-for (const [tema, cores] of [['escuro', escuro], ['claro', claro]] as const) {
+for (const [tema, cores] of [
+  ['escuro', escuro],
+  ['claro', claro],
+] as const) {
   test(`contraste AA (4.5:1) no tema ${tema}`, () => {
     for (const [fg, bg] of pares) {
-      expect({ par: `${fg}/${bg}`, ok: contraste(cores[fg], cores[bg]) >= 4.5 }).toEqual({ par: `${fg}/${bg}`, ok: true })
+      expect({ par: `${fg}/${bg}`, ok: contraste(cores[fg], cores[bg]) >= 4.5 }).toEqual({
+        par: `${fg}/${bg}`,
+        ok: true,
+      })
     }
   })
 }
