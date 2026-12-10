@@ -8,14 +8,22 @@
  */
 import {
   type Agente,
+  type CargoBase,
   descreveItem,
   type Id,
+  ITENS_SEM_VOLTA,
   type ItemGestao,
   limpaAjustes,
   limpaDadosAgente,
+  limpaDadosCargo,
+  limpaDadosCofre,
+  limpaDadosPessoa,
+  limpaDadosSetor,
+  NOME_ALVO,
   NOME_CAMPO,
   nomeModo,
   type Parte,
+  PERMISSOES,
   resumoPolitica,
   valorLegivel,
   type Workspace,
@@ -59,6 +67,54 @@ function resolveSetor(ctx: Contexto, d: Record<string, unknown>) {
   return { ...resto, setorId: s.id }
 }
 
+const igual = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/** Uma pessoa do time pelo nome ou e-mail. */
+function achaPessoa(ctx: Contexto, ref: string) {
+  const todas = ctx.db.membros(ctx.agente.workspaceId)
+  const p = todas.find((x) => igual(x.email, ref) || igual(x.nome, ref.replace(/^@/, '')))
+  if (!p) throw new Error(`não há "${ref}" no time. Pessoas: ${todas.map((x) => x.nome).join(', ')}`)
+  return p
+}
+
+function acha<T extends { nome: string }>(lista: T[], ref: string, o: string): T {
+  const x = lista.find((i) => igual(i.nome, ref))
+  if (!x) throw new Error(`não há ${o} "${ref}". Existem: ${lista.map((i) => i.nome).join(', ') || 'nenhum'}`)
+  return x
+}
+
+const achaCargo = (ctx: Contexto, ref: string) =>
+  acha(ctx.db.cargosTime(ctx.agente.workspaceId), ref, 'cargo')
+const achaSetorPorNome = (ctx: Contexto, ref: string) =>
+  acha(ctx.db.setores(ctx.agente.workspaceId), ref, 'setor')
+const achaCofre = (ctx: Contexto, ref: string) =>
+  acha(ctx.db.cofre(ctx.agente.workspaceId), ref, 'item no cofre')
+const achaApp = (ctx: Contexto, ref: string) => {
+  const lista = ctx.db.conexoes(ctx.agente.workspaceId)
+  return lista.find((c) => igual(c.slug, ref)) ?? acha(lista, ref, 'app')
+}
+const achaMaquina = (ctx: Contexto, ref: string) =>
+  acha(ctx.db.maquinas(ctx.agente.workspaceId), ref, 'máquina')
+
+/** Uma lista de nomes (texto separado por vírgula ou lista) em ids, pelo resolvedor. */
+const lista = (v: unknown): string[] =>
+  (Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : [])
+    .map(txt)
+    .map((x) => x.trim())
+    .filter(Boolean)
+
+/** Pessoas por nome ou e-mail (líder, substituto) viram ids; o resto passa igual. */
+function resolvePessoas(ctx: Contexto, d: Record<string, unknown>, mapa: Record<string, string>) {
+  const r = { ...d }
+  for (const [de, para] of Object.entries(mapa)) {
+    if (!(de in r)) continue
+    const v = r[de]
+    delete r[de]
+    r[para] = v === null || v === '' ? null : achaPessoa(ctx, txt(v)).id
+  }
+  return r
+}
+
 /** O modo de autonomia vem como texto simples ("automatico"); vira a política parcial. */
 function resolveModo(d: Record<string, unknown>) {
   if (!('modo_autonomia' in d)) return d
@@ -67,6 +123,10 @@ function resolveModo(d: Record<string, unknown>) {
 }
 
 function aplica(ctx: Contexto, item: ItemGestao, motivo: string): string {
+  if (ITENS_SEM_VOLTA.includes(item.tipo))
+    throw new Error(
+      'isto apaga algo sem volta; não faço direto. Use propor_mudancas para uma pessoa aplicar pelo botão',
+    )
   const ws = wsDe(ctx)
   const pessoa = emNomeDe(ctx)
   confereItem(ctx.db, ws, item, pessoa)
@@ -76,6 +136,7 @@ function aplica(ctx: Contexto, item: ItemGestao, motivo: string): string {
     item,
     { tipo: 'agente', id: ctx.agente.id, emNomeDe: pessoa, execucaoId: ctx.execucao.id, motivo },
     ctx.avisa,
+    ctx.ganchos ?? {},
   )
   const chaves = Object.keys(m.depois)
   const linha = (o: Record<string, unknown> | null) =>
@@ -84,22 +145,21 @@ function aplica(ctx: Contexto, item: ItemGestao, motivo: string): string {
       : chaves.length === 1
         ? valorLegivel(o[chaves[0] as string])
         : chaves.map((k) => `${NOME_CAMPO[k] ?? k}: ${valorLegivel(o[k])}`).join('\n')
+  const alvo = `${NOME_ALVO[m.alvoTipo].replace(/^(o|a) /, '').replace(/ para$/, '')} ${m.alvoNome}`.trim()
   const parte: Parte = {
     tipo: 'mudanca',
     // o cartão já diz "Mudou:"; aqui só o quê
     titulo:
       m.acao === 'criar'
-        ? `${m.alvoTipo === 'agente' ? 'agente' : 'rotina'} ${m.alvoNome}`
-        : `${chaves.map((k) => NOME_CAMPO[k] ?? k).join(', ')} ${m.alvoTipo === 'workspace' ? 'do workspace' : `de ${m.alvoNome}`}`,
-    antes: m.acao === 'criar' ? '—' : linha(m.antes),
-    depois:
-      m.acao === 'criar'
-        ? m.alvoTipo === 'agente'
-          ? `agente ${m.alvoNome}`
-          : `rotina ${m.alvoNome}`
-        : linha(m.depois),
+        ? alvo
+        : m.acao === 'apagar'
+          ? alvo
+          : `${chaves.map((k) => NOME_CAMPO[k] ?? k).join(', ')} ${m.alvoTipo === 'workspace' ? 'do workspace' : `de ${m.alvoNome}`}`,
+    antes: m.acao === 'criar' ? '—' : m.acao === 'apagar' ? m.alvoNome : linha(m.antes),
+    depois: m.acao === 'criar' ? alvo : m.acao === 'apagar' ? '—' : linha(m.depois),
     motivo,
     mudancaId: m.id,
+    acao: m.acao === 'desfazer' ? 'alterar' : m.acao,
   }
   ctx.partes.push(parte)
   return `Feito: ${descreveItem(item, (id) => ctx.db.agente(id)?.nome ?? '?')}. Fica no histórico de mudanças e dá para desfazer.`
@@ -108,9 +168,10 @@ function aplica(ctx: Contexto, item: ItemGestao, motivo: string): string {
 /** Monta e limpa um item a partir do que o modelo mandou (nomes no lugar de ids). */
 function itemDe(ctx: Contexto, bruto: Record<string, unknown>): ItemGestao {
   const tipo = txt(bruto.tipo)
-  const dados = resolveModo(
-    resolveSetor(ctx, (bruto.dados ?? bruto.mudancas ?? {}) as Record<string, unknown>),
-  )
+  const cru = (bruto.dados ?? bruto.mudancas ?? {}) as Record<string, unknown>
+  const outro = itemNovo(ctx, tipo, bruto, cru)
+  if (outro) return outro
+  const dados = resolveMaquina(ctx, resolveModo(resolveSetor(ctx, cru)))
   if (tipo === 'criar_agente') {
     const d = limpaDadosAgente(dados)
     if (!d.nome) throw new Error('criar_agente: diga o nome')
@@ -135,11 +196,198 @@ function itemDe(ctx: Contexto, bruto: Record<string, unknown>): ItemGestao {
     if (!nome || !quando || !instrucao) throw new Error('criar_rotina: nome, quando (cron) e instrucao')
     return { tipo, agenteId: a.id, dados: { nome, quando, instrucao } }
   }
-  throw new Error('tipo: criar_agente, alterar_agente, alterar_ajustes ou criar_rotina')
+  throw new Error(`tipo: um de ${TIPOS.join(', ')}`)
+}
+
+const TIPOS: ItemGestao['tipo'][] = [
+  'criar_agente',
+  'alterar_agente',
+  'alterar_ajustes',
+  'criar_rotina',
+  'convidar_pessoa',
+  'alterar_pessoa',
+  'remover_pessoa',
+  'criar_cargo',
+  'alterar_cargo',
+  'apagar_cargo',
+  'criar_setor',
+  'alterar_setor',
+  'apagar_setor',
+  'alterar_cofre',
+  'apagar_cofre',
+  'alterar_conexao',
+  'apagar_conexao',
+  'alterar_maquina',
+  'apagar_maquina',
+]
+
+/** "maquina": nome vira maquinaId (null tira a máquina). */
+function resolveMaquina(ctx: Contexto, d: Record<string, unknown>) {
+  if (!('maquina' in d)) return d
+  const { maquina, ...resto } = d
+  return {
+    ...resto,
+    maquinaId: maquina === null || maquina === '' ? null : achaMaquina(ctx, txt(maquina)).id,
+  }
+}
+
+/** Os itens de pessoas, cargos, setores, cofre, apps e máquinas; null para os de agente. */
+function itemNovo(
+  ctx: Contexto,
+  tipo: string,
+  bruto: Record<string, unknown>,
+  d: Record<string, unknown>,
+): ItemGestao | null {
+  const ref = (campo: string) => {
+    const v = txt(bruto[campo] ?? d[campo]).trim()
+    if (!v) throw new Error(`${tipo}: diga ${campo}`)
+    return v
+  }
+  const semVazio = <T extends object>(x: T, o: string): T => {
+    if (!Object.keys(x).length) throw new Error(`${o}: diga o que mudar`)
+    return x
+  }
+  const nomesCargos = (v: unknown) => lista(v).map((n) => achaCargo(ctx, n).id)
+  const nomesSetores = (v: unknown) => lista(v).map((n) => achaSetorPorNome(ctx, n).id)
+  switch (tipo) {
+    case 'convidar_pessoa': {
+      const email = ref('email').toLowerCase()
+      const cargo = (txt(d.cargo ?? bruto.cargo) || 'membro') as CargoBase
+      if (cargo !== 'admin' && cargo !== 'membro') throw new Error('papel do convite: admin ou membro')
+      return { tipo, dados: { email, cargo } }
+    }
+    case 'alterar_pessoa': {
+      const p = achaPessoa(ctx, ref('pessoa'))
+      const { pessoa: _, papel, ...resto } = d
+      const dados = limpaDadosPessoa({
+        ...resto,
+        ...(papel !== undefined ? { cargo: papel } : {}),
+        ...('cargos' in resto ? { cargos: nomesCargos(resto.cargos) } : {}),
+        ...('setores' in resto ? { setores: nomesSetores(resto.setores) } : {}),
+      })
+      return { tipo, pessoaId: p.id, alvo: p.nome, dados: semVazio(dados, tipo) }
+    }
+    case 'remover_pessoa': {
+      const p = achaPessoa(ctx, ref('pessoa'))
+      return { tipo, pessoaId: p.id, alvo: p.nome }
+    }
+    case 'criar_cargo': {
+      const dados = limpaDadosCargo(d)
+      if (!dados.nome) throw new Error('criar_cargo: diga o nome')
+      return { tipo, dados: { ...dados, nome: dados.nome } }
+    }
+    case 'alterar_cargo':
+    case 'apagar_cargo': {
+      const c = achaCargo(ctx, ref('cargo'))
+      if (tipo === 'apagar_cargo') return { tipo, cargoId: c.id, alvo: c.nome }
+      const { cargo: _, ...resto } = d
+      return { tipo, cargoId: c.id, alvo: c.nome, dados: semVazio(limpaDadosCargo(resto), tipo) }
+    }
+    case 'criar_setor':
+    case 'alterar_setor':
+    case 'apagar_setor': {
+      const st = tipo === 'criar_setor' ? null : achaSetorPorNome(ctx, ref('setor'))
+      if (tipo === 'apagar_setor' && st) return { tipo, setorId: st.id, alvo: st.nome }
+      const { setor: _, ...resto } = d
+      const dados = limpaDadosSetor(
+        resolveModo(resolvePessoas(ctx, resto, { lider: 'responsavelId', substituto: 'substitutoId' })),
+      )
+      if (tipo === 'criar_setor') {
+        if (!dados.nome) throw new Error('criar_setor: diga o nome')
+        return { tipo, dados: { ...dados, nome: dados.nome } }
+      }
+      const s = st as NonNullable<typeof st>
+      return { tipo: 'alterar_setor', setorId: s.id, alvo: s.nome, dados: semVazio(dados, tipo) }
+    }
+    case 'alterar_cofre':
+    case 'apagar_cofre': {
+      const it = achaCofre(ctx, ref('item'))
+      if (tipo === 'apagar_cofre') return { tipo, itemId: it.id, alvo: it.nome }
+      const { item: _, agentes, validade, ...resto } = d
+      const dados = limpaDadosCofre({
+        ...resto,
+        ...(agentes !== undefined
+          ? {
+              agentes:
+                agentes === null || txt(agentes) === 'todos'
+                  ? null
+                  : lista(agentes).map((n) => achaAgente(ctx, n).id),
+            }
+          : {}),
+        ...(validade !== undefined
+          ? { expiraEm: validade === null || validade === '' ? null : dataDe(txt(validade)) }
+          : {}),
+      })
+      return { tipo, itemId: it.id, alvo: it.nome, dados: semVazio(dados, tipo) }
+    }
+    case 'alterar_conexao':
+    case 'apagar_conexao': {
+      const c = achaApp(ctx, ref('app'))
+      if (tipo === 'apagar_conexao') return { tipo, conexaoId: c.id, alvo: c.nome }
+      const dados: { nome?: string; ligada?: boolean } = {}
+      if (d.nome !== undefined) {
+        const n = txt(d.nome).trim().slice(0, 60)
+        if (!n) throw new Error('nome vazio')
+        dados.nome = n
+      }
+      if (d.ligada !== undefined) dados.ligada = Boolean(d.ligada)
+      for (const k of Object.keys(d))
+        if (!['app', 'nome', 'ligada'].includes(k))
+          throw new Error('de um app só mudam o nome e ligar/desligar; endereço e token só pela tela')
+      return { tipo, conexaoId: c.id, alvo: c.nome, dados: semVazio(dados, tipo) }
+    }
+    case 'alterar_maquina':
+    case 'apagar_maquina': {
+      const mq = achaMaquina(ctx, ref('maquina'))
+      if (tipo === 'apagar_maquina') return { tipo, maquinaId: mq.id, alvo: mq.nome }
+      const nome = txt(d.nome).trim().slice(0, 60)
+      if (!nome) throw new Error('alterar_maquina: diga o nome novo')
+      return { tipo, maquinaId: mq.id, alvo: mq.nome, dados: { nome } }
+    }
+  }
+  return null
+}
+
+function dataDe(v: string): number {
+  const t = Date.parse(v)
+  if (Number.isNaN(t)) throw new Error('validade: uma data como 2027-03-31')
+  return t
 }
 
 const CAMPOS_TEXTO =
-  'Campos: nome, funcao, instrucoes (o texto inteiro, não um trecho), cor, provedor (anthropic, openai, ollama, claude-code, demo), modelo, esforco (baixo, medio, alto), setor (nome; null tira), responsavelId, acessos ({grupo: nenhum|ler|escrever}), modo_autonomia (tudo, escrita, arriscado, automatico, autonomo; null herda), pausado, limiteMensal (US$ ou null).'
+  'Campos: nome, funcao, instrucoes (o texto inteiro, não um trecho), cor, provedor (anthropic, openai, ollama, claude-code, demo), modelo, esforco (baixo, medio, alto), setor (nome; null tira), maquina (nome; null tira), responsavelId, acessos ({grupo: nenhum|ler|escrever}), modo_autonomia (tudo, escrita, arriscado, automatico, autonomo; null herda), pausado, limiteMensal (US$ ou null).'
+
+/** Uma ferramenta de gestão que aplica um item montado por itemDe. */
+function gerir(
+  nome: string,
+  descricao: string,
+  props: Record<string, unknown>,
+  monta: (a: Record<string, unknown>) => Record<string, unknown>,
+  titulo: (a: Record<string, unknown>) => string,
+): Ferramenta {
+  return {
+    nome,
+    grupo: 'gestao',
+    nivel: 'escrever',
+    categoria: 'gestao',
+    descricao,
+    parametros: obj({ ...props, motivo: str('por que (vai para o histórico)') }, ['acao', 'motivo']),
+    risco: () => 'alto',
+    titulo,
+    async executa(ctx, a) {
+      return aplica(ctx, itemDe(ctx, monta(a)), txt(a.motivo))
+    },
+  }
+}
+
+const acaoEm = (a: Record<string, unknown>, mapa: Record<string, string>) => {
+  const t = mapa[txt(a.acao)]
+  if (!t) throw new Error(`acao: uma de ${Object.keys(mapa).join(', ')}`)
+  return t
+}
+
+const SEM_VOLTA =
+  ' Apagar não tem volta: não faço direto; mande em propor_mudancas para uma pessoa aplicar pelo botão.'
 
 export const FERRAMENTAS_GESTAO: Ferramenta[] = [
   {
@@ -343,12 +591,185 @@ export const FERRAMENTAS_GESTAO: Ferramenta[] = [
     },
   },
   {
+    nome: 'ver_acessos',
+    grupo: 'gestao',
+    nivel: 'ler',
+    categoria: 'gestao',
+    descricao:
+      'Mostra quem pode o quê: pessoas (papel, cargos, setores, o que veem), cargos do time e suas permissões, convites abertos, itens do cofre (nome, quem usa, validade; nunca o valor), apps conectados e máquinas.',
+    parametros: obj({}),
+    risco: () => 'baixo',
+    titulo: () => 'Ver pessoas, cargos e acessos',
+    async executa(ctx) {
+      const ws = wsDe(ctx)
+      const cargos = ctx.db.cargosTime(ws.id)
+      const setores = ctx.db.setores(ws.id)
+      const agentes = ctx.db.agentes(ws.id)
+      const nomes = (ids: Id[], de: { id: Id; nome: string }[]) =>
+        ids.map((id) => de.find((x) => x.id === id)?.nome ?? '?').join(', ') || 'nenhum'
+      const pessoas = ctx.db
+        .membros(ws.id)
+        .map(
+          (p) =>
+            `- ${p.nome} <${p.email}>: ${p.cargo} · cargos: ${nomes(p.cargos, cargos)} · setores: ${nomes(p.setores, setores)} · vê: ${p.escopo ?? 'padrão do workspace'}`,
+        )
+      const convites = ctx.db.convites(ws.id)
+      const cofre = ctx.db.cofre(ws.id)
+      const apps = ctx.db.conexoes(ws.id)
+      const maquinas = ctx.db.maquinas(ws.id)
+      return [
+        `Pessoas:\n${pessoas.join('\n')}`,
+        convites.length
+          ? `Convites abertos: ${convites.map((c) => `${c.email} (${c.cargo})`).join(', ')}`
+          : '',
+        cargos.length
+          ? `Cargos do time:\n${cargos.map((c) => `- ${c.nome}: ${c.permissoes.join(', ') || 'nenhuma permissão a mais'}`).join('\n')}`
+          : 'Sem cargos do time.',
+        cofre.length
+          ? `Cofre (só nomes):\n${cofre.map((i) => `- ${i.nome} (${i.tipo}) · usa: ${i.agentes ? nomes(i.agentes, agentes) : 'todos os agentes'}${i.expiraEm ? ` · vence ${new Date(i.expiraEm).toLocaleDateString('pt-BR')}` : ''}`).join('\n')}`
+          : 'Cofre vazio.',
+        apps.length
+          ? `Apps: ${apps.map((c) => `${c.nome} (${c.estado}, ${c.ferramentas.length} ferramentas)`).join(', ')}`
+          : 'Nenhum app conectado.',
+        maquinas.length
+          ? `Máquinas: ${maquinas
+              .map(
+                (m) =>
+                  `${m.nome} (${m.tipo}, ${m.estado}; usam: ${
+                    agentes
+                      .filter((a) => a.maquinaId === m.id)
+                      .map((a) => a.nome)
+                      .join(', ') || 'ninguém'
+                  })`,
+              )
+              .join(', ')}`
+          : 'Nenhuma máquina.',
+        `Permissões que um cargo pode dar: ${PERMISSOES.map((p) => `${p.id} (${p.titulo.toLowerCase()})`).join(', ')}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+    },
+  },
+  gerir(
+    'gerir_pessoas',
+    'Convida uma pessoa (admin ou membro), muda o papel (admin ou membro; dono só pela tela), os cargos do time, os setores e o que ela vê (tudo, setores, proprio, null = padrão), ou tira alguém do time. Nunca dá a ninguém o que quem pediu não tem.',
+    {
+      acao: str('convidar, alterar ou remover'),
+      pessoa: str('nome ou e-mail (alterar, remover)'),
+      email: str('convidar: o e-mail'),
+      papel: str('admin ou membro'),
+      cargos: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'nomes dos cargos do time (a lista inteira)',
+      },
+      setores: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'nomes dos setores (a lista inteira)',
+      },
+      escopo: str('tudo, setores, proprio, ou null para o padrão'),
+    },
+    (a) => {
+      const tipo = acaoEm(a, {
+        convidar: 'convidar_pessoa',
+        alterar: 'alterar_pessoa',
+        remover: 'remover_pessoa',
+      })
+      const { acao: _, motivo: __, email, pessoa, papel, ...resto } = a
+      if (tipo === 'convidar_pessoa') return { tipo, dados: { email, cargo: papel } }
+      return { tipo, pessoa, dados: { ...resto, ...(papel !== undefined ? { papel } : {}) } }
+    },
+    (a) =>
+      txt(a.acao) === 'convidar'
+        ? `Convidar ${txt(a.email)}`
+        : txt(a.acao) === 'remover'
+          ? `Tirar ${txt(a.pessoa)} do time`
+          : `Mudar o acesso de ${txt(a.pessoa)}`,
+  ),
+  gerir(
+    'gerir_cargos',
+    `Cria, muda ou apaga um cargo do time (Vendas, Financeiro…): nome, cor, descricao e permissoes (ids; veja ver_acessos). Ninguém dá permissão que não tem.`,
+    {
+      acao: str('criar, alterar ou apagar'),
+      cargo: str('nome do cargo (alterar, apagar)'),
+      dados: { type: 'object', description: '{nome, cor, descricao, permissoes: [...]}' },
+    },
+    (a) => ({
+      tipo: acaoEm(a, { criar: 'criar_cargo', alterar: 'alterar_cargo', apagar: 'apagar_cargo' }),
+      cargo: a.cargo,
+      dados: a.dados ?? {},
+    }),
+    (a) =>
+      `${txt(a.acao) === 'apagar' ? 'Apagar' : txt(a.acao) === 'criar' ? 'Criar' : 'Mudar'} o cargo ${txt(a.cargo) || txt((a.dados as Record<string, unknown>)?.nome)}`,
+  ),
+  gerir(
+    'gerir_setores',
+    'Cria, muda ou apaga um setor: nome, cor, lider e substituto (nome ou e-mail de uma pessoa), modo_autonomia do setor. Apagar deixa os agentes sem setor (dá para desfazer).',
+    {
+      acao: str('criar, alterar ou apagar'),
+      setor: str('nome do setor (alterar, apagar)'),
+      dados: { type: 'object', description: '{nome, cor, lider, substituto, modo_autonomia}' },
+    },
+    (a) => ({
+      tipo: acaoEm(a, { criar: 'criar_setor', alterar: 'alterar_setor', apagar: 'apagar_setor' }),
+      setor: a.setor,
+      dados: a.dados ?? {},
+    }),
+    (a) =>
+      `${txt(a.acao) === 'apagar' ? 'Apagar' : txt(a.acao) === 'criar' ? 'Criar' : 'Mudar'} o setor ${txt(a.setor) || txt((a.dados as Record<string, unknown>)?.nome)}`,
+  ),
+  gerir(
+    'gerir_cofre',
+    `Muda um item do cofre sem tocar no segredo: nome, descricao, agentes (nomes, ou "todos") que podem usar e validade (data, ou null). O valor, o login e o site só mudam pela tela.${SEM_VOLTA}`,
+    {
+      acao: str('alterar'),
+      item: str('nome do item no cofre'),
+      dados: { type: 'object', description: '{nome, descricao, agentes, validade}' },
+    },
+    (a) => ({
+      tipo: acaoEm(a, { alterar: 'alterar_cofre', apagar: 'apagar_cofre' }),
+      item: a.item,
+      dados: a.dados ?? {},
+    }),
+    (a) => `Mudar ${txt(a.item)} no cofre`,
+  ),
+  gerir(
+    'gerir_apps',
+    `Renomeia, liga ou desliga um app conectado. Endereço e token só pela tela.${SEM_VOLTA}`,
+    {
+      acao: str('renomear, ligar ou desligar'),
+      app: str('nome do app'),
+      nome: str('renomear: o nome novo'),
+    },
+    (a) => {
+      const t = acaoEm(a, { renomear: 'r', ligar: 'l', desligar: 'd', apagar: 'x' })
+      if (t === 'x') return { tipo: 'apagar_conexao', app: a.app }
+      return {
+        tipo: 'alterar_conexao',
+        app: a.app,
+        dados: t === 'r' ? { nome: a.nome } : { ligada: t === 'l' },
+      }
+    },
+    (a) => `${txt(a.acao).replace(/^./, (x) => x.toUpperCase())} o app ${txt(a.app)}`,
+  ),
+  gerir(
+    'gerir_maquinas',
+    `Renomeia uma máquina. Para pôr um agente numa máquina, use alterar_agente com maquina.${SEM_VOLTA}`,
+    { acao: str('renomear'), maquina: str('nome da máquina'), nome: str('o nome novo') },
+    (a) => {
+      const t = acaoEm(a, { renomear: 'alterar_maquina', apagar: 'apagar_maquina' })
+      return { tipo: t, maquina: a.maquina, dados: { nome: a.nome } }
+    },
+    (a) => `Renomear a máquina ${txt(a.maquina)}`,
+  ),
+  {
     nome: 'propor_mudancas',
     grupo: 'gestao',
     nivel: 'escrever',
     categoria: 'tarefas',
     descricao:
-      'Propõe um conjunto de mudanças para uma pessoa aplicar ou recusar de uma vez (nada muda antes disso). Use para reorganizações, mudanças grandes, ou quando quem pediu não pode aplicar. Cada item: {tipo: criar_agente|alterar_agente|alterar_ajustes|criar_rotina, agente?: nome, dados: {...}}.',
+      'Propõe um conjunto de mudanças para uma pessoa aplicar ou recusar de uma vez (nada muda antes disso). Use para reorganizações, mudanças grandes, ou quando quem pediu não pode aplicar. Cada item: {tipo, dados: {...}} mais a referência ao alvo por nome (agente, pessoa, cargo, setor, item, app ou maquina). Tipos: criar_agente, alterar_agente, alterar_ajustes, criar_rotina, convidar_pessoa (dados: email, cargo), alterar_pessoa (pessoa; dados: papel, cargos, setores, escopo), remover_pessoa, criar_cargo, alterar_cargo, apagar_cargo, criar_setor, alterar_setor, apagar_setor, alterar_cofre, apagar_cofre, alterar_conexao (app; dados: nome, ligada), apagar_conexao, alterar_maquina (dados: nome), apagar_maquina. Apagar cofre, app ou máquina só vai por aqui.',
     parametros: obj(
       {
         titulo: str('título curto da proposta'),

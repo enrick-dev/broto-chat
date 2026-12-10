@@ -29,6 +29,7 @@ import {
   type Workspace,
 } from '@broto/tipos'
 import { FERRAMENTAS_GESTAO } from './ferramentasGestao'
+import type { GanchosGestao } from './gestao'
 import type { DefinicaoFerramenta } from './historico'
 import type { MaquinasDoMotor, NovoEvento } from './motor'
 
@@ -54,6 +55,8 @@ export interface Contexto {
   recebe?: (d: NovoEvento) => void
   /** a conversa direta entre uma pessoa e um agente, para o resultado ter onde aparecer */
   direta?: (pessoaId: Id, agente: Agente) => Id
+  /** o que a gestão faz fora do banco (e-mail de convite, fechar um app, desligar uma máquina) */
+  ganchos?: GanchosGestao
 }
 
 export interface PedidoDelegacao {

@@ -333,6 +333,8 @@ export type Parte =
       desfeita?: boolean
       /** a linha do histórico de mudanças, para desfazer pela conversa */
       mudancaId?: Id
+      /** o que foi feito (sem: mudou, ou criou quando o título começa por agente/rotina) */
+      acao?: 'criar' | 'alterar' | 'apagar'
     }
   | { tipo: 'proposta'; propostaId: Id }
   | { tipo: 'erro'; texto: string }

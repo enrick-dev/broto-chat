@@ -3,8 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Banco } from '@broto/db'
+import { limpaDadosCofre } from '@broto/tipos'
 import { disponiveis } from './ferramentas'
-import { desfaz } from './gestao'
+import { aplicaItem, confereItem, desfaz, type GanchosGestao } from './gestao'
 import type { Chamada, Pedido, Provedor, Resposta } from './historico'
 import { Motor } from './motor'
 
@@ -188,5 +189,207 @@ describe('braço direito', () => {
     const [t] = db.tarefas(w.id)
     expect(t).toMatchObject({ titulo: 'Revisar PR', agenteId: teo.id })
     expect(db.execucoes(w.id).some((x) => x.agenteId === teo.id && x.tarefaId === t?.id)).toBe(true)
+  })
+})
+
+describe('braço direito: pessoas, cargos, setores, cofre, apps e máquinas', () => {
+  const pessoa = (id: string) => ({ tipo: 'pessoa' as const, id, emNomeDe: id })
+
+  test('ninguém dá o que não tem, e o papel de dono não passa pela gestão', () => {
+    const { db, w, dona } = cena(roteiro([]))
+    const ws = db.workspace(w.id) as NonNullable<ReturnType<typeof db.workspace>>
+    const rh = db.criaCargoTime(w.id, {
+      nome: 'RH',
+      cor: 'bleu',
+      descricao: '',
+      permissoes: ['pessoas.gerenciar', 'cargos.gerenciar'],
+    })
+    const caio = db.criaPessoa('caio@a.com', 'Caio', 'x')
+    db.adicionaMembro(w.id, caio.id, 'membro')
+    db.mudaCargosDoMembro(w.id, caio.id, [rh.id])
+    const cria = (permissoes: string[]) =>
+      confereItem(db, ws, { tipo: 'criar_cargo', dados: { nome: 'Novo', permissoes } as never }, caio.id)
+    expect(() => cria(['custos.ver'])).toThrow('não pode dar')
+    expect(() => cria(['pessoas.gerenciar'])).not.toThrow()
+    // dar a alguém um cargo com mais do que eu tenho também não
+    const fin = db.criaCargoTime(w.id, {
+      nome: 'Fin',
+      cor: 'bleu',
+      descricao: '',
+      permissoes: ['custos.ver'],
+    })
+    const ana = db.criaPessoa('ana@a.com', 'Ana', 'x')
+    db.adicionaMembro(w.id, ana.id, 'membro')
+    const muda = (dados: Record<string, unknown>) =>
+      confereItem(db, ws, { tipo: 'alterar_pessoa', pessoaId: ana.id, alvo: 'Ana', dados }, caio.id)
+    expect(() => muda({ cargos: [fin.id] })).toThrow('não pode dar')
+    expect(() => muda({ cargos: [rh.id] })).not.toThrow()
+    expect(() => muda({ cargo: 'admin' })).toThrow('só quem é dono')
+    // nem a dona tira um dono (nem a si mesma) por aqui
+    const remove = (id: string, quem: string) =>
+      confereItem(db, ws, { tipo: 'remover_pessoa', pessoaId: id, alvo: '?' }, quem)
+    expect(() => remove(dona.id, dona.id)).toThrow('tela')
+    expect(() => remove(ana.id, caio.id)).not.toThrow()
+  })
+
+  test('apagar cargo e setor e desfazer devolve os dois para quem tinha', () => {
+    const { db, w, dona, teo } = cena(roteiro([]))
+    const ws = db.workspace(w.id) as NonNullable<ReturnType<typeof db.workspace>>
+    const ct = db.criaCargoTime(w.id, {
+      nome: 'Vendas',
+      cor: 'bleu',
+      descricao: '',
+      permissoes: ['custos.ver'],
+    })
+    const st = db.criaSetor(w.id, { nome: 'Comercial', cor: 'ouro', responsavelId: dona.id })
+    const ana = db.criaPessoa('ana@a.com', 'Ana', 'x')
+    db.adicionaMembro(w.id, ana.id, 'membro')
+    db.mudaCargosDoMembro(w.id, ana.id, [ct.id])
+    db.atualizaAgente(teo.id, { setorId: st.id })
+    const m1 = aplicaItem(
+      db,
+      ws,
+      { tipo: 'apagar_cargo', cargoId: ct.id, alvo: ct.nome },
+      pessoa(dona.id),
+      () => {},
+    )
+    const m2 = aplicaItem(
+      db,
+      ws,
+      { tipo: 'apagar_setor', setorId: st.id, alvo: st.nome },
+      pessoa(dona.id),
+      () => {},
+    )
+    expect(db.cargosTime(w.id)).toHaveLength(0)
+    expect(db.agente(teo.id)?.setorId).toBeNull()
+    expect(db.membro(w.id, ana.id)?.cargos).toEqual([])
+    desfaz(db, m1.id, dona.id, () => {})
+    desfaz(db, m2.id, dona.id, () => {})
+    const [novoCargo] = db.cargosTime(w.id)
+    expect(novoCargo).toMatchObject({ nome: 'Vendas', permissoes: ['custos.ver'] })
+    expect(db.membro(w.id, ana.id)?.cargos).toEqual([novoCargo?.id as string])
+    const [novoSetor] = db.setores(w.id)
+    expect(novoSetor?.nome).toBe('Comercial')
+    expect(db.agente(teo.id)?.setorId).toBe(novoSetor?.id)
+  })
+
+  test('tirar alguém do time e desfazer devolve papel, cargos, setores e o que vê', () => {
+    const { db, w, dona } = cena(roteiro([]))
+    const ws = db.workspace(w.id) as NonNullable<ReturnType<typeof db.workspace>>
+    const ct = db.criaCargoTime(w.id, { nome: 'Vendas', cor: 'bleu', descricao: '', permissoes: [] })
+    const st = db.criaSetor(w.id, { nome: 'Comercial', cor: 'ouro' })
+    const ana = db.criaPessoa('ana@a.com', 'Ana', 'x')
+    db.adicionaMembro(w.id, ana.id, 'admin')
+    db.mudaCargosDoMembro(w.id, ana.id, [ct.id])
+    db.mudaVisaoDoMembro(w.id, ana.id, { setores: [st.id], escopo: 'setores' })
+    const m = aplicaItem(
+      db,
+      ws,
+      { tipo: 'remover_pessoa', pessoaId: ana.id, alvo: 'Ana' },
+      pessoa(dona.id),
+      () => {},
+    )
+    expect(db.membro(w.id, ana.id)).toBeNull()
+    expect(m.acao).toBe('apagar')
+    desfaz(db, m.id, dona.id, () => {})
+    expect(db.membro(w.id, ana.id)).toMatchObject({
+      cargo: 'admin',
+      cargos: [ct.id],
+      setores: [st.id],
+      escopo: 'setores',
+    })
+  })
+
+  test('convite manda o e-mail pelo gancho e desfazer cancela o convite', () => {
+    const { db, w, dona } = cena(roteiro([]))
+    const ws = db.workspace(w.id) as NonNullable<ReturnType<typeof db.workspace>>
+    const mandados: string[] = []
+    const ganchos: GanchosGestao = { convidou: (c) => mandados.push(c.email) }
+    const item = { tipo: 'convidar_pessoa' as const, dados: { email: 'bia@a.com', cargo: 'membro' as const } }
+    confereItem(db, ws, item, dona.id)
+    const m = aplicaItem(db, ws, item, pessoa(dona.id), () => {}, ganchos)
+    expect(mandados).toEqual(['bia@a.com'])
+    expect(db.convites(w.id)).toHaveLength(1)
+    desfaz(db, m.id, dona.id, () => {})
+    expect(db.convites(w.id)).toHaveLength(0)
+  })
+
+  test('cofre: o segredo nunca passa; quem usa muda e volta; apagar não volta', () => {
+    const { db, w, dona, teo } = cena(roteiro([]))
+    const ws = db.workspace(w.id) as NonNullable<ReturnType<typeof db.workspace>>
+    expect(() => limpaDadosCofre({ valor: 'abc' })).toThrow('só mudam pela tela')
+    const it = db.criaItemCofre(
+      {
+        workspaceId: w.id,
+        tipo: 'chave',
+        nome: 'GITHUB_TOKEN',
+        site: '',
+        usuario: '',
+        descricao: '',
+        agentes: null,
+        criadoPor: dona.id,
+      },
+      'cifrado',
+    )
+    const m = aplicaItem(
+      db,
+      ws,
+      { tipo: 'alterar_cofre', itemId: it.id, alvo: it.nome, dados: { agentes: [teo.id] } },
+      pessoa(dona.id),
+      () => {},
+    )
+    expect(db.itemCofre(it.id)?.agentes).toEqual([teo.id])
+    desfaz(db, m.id, dona.id, () => {})
+    expect(db.itemCofre(it.id)?.agentes).toBeNull()
+    const ap = aplicaItem(
+      db,
+      ws,
+      { tipo: 'apagar_cofre', itemId: it.id, alvo: it.nome },
+      pessoa(dona.id),
+      () => {},
+    )
+    expect(db.itemCofre(it.id)).toBeNull()
+    expect(() => desfaz(db, ap.id, dona.id, () => {})).toThrow('não volta')
+  })
+
+  test('pelo agente: cria cargo direto; apagar um app sem volta só vai por proposta', async () => {
+    const prov = roteiro([
+      chama('gerir_cargos', {
+        acao: 'criar',
+        dados: { nome: 'Financeiro', permissoes: ['custos.ver'] },
+        motivo: 'pediu',
+      }),
+      chama('gerir_apps', { acao: 'apagar', app: 'GitHub', motivo: 'não usa' }),
+      chama('propor_mudancas', {
+        titulo: 'Limpar apps',
+        porque: 'ninguém usa',
+        itens: [{ tipo: 'apagar_conexao', app: 'GitHub' }],
+      }),
+      chama('gerir_apps', { acao: 'desligar', app: 'GitHub', motivo: 'pausa' }),
+      fala('ok'),
+    ])
+    const { db, w, pede, motor } = cena(prov)
+    const cx = db.criaConexao({
+      workspaceId: w.id,
+      app: 'github',
+      nome: 'GitHub',
+      slug: 'github',
+      transporte: 'http',
+      url: 'https://x',
+      args: [],
+      autenticacao: 'nenhuma',
+    })
+    const atual = db.workspace(w.id)?.ajustes.autonomia
+    if (atual)
+      db.atualizaWorkspace(w.id, { ajustes: { autonomia: { ...atual, modo: 'autonomo', regras: [] } } })
+    pede('organize os acessos')
+    await motor.ocioso()
+    expect(db.cargosTime(w.id).map((c) => c.nome)).toEqual(['Financeiro'])
+    expect(JSON.stringify(prov.pedidos[2]?.turnos.at(-1))).toContain('propor_mudancas')
+    const [p] = db.propostas(w.id, 'aberta')
+    expect(p?.itens[0]).toMatchObject({ tipo: 'apagar_conexao', conexaoId: cx.id, alvo: 'GitHub' })
+    expect(db.conexao(cx.id)?.estado).toBe('desligada')
+    const tipos = db.mudancas(w.id).map((m) => m.alvoTipo)
+    expect(tipos).toEqual(['conexao', 'cargo'])
   })
 })

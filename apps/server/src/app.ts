@@ -5,14 +5,17 @@ import type { Banco } from '@broto/db'
 import {
   Apps,
   aplicaItem,
+  confereDesfazer,
   confereItem,
   dentro,
   descreve,
   desfaz,
+  type GanchosGestao,
   Motor,
   nomeDeHabilidade,
   nomeDeSlug,
   pastaDoAgente,
+  permissaoParaDesfazer,
   proxima,
   segredosDaConexao,
   slugLivre,
@@ -305,6 +308,8 @@ export function criaApp(d: Dependencias) {
     enderecoInterno: () => cfg.ENDERECO_INTERNO ?? `http://localhost:${cfg.PORT}`,
     dataDir: cfg.DATA_DIR,
   })
+  // o que a gestão faz fora do banco; preenchido mais abaixo (o e-mail nasce depois do motor)
+  const ganchosGestao: GanchosGestao = {}
   // o motor nasce antes do e-mail; o aviso dele passa pelo mesmo caminho
   let avisaDoMotor = (ws: Id, a: Aviso) => central.avisa(ws, a)
   const motor =
@@ -323,8 +328,32 @@ export function criaApp(d: Dependencias) {
         const v = db.valorCofre(id)
         return v ? await cifra.decifra(v) : null
       },
+      ganchos: ganchosGestao,
     })
   const enviador = criaEnviador(cfg.SMTP_URL, cfg.SMTP_DE)
+  ganchosGestao.convidou = (cv, ws, quem) => {
+    if (!enviador) return
+    const nome = (quem && db.pessoa(quem)?.nome) || 'Alguém'
+    enviador({
+      para: cv.email,
+      assunto: `${nome} chamou você para o ${ws.nome} no broto.chat`,
+      texto: `${nome} chamou você para o time ${ws.nome}, onde pessoas e agentes trabalham juntos.\n\nEntre por aqui:\n${cfg.PUBLIC_URL}/convite/${cv.token}`,
+    }).catch((e) => console.error('convite:', (e as Error).message))
+  }
+  ganchosGestao.conexaoMudou = (cx, ligar) => {
+    void apps
+      .fecha(cx.id)
+      .then(async () => {
+        if (!ligar) return
+        const nova = await apps.testa(cx)
+        avisa(cx.workspaceId, { tipo: 'conexao', conexao: nova })
+      })
+      .catch((e) => console.error('app:', (e as Error).message))
+  }
+  ganchosGestao.conexaoApagada = (cx) => {
+    void apps.fecha(cx.id).catch(() => {})
+  }
+  ganchosGestao.maquinaApagada = (m) => maquinas.remove(m)
 
   /** Em silêncio agora? ("22:00" a "08:00" atravessa a meia-noite.) */
   const emSilencio = (p: Preferencias, fuso: string) => {
@@ -1096,6 +1125,14 @@ export function criaApp(d: Dependencias) {
     const ja = db.pessoaPorEmail(b.email)
     if (ja && db.cargo(ws.id, ja.id)) throw new ErroPedido(409, `${ja.nome} já está no time.`)
     const cv = db.criaConvite({ workspaceId: ws.id, email: b.email, cargo: b.cargo, criadoPor: p.id })
+    registraMudancaDaTela(c, {
+      alvoTipo: 'convite',
+      alvoId: cv.id,
+      alvoNome: cv.email,
+      acao: 'criar',
+      antes: null,
+      depois: { email: cv.email, cargo: cv.cargo },
+    })
     const link = `${cfg.PUBLIC_URL}/convite/${cv.token}`
     let enviado = false
     if (enviador) {
@@ -1146,10 +1183,20 @@ export function criaApp(d: Dependencias) {
       const daqui = new Set(db.setores(ws.id).map((s) => s.id))
       if (b.setores?.some((id) => !daqui.has(id))) throw new ErroPedido(404, 'Setor não encontrado.')
       const antes = db.membro(ws.id, alvo)
-      db.mudaVisaoDoMembro(ws.id, alvo, {
+      const visao = {
         ...(b.setores !== undefined ? { setores: b.setores } : {}),
         ...(b.escopo !== undefined ? { escopo: b.escopo } : {}),
-      })
+      }
+      db.mudaVisaoDoMembro(ws.id, alvo, visao)
+      if (antes)
+        registraMudancaDaTela(c, {
+          alvoTipo: 'pessoa',
+          alvoId: alvo,
+          alvoNome: antes.nome,
+          acao: 'alterar',
+          antes: Object.fromEntries(Object.keys(visao).map((k) => [k, antes[k as keyof typeof visao]])),
+          depois: visao,
+        })
       db.registra({
         workspaceId: ws.id,
         tipo: 'pessoa.visao',
@@ -1172,6 +1219,14 @@ export function criaApp(d: Dependencias) {
           throw new ErroPedido(403, `O cargo ${ct.nome} dá coisas que você não pode dar.`)
       }
       db.mudaCargosDoMembro(ws.id, alvo, b.cargos)
+      registraMudancaDaTela(c, {
+        alvoTipo: 'pessoa',
+        alvoId: alvo,
+        alvoNome: db.pessoa(alvo)?.nome ?? '',
+        acao: 'alterar',
+        antes: { cargos: antes },
+        depois: { cargos: b.cargos },
+      })
       db.registra({
         workspaceId: ws.id,
         tipo: 'pessoa.cargo',
@@ -1191,6 +1246,14 @@ export function criaApp(d: Dependencias) {
     )
       throw new ErroPedido(409, 'O time precisa de pelo menos um dono.')
     db.mudaCargo(ws.id, alvo, b.cargo)
+    registraMudancaDaTela(c, {
+      alvoTipo: 'pessoa',
+      alvoId: alvo,
+      alvoNome: db.pessoa(alvo)?.nome ?? '',
+      acao: 'alterar',
+      antes: { cargo: atual },
+      depois: { cargo: b.cargo },
+    })
     avisa(ws.id, { tipo: 'membros' })
     db.registra({
       workspaceId: ws.id,
@@ -1215,7 +1278,17 @@ export function criaApp(d: Dependencias) {
       throw new ErroPedido(403, 'Só um dono tira outro dono.')
     if (atual === 'dono' && db.membros(ws.id).filter((m) => m.cargo === 'dono').length < 2)
       throw new ErroPedido(409, 'O time precisa de pelo menos um dono. Passe a posse antes de sair.')
+    const saiu = db.membro(ws.id, alvo)
     db.removeMembro(ws.id, alvo)
+    if (saiu)
+      registraMudancaDaTela(c, {
+        alvoTipo: 'pessoa',
+        alvoId: alvo,
+        alvoNome: saiu.nome,
+        acao: 'apagar',
+        antes: { ...saiu },
+        depois: { removida: true },
+      })
     db.registra({
       workspaceId: ws.id,
       tipo: 'pessoa.saiu',
@@ -2245,8 +2318,15 @@ export function criaApp(d: Dependencias) {
     })
     if (permissoes(c).has('auditoria.ver')) return c.json(lista)
     const v = visao(c)
+    // sem a auditoria: os agentes que a pessoa vê, as rotinas e o que mudou nela mesma
+    const eu = c.get('pessoa').id
     return c.json(
-      lista.filter((m) => m.alvoTipo !== 'workspace' && (m.alvoTipo !== 'agente' || v.ve(m.alvoId))),
+      lista.filter(
+        (m) =>
+          (m.alvoTipo === 'agente' && v.ve(m.alvoId)) ||
+          m.alvoTipo === 'rotina' ||
+          (m.alvoTipo === 'pessoa' && m.alvoId === eu),
+      ),
     )
   })
 
@@ -2255,20 +2335,17 @@ export function criaApp(d: Dependencias) {
     const m = db.mudanca(c.req.param('id'))
     if (!m || m.workspaceId !== ws.id) throw new ErroPedido(404, 'Mudança não encontrada.')
     // desfazer pede o mesmo que fazer
-    const perms = permissoes(c)
-    const precisa: Permissao =
-      m.alvoTipo === 'workspace'
-        ? 'workspace.ajustes'
-        : m.alvoTipo === 'rotina'
-          ? 'rotinas.criar'
-          : m.acao === 'criar'
-            ? 'agentes.criar'
-            : 'agentes.editar'
+    const precisa = permissaoParaDesfazer(m)
     const cuida = m.alvoTipo === 'agente' && db.agente(m.alvoId)?.responsavelId === c.get('pessoa').id
-    if (!perms.has(precisa) && !cuida) exige(c, precisa)
+    if (!permissoes(c).has(precisa) && !cuida) exige(c, precisa)
     if (m.antes && 'autonomia' in m.antes) exige(c, 'autonomia.gerenciar')
     try {
-      return c.json(desfaz(db, m.id, c.get('pessoa').id, (a) => avisa(ws.id, a)))
+      confereDesfazer(db, ws, m, c.get('pessoa').id)
+    } catch (erro) {
+      throw new ErroPedido(403, `${(erro as Error).message}.`)
+    }
+    try {
+      return c.json(desfaz(db, m.id, c.get('pessoa').id, (a) => avisa(ws.id, a), ganchosGestao))
     } catch (erro) {
       throw new ErroPedido(409, `${(erro as Error).message}.`)
     }
@@ -2296,21 +2373,35 @@ export function criaApp(d: Dependencias) {
       throw new ErroPedido(403, `Não dá para aplicar: ${(erro as Error).message}.`)
     }
     const avisos: Aviso[] = []
+    // o que sai do banco (e-mail, app, máquina) só acontece depois que tudo foi gravado
+    const depois: (() => void)[] = []
+    const adiados: GanchosGestao = {
+      convidou: (...x) => depois.push(() => ganchosGestao.convidou?.(...x)),
+      conexaoMudou: (...x) => depois.push(() => ganchosGestao.conexaoMudou?.(...x)),
+      conexaoApagada: (...x) => depois.push(() => ganchosGestao.conexaoApagada?.(...x)),
+      maquinaApagada: (...x) => depois.push(() => ganchosGestao.maquinaApagada?.(...x)),
+    }
     try {
       db.transacao(() => {
         if (!db.decideProposta(p.id, 'aplicada', pessoa.id)) throw new Error('esta proposta já foi decidida')
-        for (const item of p.itens)
+        for (const item of p.itens) {
+          const atual = db.workspace(ws.id) as Workspace
+          // o item pode depender de um anterior (criar o setor e pôr alguém nele): confere de novo
+          confereItem(db, atual, item, pessoa.id)
           aplicaItem(
             db,
-            db.workspace(ws.id) as Workspace,
+            atual,
             item,
             { tipo: 'pessoa', id: pessoa.id, emNomeDe: pessoa.id, propostaId: p.id, motivo: p.titulo },
             (a) => avisos.push(a),
+            adiados,
           )
+        }
       })
     } catch (erro) {
       throw new ErroPedido(409, `Não deu para aplicar: ${(erro as Error).message}.`)
     }
+    for (const f of depois) f()
     for (const a of avisos) avisa(ws.id, a)
     const x = db.proposta(p.id) as Proposta
     avisa(ws.id, { tipo: 'proposta', proposta: x })
@@ -2844,6 +2935,15 @@ export function criaApp(d: Dependencias) {
     const m = doWs(db.maquina(c.req.param('id')), ws)
     const b = await corpo(c, z.object({ nome: z.string().trim().min(1).max(60) }))
     const nova = db.atualizaMaquina(m.id, b)
+    if (b.nome !== m.nome)
+      registraMudancaDaTela(c, {
+        alvoTipo: 'maquina',
+        alvoId: m.id,
+        alvoNome: m.nome,
+        acao: 'alterar',
+        antes: { nome: m.nome },
+        depois: { nome: b.nome },
+      })
     if (nova) avisa(ws.id, { tipo: 'maquina', maquina: nova })
     return c.json(nova)
   })
@@ -2865,6 +2965,14 @@ export function criaApp(d: Dependencias) {
     const usam = db.agentes(ws.id).filter((a) => a.maquinaId === m.id)
     db.apagaMaquina(m.id)
     db.apagaSegredo(ws.id, `maquina:${m.id}`)
+    registraMudancaDaTela(c, {
+      alvoTipo: 'maquina',
+      alvoId: m.id,
+      alvoNome: m.nome,
+      acao: 'apagar',
+      antes: { nome: m.nome, tipo: m.tipo, agentes: usam.map((a) => a.id) },
+      depois: { apagada: true },
+    })
     for (const a of usam) {
       const x = db.agente(a.id)
       if (x) avisa(ws.id, { tipo: 'agente', agente: x })
@@ -2981,6 +3089,17 @@ export function criaApp(d: Dependencias) {
       ...resto,
       ...(valor ? { valorCifrado: await cifra.cifra(valor) } : {}),
     })
+    // o valor fica só na auditoria: o histórico guarda o que dá para ver e voltar
+    const visiveis = Object.keys(resto)
+    if (visiveis.length)
+      registraMudancaDaTela(c, {
+        alvoTipo: 'cofre',
+        alvoId: it.id,
+        alvoNome: it.nome,
+        acao: 'alterar',
+        antes: Object.fromEntries(visiveis.map((k) => [k, it[k as keyof typeof it]])),
+        depois: resto as Record<string, unknown>,
+      })
     db.registra({
       workspaceId: ws.id,
       tipo: 'cofre.alterado',
@@ -3005,6 +3124,14 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const it = doWs(db.itemCofre(c.req.param('id')), ws)
     db.apagaItemCofre(it.id)
+    registraMudancaDaTela(c, {
+      alvoTipo: 'cofre',
+      alvoId: it.id,
+      alvoNome: it.nome,
+      acao: 'apagar',
+      antes: { tipo: it.tipo, nome: it.nome, site: it.site, usuario: it.usuario, descricao: it.descricao },
+      depois: { apagado: true },
+    })
     db.registra({
       workspaceId: ws.id,
       tipo: 'cofre.apagado',
@@ -3174,6 +3301,22 @@ export function criaApp(d: Dependencias) {
     })
     if (nova && (b.ligada === true || ((b.token || b.url || b.args) && nova.autenticacao !== 'oauth')))
       nova = await apps.testa(nova)
+    const muda = {
+      ...(b.nome && b.nome !== conexao.nome ? { nome: b.nome } : {}),
+      ...(b.ligada !== undefined ? { ligada: b.ligada } : {}),
+    }
+    if (Object.keys(muda).length)
+      registraMudancaDaTela(c, {
+        alvoTipo: 'conexao',
+        alvoId: conexao.id,
+        alvoNome: conexao.nome,
+        acao: 'alterar',
+        antes: {
+          ...('nome' in muda ? { nome: conexao.nome } : {}),
+          ...('ligada' in muda ? { ligada: conexao.estado !== 'desligada' } : {}),
+        },
+        depois: muda,
+      })
     if (nova) avisa(ws.id, { tipo: 'conexao', conexao: nova })
     return c.json(nova)
   })
@@ -3189,6 +3332,14 @@ export function criaApp(d: Dependencias) {
     const conexao = doWs(db.conexao(c.req.param('id')), ws)
     await apps.fecha(conexao.id)
     db.apagaConexao(conexao.id)
+    registraMudancaDaTela(c, {
+      alvoTipo: 'conexao',
+      alvoId: conexao.id,
+      alvoNome: conexao.nome,
+      acao: 'apagar',
+      antes: { nome: conexao.nome, app: conexao.app },
+      depois: { apagada: true },
+    })
     for (const a of db.agentes(ws.id, true)) {
       if (!(chaveApp(conexao.id) in a.acessos)) continue
       const { [chaveApp(conexao.id)]: _, ...resto } = a.acessos
@@ -3298,6 +3449,14 @@ export function criaApp(d: Dependencias) {
       cor: b.cor,
       responsavelId: b.responsavelId ?? c.get('pessoa').id,
     })
+    registraMudancaDaTela(c, {
+      alvoTipo: 'setor',
+      alvoId: s.id,
+      alvoNome: s.nome,
+      acao: 'criar',
+      antes: null,
+      depois: { nome: s.nome, cor: s.cor },
+    })
     for (const id of b.agentes) {
       const a = db.agente(id)
       if (a?.workspaceId !== ws.id) continue
@@ -3334,6 +3493,14 @@ export function criaApp(d: Dependencias) {
     }
     if (b.supervisorId) doWs(db.agente(b.supervisorId), ws)
     const novo = db.atualizaSetor(s.id, b) as Setor
+    registraMudancaDaTela(c, {
+      alvoTipo: 'setor',
+      alvoId: s.id,
+      alvoNome: s.nome,
+      acao: 'alterar',
+      antes: Object.fromEntries(Object.keys(b).map((k) => [k, s[k as keyof typeof b]])),
+      depois: { ...b },
+    })
     if (b.supervisorId !== undefined && b.supervisorId !== s.supervisorId)
       aplicaSupervisor(ws, novo, s.supervisorId)
     db.registra({
@@ -3366,7 +3533,19 @@ export function criaApp(d: Dependencias) {
     const s = doWs(db.setor(c.req.param('id')), ws)
     exige(c, 'equipe.organizar')
     const dele = db.agentes(ws.id).filter((a) => a.setorId === s.id)
+    const membrosDele = db
+      .membros(ws.id)
+      .filter((x) => x.setores.includes(s.id))
+      .map((x) => x.id)
     db.apagaSetor(s.id)
+    registraMudancaDaTela(c, {
+      alvoTipo: 'setor',
+      alvoId: s.id,
+      alvoNome: s.nome,
+      acao: 'apagar',
+      antes: { setor: s, agentes: dele.map((a) => a.id), membros: membrosDele },
+      depois: { apagado: true },
+    })
     for (const a of dele) {
       const novo = db.agente(a.id)
       if (novo) avisa(ws.id, { tipo: 'agente', agente: novo })
@@ -3474,6 +3653,14 @@ export function criaApp(d: Dependencias) {
       throw new ErroPedido(409, `Já existe o cargo ${b.nome}.`)
     exigeDarPermissoes(c, b.permissoes)
     const ct = db.criaCargoTime(ws.id, b)
+    registraMudancaDaTela(c, {
+      alvoTipo: 'cargo',
+      alvoId: ct.id,
+      alvoNome: ct.nome,
+      acao: 'criar',
+      antes: null,
+      depois: { ...b },
+    })
     db.registra({
       workspaceId: ws.id,
       tipo: 'cargo.criado',
@@ -3499,6 +3686,14 @@ export function criaApp(d: Dependencias) {
       throw new ErroPedido(409, `Já existe o cargo ${b.nome}.`)
     if (b.permissoes) exigeDarPermissoes(c, b.permissoes, ct.permissoes)
     const novo = db.atualizaCargoTime(ct.id, b) as CargoTime
+    registraMudancaDaTela(c, {
+      alvoTipo: 'cargo',
+      alvoId: ct.id,
+      alvoNome: ct.nome,
+      acao: 'alterar',
+      antes: Object.fromEntries(Object.keys(b).map((k) => [k, ct[k as keyof typeof b]])),
+      depois: { ...b },
+    })
     db.registra({
       workspaceId: ws.id,
       tipo: 'cargo.alterado',
@@ -3515,7 +3710,19 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const ct = doWs(db.cargoTime(c.req.param('id')), ws)
     exige(c, 'cargos.gerenciar')
+    const tinham = db
+      .membros(ws.id)
+      .filter((x) => x.cargos.includes(ct.id))
+      .map((x) => x.id)
     db.apagaCargoTime(ws.id, ct.id)
+    registraMudancaDaTela(c, {
+      alvoTipo: 'cargo',
+      alvoId: ct.id,
+      alvoNome: ct.nome,
+      acao: 'apagar',
+      antes: { cargo: ct, membros: tinham },
+      depois: { apagado: true },
+    })
     db.registra({
       workspaceId: ws.id,
       tipo: 'cargo.apagado',

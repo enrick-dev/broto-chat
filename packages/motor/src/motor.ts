@@ -62,6 +62,7 @@ import {
   pastaDoAgente,
   type Saida,
 } from './ferramentas'
+import type { GanchosGestao } from './gestao'
 import {
   aliviaImagens,
   type Chamada,
@@ -108,6 +109,8 @@ export interface OpcoesMotor {
   maquinas?: MaquinasDoMotor
   /** o valor de um item do cofre, decifrado na hora de usar */
   cofre?: (itemId: Id) => Promise<string | null>
+  /** o que a gestão do braço direito faz fora do banco */
+  ganchos?: GanchosGestao
   /** quem é este processo para o lease das execuções (padrão: máquina, pid e um sorteio) */
   workerId?: string
   /** quanto tempo uma execução fica presa a este processo sem renovar (padrão 60 s) */
@@ -470,10 +473,11 @@ export class Motor {
     const acesso = acessoEfetivo(agente, 'gestao', ws.ajustes.principalId)
     if (acesso === 'nenhum') return ''
     if (acesso === 'ler')
-      return '\nVocê pode ver o time inteiro (ver_time, ver_agente, historico_de_mudancas), mas não mudar nada: para mudanças, sugira à pessoa.'
+      return '\nVocê pode ver o time inteiro (ver_time, ver_agente, ver_acessos, historico_de_mudancas), mas não mudar nada: para mudanças, sugira à pessoa.'
     return [
       '\nVocê é o braço direito do time: vê e gere tudo, sempre no limite do que a pessoa que pediu pode fazer.',
-      'Para entender: ver_time, ver_agente, historico_de_mudancas. Para agir: criar_agente, alterar_agente, alterar_ajustes, agendar_rotina_para, mandar_fazer (sem esperar) ou chamar_agente (esperando).',
+      'Para entender: ver_time, ver_agente, ver_acessos, historico_de_mudancas. Para agir: criar_agente, alterar_agente, alterar_ajustes, agendar_rotina_para, gerir_pessoas, gerir_cargos, gerir_setores, gerir_cofre, gerir_apps, gerir_maquinas, mandar_fazer (sem esperar) ou chamar_agente (esperando).',
+      'Segredos nunca passam por você: valor do cofre, token e endereço de app só pela tela. Apagar do cofre, um app ou uma máquina não tem volta e só vai por proposta.',
       'Leia antes de mudar. Mude só o que foi pedido e diga o motivo. Várias mudanças de uma vez, reorganizações ou algo que a pessoa pode não querer: use propor_mudancas e deixe ela decidir.',
       'Tudo vai para o histórico de mudanças e pode ser desfeito.',
     ].join(' ')
@@ -735,6 +739,7 @@ export class Motor {
         ? { maquina: { id: agente.maquinaId, central: this.o.maquinas } }
         : {}),
       ...(this.o.cofre ? { cofre: this.o.cofre } : {}),
+      ...(this.o.ganchos ? { ganchos: this.o.ganchos } : {}),
     }
     ctx.delega = (p) => this.delega(e, agente, ctx.chamadaId ?? '', p, partes)
     ctx.recebe = (d) => {

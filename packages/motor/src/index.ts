@@ -16,8 +16,11 @@ export {
   type Autor,
   aplicaItem,
   confereDados,
+  confereDesfazer,
   confereItem,
   desfaz,
+  type GanchosGestao,
+  permissaoParaDesfazer,
   permissoesDaPessoa,
   resumoMudanca,
 } from './gestao'
