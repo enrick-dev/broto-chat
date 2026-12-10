@@ -1,6 +1,7 @@
 import {
   type Acesso,
   type Agente as Ag,
+  acessoEfetivo,
   CORES_BROTO,
   type Execucao,
   type Memoria,
@@ -314,8 +315,12 @@ function Visao({
         <section className="cartao">
           <h2>Acesso</h2>
           <p className="discreto">
-            {painel.grupos.filter((g) => (agente.acessos[g.id] ?? 'nenhum') !== 'nenhum').length} de{' '}
-            {painel.grupos.length} ferramentas
+            {
+              painel.grupos.filter(
+                (g) => acessoEfetivo(agente, g.id, painel.workspace.ajustes.principalId) !== 'nenhum',
+              ).length
+            }{' '}
+            de {painel.grupos.length} ferramentas
             {(() => {
               const n = Object.entries(agente.acessos).filter(
                 ([k, v]) => k.startsWith('app:') && v !== 'nenhum',
@@ -482,6 +487,7 @@ export function Instrucoes({ agente }: { agente: Ag }) {
 
 export function AcessoAba({ agente }: { agente: Ag }) {
   const grupos = useEstado((e) => e.painel?.grupos)
+  const principalId = useEstado((e) => e.painel?.workspace.ajustes.principalId ?? null)
   const conexoes = useEstado((e) => e.painel?.conexoes) ?? []
   const { salva, estado } = useSalva(agente)
   return (
@@ -507,7 +513,7 @@ export function AcessoAba({ agente }: { agente: Ag }) {
               </span>
               <Segmentado<Acesso>
                 rotulo={`Acesso a ${g.nome}`}
-                valor={agente.acessos[g.id] ?? 'nenhum'}
+                valor={acessoEfetivo(agente, g.id, principalId)}
                 opcoes={[
                   { valor: 'nenhum', texto: 'Sem acesso' },
                   { valor: 'ler', texto: 'Ler' },

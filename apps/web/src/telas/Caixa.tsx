@@ -22,6 +22,7 @@ const DA_CAIXA = (i: ItemCaixa) => i.tipo !== 'entrega' && i.tipo !== 'wiki'
 
 const ICONE: Record<ItemCaixa['tipo'], string> = {
   aprovacao: 'cadeado',
+  proposta: 'regras',
   revisao: 'trabalho',
   mencao: 'conversa',
   falha: 'aviso',

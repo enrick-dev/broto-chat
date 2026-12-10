@@ -30,11 +30,13 @@ import {
   HABILIDADES_PRONTAS,
   type Habilidade,
   type ItemCofre,
+  type ItemGestao,
   inicioDoMes,
   limiteDe,
   type Maquina,
   type Memoria,
   type Mensagem,
+  type Mudanca,
   mesmaLembranca,
   montaCaixa,
   type Ordem,
@@ -46,6 +48,7 @@ import {
   PREFERENCIAS_PADRAO,
   PROVEDORES,
   type Preferencias,
+  type Proposta,
   paraMarkdown,
   pontuaNota,
   QUEM_FALA_PADRAO,
@@ -214,6 +217,84 @@ const mensagens: Mensagem[] = []
 const execucoes: Execucao[] = []
 const delegacoes: Delegacao[] = []
 const aprovacoes: Aprovacao[] = []
+const mudancasDemo: Mudanca[] = []
+const propostasDemo: Proposta[] = []
+
+/** A mesma gestão do motor, em memória: aplica um item e guarda antes e depois no histórico. */
+function aplicaDemo(
+  item: ItemGestao,
+  autor: { tipo: 'pessoa' | 'agente'; id: string },
+  propostaId: string | null,
+  motivo = '',
+) {
+  const base = {
+    id: novoId('mu'),
+    workspaceId: ws.id,
+    autorTipo: autor.tipo,
+    autorId: autor.id,
+    emNomeDe: eu.id,
+    execucaoId: null,
+    propostaId,
+    motivo,
+    desfeitaEm: null,
+    desfeitaPor: null,
+    criadoEm: agora(),
+  }
+  let m: Mudanca
+  if (item.tipo === 'criar_agente') {
+    const { autonomia, ...resto } = item.dados
+    const a = criaAgente({ ...resto, responsavelId: eu.id })
+    if (autonomia) a.autonomia = { ...a.autonomia, ...autonomia }
+    avisa({ tipo: 'agente', agente: a })
+    m = {
+      ...base,
+      alvoTipo: 'agente',
+      alvoId: a.id,
+      alvoNome: a.nome,
+      acao: 'criar',
+      antes: null,
+      depois: item.dados,
+    }
+  } else if (item.tipo === 'alterar_agente') {
+    const a = agente(item.agenteId)
+    if (!a) throw new ErroPedido(404, 'Agente não encontrado.')
+    const d: Record<string, unknown> = { ...item.dados }
+    if (item.dados.autonomia) d.autonomia = { ...a.autonomia, ...item.dados.autonomia }
+    const antes = Object.fromEntries(Object.keys(d).map((k) => [k, a[k as keyof Agente]]))
+    Object.assign(a, d)
+    avisa({ tipo: 'agente', agente: a })
+    m = { ...base, alvoTipo: 'agente', alvoId: a.id, alvoNome: a.nome, acao: 'alterar', antes, depois: d }
+  } else if (item.tipo === 'alterar_ajustes') {
+    const antes = Object.fromEntries(
+      Object.keys(item.dados).map((k) => [k, ws.ajustes[k as keyof typeof ws.ajustes]]),
+    )
+    Object.assign(ws.ajustes, item.dados)
+    m = {
+      ...base,
+      alvoTipo: 'workspace',
+      alvoId: ws.id,
+      alvoNome: ws.nome,
+      acao: 'alterar',
+      antes,
+      depois: item.dados,
+    }
+  } else {
+    const r = criaRotina({ agenteId: item.agenteId, ...item.dados })
+    avisa({ tipo: 'rotina', rotina: r })
+    m = {
+      ...base,
+      alvoTipo: 'rotina',
+      alvoId: r.id,
+      alvoNome: r.nome,
+      acao: 'criar',
+      antes: null,
+      depois: item.dados,
+    }
+  }
+  mudancasDemo.unshift(m)
+  avisa({ tipo: 'mudanca', mudanca: m })
+  return m
+}
 const tarefas: Tarefa[] = []
 const rotinas: Rotina[] = []
 const entregas: Entrega[] = []
@@ -1228,6 +1309,60 @@ function planeja(e: Execucao, a: Agente): Plano {
       conclui: () => ({
         texto: `Obrigada! ${nome} está no cofre e eu já posso usar ${login ? 'para entrar no site, digitando na minha tela' : 'nos meus comandos'}, sem ver o valor.`,
       }),
+    }
+  }
+
+  // o braço direito: mudanças no time viram uma proposta para você aplicar
+  if (a.id === ws.ajustes.principalId && /\b(crie|cria|criar|monte|contrate)\b.*\bagente/.test(baixo)) {
+    const nome =
+      pedido.match(/chamad[oa]\s+([A-ZÀ-Ú][\wÀ-ú]+)/)?.[1] ??
+      pedido.match(/agente\s+([A-ZÀ-Ú][\wÀ-ú]+)/)?.[1] ??
+      'Nina'
+    const funcao = pedido.match(/\b(?:de|para)\s+([\wÀ-ú ]{3,30})$/i)?.[1]?.trim() ?? 'Atendimento'
+    return {
+      passos: ['Vi como o time está (ver_time)', 'Montei a proposta'],
+      conclui: () => {
+        const pr: Proposta = {
+          id: novoId('pr'),
+          workspaceId: ws.id,
+          agenteId: a.id,
+          execucaoId: e.id,
+          conversaId: e.conversaId,
+          titulo: `Criar ${nome} (${funcao})`,
+          porque: `Hoje ninguém cuida de ${funcao.toLowerCase()}. ${nome} começa no modo automático.`,
+          itens: [
+            {
+              tipo: 'criar_agente',
+              dados: {
+                nome,
+                funcao,
+                cor: 'turquoise',
+                instrucoes: `Você é ${nome}, de ${funcao.toLowerCase()}. Responda curto e resolva sozinho o que der; o que envolver dinheiro, passe para uma pessoa.`,
+                autonomia: { modo: 'automatico' },
+              },
+            },
+            {
+              tipo: 'alterar_agente',
+              agenteId: a.id,
+              dados: {
+                instrucoes:
+                  `${a.instrucoes}\n\n${nome} cuida de ${funcao.toLowerCase()}: mande para ele.`.trim(),
+              },
+            },
+          ],
+          estado: 'aberta',
+          decididaPor: null,
+          decididaEm: null,
+          erro: null,
+          criadoEm: agora(),
+        }
+        propostasDemo.unshift(pr)
+        avisa({ tipo: 'proposta', proposta: pr })
+        return {
+          texto: `Montei uma proposta: criar ${nome} para ${funcao.toLowerCase()} e me avisar de mandar esses pedidos para ele. Nada muda até você aplicar.`,
+          partes: [{ tipo: 'proposta', propostaId: pr.id }],
+        }
+      },
     }
   }
 
@@ -2522,6 +2657,77 @@ function semeia() {
     `Oi, Enrick! Eu sou a Lia. Posso escrever documentos, organizar tarefas, marcar retornos e chamar outros agentes. Por onde começamos?`,
     40 * DIA,
   )
+  // o braço direito: já mudou algo a pedido (com desfazer) e tem uma proposta esperando
+  m(dLia.id, eu, 'Deixe o Max no modo automático, ele está pedindo ok para tudo', 3 * HORA)
+  {
+    const mu = aplicaDemo(
+      { tipo: 'alterar_agente', agenteId: max.id, dados: { autonomia: { modo: 'automatico' } } },
+      { tipo: 'agente', id: lia.id },
+      null,
+      'pedia ok para cada e-mail; o verificador barra o que fugir do pedido',
+    )
+    mu.criadoEm = t0 - 3 * HORA + MIN
+    m(
+      dLia.id,
+      lia,
+      'Pronto: o Max agora está no modo automático. Se não gostar, dá para desfazer aqui mesmo.',
+      3 * HORA - MIN,
+      {
+        partes: [
+          passos(3 * HORA, 'Vi como o Max está (ver_agente)', 'Mudei a autonomia do Max'),
+          {
+            tipo: 'mudanca',
+            titulo: 'autonomia de Max',
+            antes: 'herda do workspace (Equilibrado)',
+            depois: 'Automático',
+            motivo: mu.motivo,
+            mudancaId: mu.id,
+          },
+        ],
+      },
+    )
+  }
+  m(dLia.id, eu, 'O Rui está gastando muito com relatórios simples. O que dá para fazer?', 50 * MIN)
+  {
+    const pr: Proposta = {
+      id: novoId('pr'),
+      workspaceId: ws.id,
+      agenteId: lia.id,
+      execucaoId: null,
+      conversaId: dLia.id,
+      titulo: 'Baixar o custo do Rui',
+      porque:
+        'O Rui roda no modelo maior para tudo. Os relatórios de custo são repetitivos: um modelo menor e uma rotina semanal no lugar de pedidos avulsos resolvem.',
+      itens: [
+        {
+          tipo: 'alterar_agente',
+          agenteId: rui.id,
+          dados: { modelo: 'claude-haiku-5-5', esforco: 'baixo', limiteMensal: 40 },
+        },
+        {
+          tipo: 'criar_rotina',
+          agenteId: rui.id,
+          dados: {
+            nome: 'Custos da semana',
+            quando: '0 9 * * 1',
+            instrucao: 'Feche os custos da semana e poste o resumo em #geral.',
+          },
+        },
+      ],
+      estado: 'aberta',
+      decididaPor: null,
+      decididaEm: null,
+      erro: null,
+      criadoEm: t0 - 48 * MIN,
+    }
+    propostasDemo.unshift(pr)
+    m(dLia.id, lia, 'Montei uma proposta com duas mudanças. Nada muda até você aplicar.', 48 * MIN, {
+      partes: [
+        passos(50 * MIN, 'Vi o gasto do Rui no mês', 'Li as rotinas e o modelo dele'),
+        { tipo: 'proposta', propostaId: pr.id },
+      ],
+    })
+  }
   m(dLia.id, eu, 'Me lembre amanhã de revisar o contrato com o Caio', 26 * HORA)
   m(dLia.id, lia, 'Combinado. Volto amanhã às 09:00.', 26 * HORA - MIN, {
     partes: [passos(26 * HORA, 'Marquei um retorno')],
@@ -2987,6 +3193,7 @@ function painel() {
       .map(conversaParaLista)
       .sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome)),
     aprovacoes: aprovacoes.filter((a) => a.estado === 'pendente'),
+    propostas: propostasDemo.filter((x) => x.estado === 'aberta'),
     habilidades: [...habilidades].sort((a, b) => b.usos - a.usos || a.titulo.localeCompare(b.titulo)),
     conexoes,
     provedores: PROVEDORES,
@@ -3866,6 +4073,55 @@ function trata(p: Pedido): [number, unknown] {
         ]
       }
       break
+    }
+
+    case 'mudancas': {
+      if (!r3 && m === 'GET') {
+        const alvo = p.busca.get('alvo')
+        return [200, mudancasDemo.filter((x) => !alvo || x.alvoId === alvo)]
+      }
+      const mu = exige(mudancasDemo.find((x) => x.id === r3))
+      if (r4 === 'desfazer' && m === 'POST') {
+        if (mu.desfeitaEm) throw new ErroPedido(409, 'Esta mudança já foi desfeita.')
+        const volta: Mudanca = {
+          ...mu,
+          id: novoId('mu'),
+          acao: 'desfazer',
+          autorTipo: 'pessoa',
+          autorId: eu.id,
+          antes: mu.depois,
+          depois: mu.antes ?? { arquivado: true },
+          propostaId: null,
+          motivo: 'desfez pela tela',
+          criadoEm: agora(),
+        }
+        const a = mu.alvoTipo === 'agente' ? agente(mu.alvoId) : undefined
+        if (a && mu.acao === 'criar') a.arquivado = true
+        else if (a) Object.assign(a, mu.antes)
+        else if (mu.alvoTipo === 'workspace') Object.assign(ws.ajustes, mu.antes)
+        else rotinas.splice(rotinas.findIndex((r) => r.id === mu.alvoId) >>> 0, 1)
+        if (a) avisa({ tipo: 'agente', agente: a })
+        mu.desfeitaEm = agora()
+        mu.desfeitaPor = eu.id
+        mudancasDemo.unshift(volta)
+        avisa({ tipo: 'mudanca', mudanca: volta })
+        return [200, volta]
+      }
+      break
+    }
+
+    case 'propostas': {
+      if (!r3 && m === 'GET') return [200, propostasDemo]
+      const pr = exige(propostasDemo.find((x) => x.id === r3))
+      if (pr.estado !== 'aberta') throw new ErroPedido(409, 'Esta proposta já foi decidida.')
+      if (r4 === 'aplicar' && m === 'POST') {
+        for (const item of pr.itens) aplicaDemo(item, { tipo: 'pessoa', id: eu.id }, pr.id, pr.titulo)
+        Object.assign(pr, { estado: 'aplicada', decididaPor: eu.id, decididaEm: agora() })
+      } else if (r4 === 'recusar' && m === 'POST') {
+        Object.assign(pr, { estado: 'recusada', decididaPor: eu.id, decididaEm: agora() })
+      } else break
+      avisa({ tipo: 'proposta', proposta: pr })
+      return [200, pr]
     }
 
     case 'scim': {
