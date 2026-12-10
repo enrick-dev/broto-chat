@@ -284,6 +284,186 @@ export interface Evento {
   criadoEm: number
 }
 
+/**
+ * Uma conexão com um app por MCP (Model Context Protocol): um servidor remoto (HTTP) ou um
+ * programa local (stdio). As ferramentas dele viram ferramentas dos agentes que têm acesso.
+ */
+export interface Conexao {
+  id: Id
+  workspaceId: Id
+  /** id do catálogo (github, notion…) ou "mcp" para um servidor próprio */
+  app: string
+  nome: string
+  /** prefixo das ferramentas: github__create_issue */
+  slug: string
+  transporte: 'http' | 'stdio'
+  /** http: endereço do servidor; stdio: o comando */
+  url: string
+  args: string[]
+  /** como entra: nada, um token (cabeçalho Authorization) ou OAuth */
+  autenticacao: 'nenhuma' | 'token' | 'oauth'
+  estado: 'nova' | 'ligada' | 'precisa-entrar' | 'erro' | 'desligada'
+  erro: string | null
+  ferramentas: FerramentaApp[]
+  criadoEm: number
+  atualizadoEm: number
+}
+
+export interface FerramentaApp {
+  nome: string
+  titulo: string
+  descricao: string
+  parametros: Record<string, unknown>
+  /** o servidor diz que só lê */
+  soLeitura: boolean
+  /** o servidor diz que pode apagar ou mudar algo de vez */
+  destrutiva: boolean
+}
+
+export interface AppCatalogo {
+  id: string
+  nome: string
+  descricao: string
+  categoria: 'trabalho' | 'código' | 'dados' | 'local'
+  transporte: Conexao['transporte']
+  url: string
+  args?: string[]
+  autenticacao: Conexao['autenticacao']
+  /** como conseguir o token, quando a autenticação é por token */
+  ajudaToken?: string
+  /** OAuth sem registro automático: precisa de client ID e secret, e como conseguir */
+  precisaCliente?: string
+  /** página de documentação do servidor */
+  docs: string
+  /** letra e cor do ícone */
+  cor: string
+}
+
+/** Servidores MCP oficiais conferidos em dez/2026 e alguns locais de referência. */
+export const CATALOGO_APPS: AppCatalogo[] = [
+  {
+    id: 'github',
+    nome: 'GitHub',
+    descricao: 'Issues, pull requests, código e Actions dos seus repositórios.',
+    categoria: 'código',
+    transporte: 'http',
+    url: 'https://api.githubcopilot.com/mcp/',
+    autenticacao: 'token',
+    ajudaToken:
+      'Crie um token pessoal em github.com › Settings › Developer settings › Personal access tokens.',
+    docs: 'https://github.com/github/github-mcp-server',
+    cor: '#8b949e',
+  },
+  {
+    id: 'slack',
+    nome: 'Slack',
+    descricao: 'Buscar e ler canais e threads, mandar mensagens com o seu ok.',
+    categoria: 'trabalho',
+    transporte: 'http',
+    url: 'https://mcp.slack.com/mcp',
+    autenticacao: 'token',
+    ajudaToken:
+      'O Slack não aceita registro automático: crie um app em api.slack.com/apps, ligue o MCP e cole aqui o token de usuário (xoxp-).',
+    docs: 'https://docs.slack.dev/ai/slack-mcp-server/',
+    cor: '#e01e5a',
+  },
+  {
+    id: 'notion',
+    nome: 'Notion',
+    descricao: 'Buscar, ler e criar páginas e bancos de dados.',
+    categoria: 'trabalho',
+    transporte: 'http',
+    url: 'https://mcp.notion.com/mcp',
+    autenticacao: 'oauth',
+    docs: 'https://developers.notion.com/docs/mcp',
+    cor: '#d9d9d9',
+  },
+  {
+    id: 'linear',
+    nome: 'Linear',
+    descricao: 'Issues, projetos e ciclos.',
+    categoria: 'trabalho',
+    transporte: 'http',
+    url: 'https://mcp.linear.app/mcp',
+    autenticacao: 'oauth',
+    docs: 'https://linear.app/docs/mcp',
+    cor: '#7c83f0',
+  },
+  {
+    id: 'atlassian',
+    nome: 'Jira e Confluence',
+    descricao: 'Issues do Jira e páginas do Confluence (Atlassian Rovo).',
+    categoria: 'trabalho',
+    transporte: 'http',
+    url: 'https://mcp.atlassian.com/v2/mcp',
+    autenticacao: 'oauth',
+    docs: 'https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/',
+    cor: '#3b82f6',
+  },
+  {
+    id: 'asana',
+    nome: 'Asana',
+    descricao: 'Tarefas e projetos.',
+    categoria: 'trabalho',
+    transporte: 'http',
+    url: 'https://mcp.asana.com/v2/mcp',
+    autenticacao: 'oauth',
+    precisaCliente:
+      'A Asana não faz registro automático: crie um app MCP em app.asana.com/0/my-apps e cole o client ID e o client secret.',
+    docs: 'https://developers.asana.com/docs/using-asanas-mcp-server',
+    cor: '#f06a6a',
+  },
+  {
+    id: 'sentry',
+    nome: 'Sentry',
+    descricao: 'Erros, desempenho e o que quebrou depois do último deploy.',
+    categoria: 'código',
+    transporte: 'http',
+    url: 'https://mcp.sentry.dev/mcp',
+    autenticacao: 'oauth',
+    docs: 'https://docs.sentry.io/ai/mcp/',
+    cor: '#a78bfa',
+  },
+  {
+    id: 'context7',
+    nome: 'Context7',
+    descricao: 'Documentação atual de bibliotecas, para o agente não inventar API.',
+    categoria: 'código',
+    transporte: 'http',
+    url: 'https://mcp.context7.com/mcp',
+    autenticacao: 'nenhuma',
+    docs: 'https://github.com/upstash/context7',
+    cor: '#34d399',
+  },
+  {
+    id: 'playwright',
+    nome: 'Navegador (Playwright)',
+    descricao: 'Um navegador na sua máquina que o agente controla: abre páginas, clica, preenche.',
+    categoria: 'local',
+    transporte: 'stdio',
+    url: 'npx',
+    args: ['-y', '@playwright/mcp@latest'],
+    autenticacao: 'nenhuma',
+    docs: 'https://github.com/microsoft/playwright-mcp',
+    cor: '#2ead33',
+  },
+  {
+    id: 'arquivos',
+    nome: 'Pasta do computador',
+    descricao: 'Dá acesso a uma pasta sua além do computador do agente.',
+    categoria: 'local',
+    transporte: 'stdio',
+    url: 'npx',
+    args: ['-y', '@modelcontextprotocol/server-filesystem', '~/Documentos'],
+    autenticacao: 'nenhuma',
+    docs: 'https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem',
+    cor: '#f2c94c',
+  },
+]
+
+/** Acesso de um agente a uma conexão fica em acessos["app:<id>"]. */
+export const chaveApp = (conexaoId: Id) => `app:${conexaoId}`
+
 /** O que o servidor empurra pelo SSE. O front só refaz a busca do que mudou. */
 export type Aviso =
   | { tipo: 'mensagem'; conversaId: Id; mensagem: Mensagem }
@@ -297,6 +477,7 @@ export type Aviso =
   | { tipo: 'memoria'; memoria: Memoria; removida?: boolean }
   | { tipo: 'habilidade'; habilidade: Habilidade; removida?: boolean }
   | { tipo: 'entrega'; entrega: Entrega }
+  | { tipo: 'conexao'; conexao: Conexao; removida?: boolean }
 
 /**
  * Preço de tabela por milhão de tokens (entrada, saída), em dólares, da página de preços da

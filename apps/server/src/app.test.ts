@@ -216,4 +216,35 @@ describe('api', () => {
     expect(Array.isArray(u.dados)).toBe(true)
     expect(u.dados[0]?.dia).toMatch(/^\d{4}-\d{2}-\d{2}$/)
   })
+
+  test('conexões: MCP local liga, dá acesso aos agentes, desliga e sai', async () => {
+    const servidor = join(import.meta.dir, '../../../packages/motor/src/teste/servidor-stdio.ts')
+    const http = await pede('POST', `/api/w/${ws}/conexoes`, {
+      app: 'mcp',
+      nome: 'X',
+      url: 'http://exemplo.com/mcp',
+    })
+    expect(http.status).toBe(400)
+    const r = await pede('POST', `/api/w/${ws}/conexoes`, {
+      app: 'mcp',
+      nome: 'Eco local',
+      transporte: 'stdio',
+      url: process.execPath,
+      args: [servidor],
+    })
+    expect(r.status).toBe(201)
+    expect(r.dados.conexao.estado).toBe('ligada')
+    expect(r.dados.conexao.slug).toBe('eco_local')
+    expect(r.dados.conexao.ferramentas.map((f: { nome: string }) => f.nome)).toEqual(['eco'])
+    const id = r.dados.conexao.id
+    const painel = await pede('GET', `/api/w/${ws}`)
+    expect(painel.dados.agentes[0].acessos[`app:${id}`]).toBe('escrever')
+    const off = await pede('PATCH', `/api/w/${ws}/conexoes/${id}`, { ligada: false })
+    expect(off.dados.estado).toBe('desligada')
+    expect((await pede('GET', '/api/oauth/retorno?state=nada&code=x')).status).toBe(400)
+    expect((await pede('DELETE', `/api/w/${ws}/conexoes/${id}`)).status).toBe(200)
+    const depois = await pede('GET', `/api/w/${ws}`)
+    expect(`app:${id}` in depois.dados.agentes[0].acessos).toBe(false)
+    await app.apps.encerra()
+  }, 20_000)
 })

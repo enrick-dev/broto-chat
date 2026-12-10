@@ -1,8 +1,9 @@
 import { mkdir } from 'node:fs/promises'
 import type { Banco } from '@broto/db'
 import type { Agente, Aviso, Conversa, Execucao, Id, Parte, Passo, Rotina, Workspace } from '@broto/tipos'
+import type { Apps } from './apps'
 import { proxima } from './cron'
-import { type Contexto, disponiveis, ferramenta, pastaDoAgente, precisaAprovacao } from './ferramentas'
+import { type Contexto, disponiveis, pastaDoAgente, precisaAprovacao } from './ferramentas'
 import type { Chamada, Provedor, Resultado, Turno } from './historico'
 import { anthropic } from './provedores/anthropic'
 import { claudeCode } from './provedores/claudeCode'
@@ -21,6 +22,8 @@ export interface OpcoesMotor {
   openaiBase?: string | undefined
   /** troca o provedor (testes) */
   provedorDe?: (agente: Agente) => Provedor
+  /** conexões com apps (MCP); sem elas, só as ferramentas do broto */
+  apps?: Apps
   /** execuções ao mesmo tempo, em agentes diferentes */
   paralelas?: number
   /** voltas de ferramenta por execução antes de desistir */
@@ -282,9 +285,13 @@ export class Motor {
       if (ultimo) passos = [...passos.slice(0, -1), { ...ultimo, estado }]
     }
 
+    // as ferramentas desta execução: as do broto (pelo acesso) e as dos apps conectados
+    const kit = [...disponiveis(agente.acessos), ...(this.o.apps?.ferramentasPara(agente) ?? [])]
+    const acha = (nome: string) => kit.find((f) => f.nome === nome)
+
     const executa = async (c: Chamada): Promise<Resultado> => {
-      const f = ferramenta(c.nome)
-      if (!f || !disponiveis(agente.acessos).includes(f)) {
+      const f = acha(c.nome)
+      if (!f) {
         return {
           chamadaId: c.id,
           nome: c.nome,
@@ -318,7 +325,7 @@ export class Motor {
             passos = [
               ...passos,
               {
-                texto: `${ferramenta(c.nome)?.titulo(c.argumentos) ?? c.nome} (recusado)`,
+                texto: `${acha(c.nome)?.titulo(c.argumentos) ?? c.nome} (recusado)`,
                 estado: 'falhou',
                 em: agora(),
               },
@@ -350,7 +357,7 @@ export class Motor {
         trocaParaReserva(erro as Error)
         provedor = this.provedor(cerebro)
       }
-      const ferramentas = disponiveis(agente.acessos).map(({ nome, descricao, parametros }) => ({
+      const ferramentas = kit.map(({ nome, descricao, parametros }) => ({
         nome,
         descricao,
         parametros,
@@ -390,12 +397,8 @@ export class Motor {
         const resultados: Resultado[] = []
         const pendentes: Chamada[] = []
         for (const c of r.chamadas) {
-          const f = ferramenta(c.nome)
-          if (
-            f &&
-            disponiveis(agente.acessos).includes(f) &&
-            precisaAprovacao(f, c.argumentos, agente, ws.ajustes.aprovacoes)
-          ) {
+          const f = acha(c.nome)
+          if (f && precisaAprovacao(f, c.argumentos, agente, ws.ajustes.aprovacoes)) {
             pendentes.push(c)
           } else resultados.push(await executa(c))
         }
@@ -404,7 +407,7 @@ export class Motor {
         if (pendentes.length) {
           const novas: Parte[] = []
           for (const c of pendentes) {
-            const f = ferramenta(c.nome)
+            const f = acha(c.nome)
             if (!f) continue
             const ap = db.criaAprovacao({
               workspaceId: ws.id,
@@ -430,7 +433,7 @@ export class Motor {
             agente.id,
             'esperando',
             pendentes.length === 1
-              ? (ferramenta(pendentes[0]?.nome ?? '')?.titulo(pendentes[0]?.argumentos ?? {}) ?? '')
+              ? (acha(pendentes[0]?.nome ?? '')?.titulo(pendentes[0]?.argumentos ?? {}) ?? '')
               : `${pendentes.length} ações para aprovar`,
           )
           return

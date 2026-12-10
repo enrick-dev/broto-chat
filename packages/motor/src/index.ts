@@ -1,3 +1,4 @@
+export { Apps, type Cofre, type OpcoesApps, segredosDaConexao } from './apps'
 export { descreve, interpreta, proxima, valida } from './cron'
 export {
   dentro,
