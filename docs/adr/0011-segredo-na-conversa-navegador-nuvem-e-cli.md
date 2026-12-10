@@ -21,7 +21,7 @@ o recusar. O grupo `cofre` passa a vir com "ler" (ver os nomes e pedir); usar co
 "escrever".
 
 **O navegador também é lido por dentro.** O Chrome do agente abre com
-`--remote-debugging-port=0` (só 127.0.0.1, porta livre escrita no perfil). A ordem `pagina` da
+`--remote-debugging-pipe` (sem porta de rede: só o processo da máquina fala com o Chrome, então outros usuários do computador não alcançam o navegador do agente; antes era `--remote-debugging-port=0` em 127.0.0.1). A ordem `pagina` da
 máquina usa o DevTools Protocol para ler a aba atual (endereço, título, texto, links, campos) e
 para clicar e preencher pelo texto visível, rótulo, placeholder ou seletor. As ferramentas
 `navegador_ler`, `navegador_clicar` e `navegador_preencher` devolvem texto, e as duas últimas
