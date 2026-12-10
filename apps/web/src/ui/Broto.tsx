@@ -2,6 +2,18 @@ import { ESTADO_BROTO, type EstadoAgente, EXPRESSOES_BROTO, NOME_EXPRESSAO } fro
 import { useEffect, useRef } from 'react'
 import type { BrotoPetElement } from '../broto.d'
 
+/** A cor de cada Broto em hexadecimal, para o nome do autor e outros detalhes de texto. */
+export const COR_HEX: Record<string, string> = {
+  ouro: '#f2c94c',
+  orange: '#ff8a3d',
+  rose: '#ff6fa8',
+  violet: '#9b7bff',
+  bleu: '#4a95ff',
+  turquoise: '#2ec4b6',
+  vert: '#34c77b',
+  ambre: '#ffb547',
+}
+
 /**
  * Reações de um agente que todos os Brotos dele mostram ao mesmo tempo (lista, conversa,
  * galeria): aprovou, aprendeu algo, terminou uma tarefa.

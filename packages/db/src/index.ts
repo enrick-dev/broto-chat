@@ -89,6 +89,18 @@ const paraConversa = (l: Linha): Conversa => ({
   criadoEm: n(l.criado_em),
   ...(l.nao_lidas !== undefined ? { naoLidas: n(l.nao_lidas) } : {}),
   ...(l.ultima_em !== undefined ? { ultimaEm: n(l.ultima_em) } : {}),
+  ...(l.previa_texto !== undefined
+    ? {
+        previa:
+          l.previa_texto === null
+            ? null
+            : {
+                texto: s(l.previa_texto).slice(0, 160),
+                autorTipo: s(l.previa_autor_tipo) as Mensagem['autorTipo'],
+                autorId: ou(l.previa_autor_id),
+              },
+      }
+    : {}),
 })
 
 const paraMensagem = (l: Linha): Mensagem => ({
@@ -561,6 +573,12 @@ export class Banco {
     return this.todos(
       `SELECT c.*,
         (SELECT max(criado_em) FROM mensagens m WHERE m.conversa_id = c.id AND m.thread_id IS NULL) AS ultima_em,
+        (SELECT texto FROM mensagens m WHERE m.conversa_id = c.id AND m.thread_id IS NULL
+          ORDER BY m.criado_em DESC LIMIT 1) AS previa_texto,
+        (SELECT autor_tipo FROM mensagens m WHERE m.conversa_id = c.id AND m.thread_id IS NULL
+          ORDER BY m.criado_em DESC LIMIT 1) AS previa_autor_tipo,
+        (SELECT autor_id FROM mensagens m WHERE m.conversa_id = c.id AND m.thread_id IS NULL
+          ORDER BY m.criado_em DESC LIMIT 1) AS previa_autor_id,
         (SELECT count(*) FROM mensagens m WHERE m.conversa_id = c.id AND m.thread_id IS NULL
           AND m.criado_em > coalesce((SELECT lida_em FROM leituras l WHERE l.conversa_id = c.id AND l.pessoa_id = ?), 0)
           AND NOT (m.autor_tipo = 'pessoa' AND m.autor_id = ?)) AS nao_lidas

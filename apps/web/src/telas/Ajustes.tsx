@@ -6,6 +6,7 @@ import { recarrega, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, Etiqueta, Interruptor, quando, Segmentado } from '../ui/base'
 import { Icone } from '../ui/Icone'
+import { PaginaComNav } from '../ui/Pagina'
 import { AppsSecao } from './Apps'
 
 const SECOES: [string, string, string][] = [
@@ -13,7 +14,7 @@ const SECOES: [string, string, string][] = [
   ['provedores', 'Provedores de IA', 'ia'],
   ['apps', 'Apps', 'tomada'],
   ['pessoas', 'Pessoas', 'agente'],
-  ['uso', 'Uso e custo', 'trabalho'],
+  ['uso', 'Uso e custo', 'grafico'],
   ['auditoria', 'Auditoria', 'cadeado'],
 ]
 
@@ -33,24 +34,15 @@ export const temaSalvo = (): Tema => {
 export function Ajustes({ secao }: { secao: string }) {
   const ws = useEstado((e) => e.ws) as string
   return (
-    <div className="ajustes">
-      <nav className="ajustes-menu" aria-label="Configurações">
-        <h1>Configurações</h1>
-        {SECOES.map(([k, t, i]) => (
-          <a
-            key={k}
-            href={`/w/${ws}/ajustes/${k}`}
-            className={secao === k ? 'sel' : ''}
-            aria-current={secao === k ? 'page' : undefined}
-            onClick={(e) => {
-              e.preventDefault()
-              vai(`/w/${ws}/ajustes/${k}`)
-            }}
-          >
-            <Icone nome={i} tamanho={16} /> {t}
-          </a>
-        ))}
-      </nav>
+    <PaginaComNav
+      titulo="Configurações"
+      atual={secao}
+      ir={(k) => vai(`/w/${ws}/ajustes/${k}`)}
+      grupos={[
+        { itens: SECOES.slice(0, 3).map(([k, t, i]) => ({ chave: k, rotulo: t, icone: i })) },
+        { titulo: 'Time', itens: SECOES.slice(3).map(([k, t, i]) => ({ chave: k, rotulo: t, icone: i })) },
+      ]}
+    >
       <div className="ajustes-conteudo">
         {secao === 'geral' && <Geral />}
         {secao === 'provedores' && <ProvedoresSecao />}
@@ -59,7 +51,7 @@ export function Ajustes({ secao }: { secao: string }) {
         {secao === 'uso' && <Uso />}
         {secao === 'auditoria' && <Auditoria />}
       </div>
-    </div>
+    </PaginaComNav>
   )
 }
 

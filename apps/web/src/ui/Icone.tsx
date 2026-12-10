@@ -12,6 +12,7 @@ const P: Record<string, string> = {
   pontos: 'M5 12h.01M12 12h.01M19 12h.01',
   painel: 'M3 4h18v16H3zM15 4v16',
   baixo: 'm6 9 6 6 6-6',
+  cima: 'm6 15 6-6 6 6',
   direita: 'm9 6 6 6-6 6',
   esquerda: 'm15 6-6 6 6 6',
   cadeado: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
@@ -46,6 +47,25 @@ const P: Record<string, string> = {
   aviso: 'M12 3 2 20h20zM12 10v4M12 17h.01',
   fixar: 'M12 17v5M8 3h8l-1 6 3 4H6l3-4z',
   lapis: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
+  bot: 'M12 4V2M5 8h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM9 13v1M15 13v1',
+  lateral: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9 4v16',
+  filtro: 'M4 5h16l-6 7v6l-4 2v-8z',
+  tarefas: 'M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9',
+  grafico: 'M4 4v16h16M8 15l3-4 3 2 4-6',
+  pilha: 'M4 9h16v11H4zM6 6h12M8 3h8',
+  download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  externo: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+  ajuda: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01',
+  escudo: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+  paleta:
+    'M12 3a9 9 0 0 0 0 18c1 0 1.5-.7 1.5-1.5 0-1.2-1-1.5-1-2.5 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-7.5-9-7.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01',
+  chip: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
+  recolher: 'm6 6 6 6-6 6M12 6l6 6-6 6',
+  feito: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12l3 3 5-6',
+  falhou: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9 9l6 6M15 9l-6 6',
+  regras: 'M4 6h16M4 12h10M4 18h6M17 15l2 2 3-4',
+  wiki: 'M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2zM4 19V5M8 7h6M8 11h6',
+  chave2: 'M15 7a3 3 0 1 1-2.8 4H4v3',
 }
 
 export function Icone({

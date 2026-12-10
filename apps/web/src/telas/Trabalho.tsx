@@ -6,6 +6,7 @@ import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, Campo, duracao, Etiqueta, Interruptor, quando, Segmentado, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
+import { PaginaComNav, TopoSecao } from '../ui/Pagina'
 
 const ABAS: [string, string][] = [
   ['agora', 'Agora'],
@@ -15,34 +16,33 @@ const ABAS: [string, string][] = [
 
 export function Trabalho({ aba }: { aba: string }) {
   const ws = useEstado((e) => e.ws) as string
+  const titulos: Record<string, [string, string]> = {
+    agora: ['Trabalho', 'O que pede você, o que está em andamento e o que já ficou pronto.'],
+    tarefas: ['Tarefas', 'O quadro do time. Arraste, ou peça a um agente para começar uma tarefa.'],
+    rotinas: ['Rotinas', 'O que roda sozinho: por horário ou quando alguém chama o endereço da rotina.'],
+  }
+  const [t, texto] = titulos[aba] ?? titulos.agora ?? ['', '']
   return (
-    <div className="pagina">
-      <header className="pagina-topo">
-        <div>
-          <h1>Trabalho</h1>
-          <p className="discreto">O que cada agente faz agora, o que está na fila e o que vem depois.</p>
-        </div>
-      </header>
-      <nav className="abas" aria-label="Seções">
-        {ABAS.map(([k, t]) => (
-          <a
-            key={k}
-            href={`/w/${ws}/trabalho/${k}`}
-            className={aba === k ? 'sel' : ''}
-            aria-current={aba === k ? 'page' : undefined}
-            onClick={(e) => {
-              e.preventDefault()
-              vai(`/w/${ws}/trabalho/${k}`)
-            }}
-          >
-            {t}
-          </a>
-        ))}
-      </nav>
+    <PaginaComNav
+      titulo="Trabalho"
+      atual={aba}
+      ir={(k) => vai(`/w/${ws}/trabalho/${k}`)}
+      largura={aba === 'tarefas' ? 'larga' : 'media'}
+      grupos={[
+        {
+          itens: ABAS.map(([k, r]) => ({
+            chave: k,
+            rotulo: r,
+            icone: k === 'agora' ? 'tarefas' : k === 'tarefas' ? 'trabalho' : 'relogio',
+          })),
+        },
+      ]}
+    >
+      {aba !== 'agora' && <TopoSecao titulo={t} texto={texto} />}
       {aba === 'agora' && <Agora />}
       {aba === 'tarefas' && <Tarefas />}
       {aba === 'rotinas' && <Rotinas />}
-    </div>
+    </PaginaComNav>
   )
 }
 
@@ -50,26 +50,31 @@ const ESTADO_EXEC: Record<
   Execucao['estado'],
   { papel: 'ao-vivo' | 'atencao' | 'pronto' | 'erro' | 'neutro'; texto: string }
 > = {
-  na_fila: { papel: 'neutro', texto: 'na fila' },
-  rodando: { papel: 'ao-vivo', texto: 'trabalhando' },
-  esperando: { papel: 'atencao', texto: 'esperando você' },
-  pronta: { papel: 'pronto', texto: 'pronta' },
-  falhou: { papel: 'erro', texto: 'falhou' },
-  parada: { papel: 'neutro', texto: 'parada' },
+  na_fila: { papel: 'neutro', texto: 'Na fila' },
+  rodando: { papel: 'ao-vivo', texto: 'Trabalhando' },
+  esperando: { papel: 'atencao', texto: 'Esperando você' },
+  pronta: { papel: 'pronto', texto: 'Pronta' },
+  falhou: { papel: 'erro', texto: 'Falhou' },
+  parada: { papel: 'erro', texto: 'Parada' },
 }
 
+/**
+ * Tudo o que os agentes fazem, em grupos: o que pede você, o que está em andamento e o que já
+ * ficou pronto. Em cima, um pedido rápido para qualquer agente.
+ */
 function Agora() {
   const ws = useEstado((e) => e.ws) as string
-  const agentes = useEstado((e) => e.painel?.agentes)
+  const painel = useEstado((e) => e.painel)
   const [lista, setLista] = useState<Execucao[]>([])
-  const [filtro, setFiltro] = useState<string>('todas')
+  const [todas, setTodas] = useState(false)
+  const [para, setPara] = useState('')
+  const [pedido, setPedido] = useState('')
+  const [enviando, setEnviando] = useState(false)
   useEffect(() => {
-    const carrega = () =>
-      api
-        .execucoes(ws)
-        .then(setLista)
-        .catch(() => {})
-    carrega()
+    api
+      .execucoes(ws)
+      .then(setLista)
+      .catch(() => {})
     return ouveAvisos((a) => {
       if (a.tipo === 'execucao')
         setLista((l) =>
@@ -79,88 +84,134 @@ function Agora() {
         )
     })
   }, [ws])
-  const conta = (es: string[]) => lista.filter((e) => es.includes(e.estado)).length
-  const filtros: [string, string, string[]][] = [
-    ['todas', 'Todas', []],
-    ['ativas', 'Trabalhando', ['rodando', 'na_fila']],
-    ['esperando', 'Esperando você', ['esperando']],
-    ['falhou', 'Falhou', ['falhou']],
-  ]
-  const ativos = filtros.find((f) => f[0] === filtro)?.[2] ?? []
-  const vistas = ativos.length ? lista.filter((e) => ativos.includes(e.estado)) : lista
-  return (
-    <section>
-      <div className="filtros">
-        {filtros.map(([k, t, es]) => (
-          <button
-            key={k}
-            type="button"
-            className={`pilula ${filtro === k ? 'sel' : ''}`}
-            onClick={() => setFiltro(k)}
-          >
-            {t} {es.length ? conta(es) : lista.length}
+  if (!painel) return null
+  const agentes = painel.agentes
+  const alvo =
+    agentes.find((a) => a.id === para) ??
+    agentes.find((a) => a.id === painel.workspace.ajustes.principalId) ??
+    agentes[0]
+  const recente = Date.now() - 3 * 86_400_000
+  const pede = lista.filter(
+    (e) => e.estado === 'esperando' || (e.estado === 'falhou' && e.atualizadoEm > recente),
+  )
+  const andando = lista.filter((e) => e.estado === 'rodando' || e.estado === 'na_fila')
+  const prontas = lista.filter(
+    (e) =>
+      e.estado === 'pronta' || e.estado === 'parada' || (e.estado === 'falhou' && e.atualizadoEm <= recente),
+  )
+
+  const manda = async (ev: FormEvent) => {
+    ev.preventDefault()
+    if (!alvo || !pedido.trim()) return
+    setEnviando(true)
+    try {
+      const c =
+        painel.conversas.find((x) => x.tipo === 'direta' && x.agenteId === alvo.id) ??
+        (await api.conversaCom(ws, alvo.id))
+      await api.envia(ws, c.id, pedido.trim())
+      setPedido('')
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  const linha = (e: Execucao) => {
+    const a = agentes.find((x) => x.id === e.agenteId)
+    const est = ESTADO_EXEC[e.estado]
+    const passo = e.passos.at(-1)?.texto.replace(/`/g, '')
+    const viva = e.estado === 'rodando' || e.estado === 'na_fila'
+    return (
+      <li key={e.id}>
+        <button
+          type="button"
+          className={`fio ${e.estado === 'pronta' || e.estado === 'parada' ? 'apagado' : ''}`}
+          onClick={() => e.conversaId && vai(`/w/${ws}/c/${e.conversaId}`)}
+        >
+          {viva ? (
+            <span className="girando" />
+          ) : e.estado === 'esperando' ? (
+            <span className="fio-espera" />
+          ) : (
+            <Icone
+              nome={e.estado === 'pronta' ? 'feito' : 'falhou'}
+              tamanho={17}
+              className={e.estado === 'pronta' ? 'fio-ok' : 'fio-erro'}
+            />
+          )}
+          <span className="fio-titulo">{e.titulo}</span>
+          <span className={`fio-estado papel-texto-${viva && passo ? 'neutro' : est.papel}`}>
+            {viva && passo ? passo : est.texto}
+          </span>
+          <span className="fio-quando">{viva ? duracao(e.criadoEm) : quando(e.atualizadoEm)}</span>
+          {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={22} />}
+        </button>
+      </li>
+    )
+  }
+
+  const grupo = (titulo: string, itens: Execucao[], limite?: number) =>
+    itens.length > 0 && (
+      <section className="fios-grupo">
+        <p className="fios-titulo">
+          {titulo} <span className="discreto">{itens.length}</span>
+        </p>
+        <ul className="fios">{(limite ? itens.slice(0, limite) : itens).map(linha)}</ul>
+        {limite && itens.length > limite && (
+          <button type="button" className="link-botao fios-mais" onClick={() => setTodas(true)}>
+            Mostrar todas ({itens.length})
           </button>
-        ))}
-      </div>
-      {vistas.length === 0 ? (
+        )}
+      </section>
+    )
+
+  return (
+    <div className="trabalho-agora">
+      <h1 className="fios-cabeca">Trabalho</h1>
+      <form className="pedido-rapido" onSubmit={manda}>
+        <label className="pedido-agente-pilula">
+          {alvo && <Broto cor={alvo.cor} expressao={alvo.expressao} tamanho={20} />}
+          <select
+            value={alvo?.id ?? ''}
+            onChange={(e) => setPara(e.target.value)}
+            aria-label="Para qual agente"
+          >
+            {agentes.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.nome}
+              </option>
+            ))}
+          </select>
+          <Icone nome="baixo" tamanho={12} />
+        </label>
+        <input
+          value={pedido}
+          onChange={(e) => setPedido(e.target.value)}
+          placeholder="O que você quer que seja feito?"
+          aria-label="Pedido"
+        />
+        <button
+          type="submit"
+          className="campo-enviar"
+          aria-label="Pedir"
+          disabled={!pedido.trim() || enviando}
+        >
+          <Icone nome="enviar" tamanho={15} />
+        </button>
+      </form>
+      {lista.length === 0 ? (
         <Vazio
-          titulo="Nada por aqui"
+          titulo="Nada por aqui ainda"
           texto="Quando um agente começar algo, aparece nesta lista."
           estado="parado"
         />
       ) : (
-        <div className="tabela">
-          <div className="tabela-cabeca">
-            <span>Agente</span>
-            <span>O que faz</span>
-            <span>Estado</span>
-            <span>Tempo</span>
-            <span />
-          </div>
-          {vistas.map((e) => {
-            const a = agentes?.find((x) => x.id === e.agenteId)
-            const feitos = e.passos.filter((p) => p.estado === 'feito').length
-            const viva = ['rodando', 'na_fila', 'esperando'].includes(e.estado)
-            return (
-              <div key={e.id} className="tabela-linha">
-                <span className="linha">
-                  {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={24} />}
-                  <strong>{a?.nome ?? '—'}</strong>
-                </span>
-                <span className="celula-titulo">
-                  <span className="item-nome">{e.titulo}</span>
-                  {e.passos.length > 0 && (
-                    <span className="progresso" title={`${feitos} de ${e.passos.length} passos`}>
-                      <span
-                        style={{ width: `${Math.round((feitos / e.passos.length) * 100)}%` }}
-                        className={`papel-fundo-${ESTADO_EXEC[e.estado].papel}`}
-                      />
-                    </span>
-                  )}
-                  {e.erro && <span className="erro-texto pequeno">{e.erro}</span>}
-                </span>
-                <span>
-                  <Etiqueta papel={ESTADO_EXEC[e.estado].papel}>{ESTADO_EXEC[e.estado].texto}</Etiqueta>
-                </span>
-                <span className="discreto">{viva ? duracao(e.criadoEm) : quando(e.atualizadoEm)}</span>
-                <span className="celula-acoes">
-                  {e.conversaId && (
-                    <Botao pequeno tipo="fantasma" onClick={() => vai(`/w/${ws}/c/${e.conversaId}`)}>
-                      Ver
-                    </Botao>
-                  )}
-                  {viva && e.estado !== 'esperando' && (
-                    <Botao pequeno tipo="fantasma" icone="parar" onClick={() => api.para(ws, e.id)}>
-                      Parar
-                    </Botao>
-                  )}
-                </span>
-              </div>
-            )
-          })}
-        </div>
+        <>
+          {grupo('Precisa de você', pede)}
+          {grupo('Trabalhando', andando)}
+          {grupo('Prontas', prontas, todas ? undefined : 8)}
+        </>
       )}
-    </section>
+    </div>
   )
 }
 
