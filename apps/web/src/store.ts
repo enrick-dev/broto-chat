@@ -1,4 +1,4 @@
-import type { Aprovacao, Aviso, EstadoTela, Execucao } from '@broto/tipos'
+import type { Aprovacao, Aviso, EstadoTela, Execucao, Preferencias } from '@broto/tipos'
 import { useSyncExternalStore } from 'react'
 import { api, type Caixa, type Conta, type Painel } from './api'
 import { reage } from './ui/Broto'
@@ -18,6 +18,8 @@ export interface Estado {
   caixa: Caixa | null
   /** quem assiste ou assumiu a tela de cada agente (maquina:agente) */
   telas: Record<string, EstadoTela>
+  /** avisos e arrumação das conversas desta pessoa neste workspace */
+  prefs: Preferencias | null
 }
 
 let estado: Estado = {
@@ -29,6 +31,7 @@ let estado: Estado = {
   conexao: 'nenhuma',
   caixa: null,
   telas: {},
+  prefs: null,
 }
 const ouvintes = new Set<() => void>()
 const ouvintesAviso = new Set<(a: Aviso) => void>()
@@ -113,8 +116,77 @@ export function recarregaCaixa(ja = false) {
 }
 const MEXE_NA_CAIXA = new Set(['aprovacao', 'mensagem', 'execucao', 'entrega', 'tarefa', 'pagina'])
 
+/** Muda as preferências na hora e salva no servidor (volta se der errado). */
+export async function mudaPrefs(f: (p: Preferencias) => Preferencias) {
+  const ws = estado.ws
+  const antes = estado.prefs
+  if (!ws || !antes) return
+  const novas = f(antes)
+  muda(() => ({ prefs: novas }))
+  await api.salvaPreferencias(ws, novas).catch(() => muda(() => ({ prefs: antes })))
+}
+
+/** Liga ou desliga um id numa das listas das conversas (fixadas, silenciadas, arquivadas). */
+export const alternaConversa = (lista: keyof Preferencias['conversas'], id: string) =>
+  mudaPrefs((p) => {
+    const atual = p.conversas[lista]
+    return {
+      ...p,
+      conversas: {
+        ...p.conversas,
+        [lista]: atual.includes(id) ? atual.filter((x) => x !== id) : [...atual, id],
+      },
+    }
+  })
+
+/** Em silêncio agora, pelo relógio deste aparelho no fuso do workspace? */
+function emSilencio(p: Preferencias) {
+  const s = p.notificacoes.silencio
+  if (!s) return false
+  const fuso = estado.painel?.workspace.ajustes.fuso
+  const agora = new Date().toLocaleTimeString('en-GB', { timeZone: fuso, hour: '2-digit', minute: '2-digit' })
+  return s.de <= s.ate ? agora >= s.de && agora < s.ate : agora >= s.de || agora < s.ate
+}
+
+/** Aviso do navegador para o que a pessoa escolheu, com a aba em segundo plano. */
+function avisoDoNavegador(a: Aviso) {
+  const p = estado.prefs
+  if (!p?.notificacoes.navegador || typeof Notification === 'undefined') return
+  if (Notification.permission !== 'granted' || !document.hidden || emSilencio(p)) return
+  const nome = (id: string | null | undefined) =>
+    estado.painel?.agentes.find((x) => x.id === id)?.nome ?? 'Um agente'
+  const t = p.notificacoes.tipos
+  let titulo = ''
+  let corpo = ''
+  if (a.tipo === 'aprovacao' && a.aprovacao.estado === 'pendente' && t.aprovacoes) {
+    titulo = `${nome(a.aprovacao.agenteId)} pede seu ok`
+    corpo = a.aprovacao.titulo
+  } else if (a.tipo === 'execucao' && a.execucao.estado === 'falhou' && t.falhas) {
+    titulo = `${nome(a.execucao.agenteId)} não conseguiu`
+    corpo = a.execucao.titulo
+  } else if (a.tipo === 'entrega' && t.entregas) {
+    titulo = `${nome(a.entrega.agenteId)} entregou`
+    corpo = a.entrega.titulo
+  } else if (a.tipo === 'mensagem' && a.mensagem.autorTipo === 'agente' && t.mencoes) {
+    const primeiro = estado.conta?.pessoa?.nome.split(' ')[0]
+    if (!primeiro || p.conversas.silenciadas.includes(a.conversaId)) return
+    if (!new RegExp(`@${primeiro}\\b`, 'iu').test(a.mensagem.texto)) return
+    titulo = `${nome(a.mensagem.autorId)} mencionou você`
+    corpo = a.mensagem.texto.slice(0, 140)
+  }
+  if (!titulo) return
+  try {
+    const n = new Notification(titulo, { body: corpo, tag: titulo })
+    n.onclick = () => {
+      window.focus()
+      n.close()
+    }
+  } catch {}
+}
+
 function aplica(a: Aviso) {
   reacoes(a)
+  avisoDoNavegador(a)
   if (MEXE_NA_CAIXA.has(a.tipo) && (a.tipo !== 'execucao' || a.execucao.estado === 'falhou')) recarregaCaixa()
   switch (a.tipo) {
     case 'agente':
@@ -211,9 +283,13 @@ let fonte: EventSource | null = null
 export async function abreWorkspace(ws: string) {
   if (estado.ws === ws && estado.painel) return
   fonte?.close()
-  muda(() => ({ ws, painel: null, execucoes: {}, caixa: null }))
-  const [painel, ativas] = await Promise.all([api.painel(ws), api.execucoes(ws, 'na_fila,rodando,esperando')])
-  muda(() => ({ painel, execucoes: Object.fromEntries(ativas.map((x) => [x.id, x])) }))
+  muda(() => ({ ws, painel: null, execucoes: {}, caixa: null, prefs: null }))
+  const [painel, ativas, prefs] = await Promise.all([
+    api.painel(ws),
+    api.execucoes(ws, 'na_fila,rodando,esperando'),
+    api.preferencias(ws).catch(() => null),
+  ])
+  muda(() => ({ painel, prefs, execucoes: Object.fromEntries(ativas.map((x) => [x.id, x])) }))
   recarregaCaixa(true)
   fonte = new EventSource(`/api/w/${ws}/eventos`)
   fonte.addEventListener('aviso', (ev) => aplica(JSON.parse((ev as MessageEvent).data) as Aviso))

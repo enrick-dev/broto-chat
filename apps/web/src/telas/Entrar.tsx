@@ -1,14 +1,31 @@
 import { type FormEvent, useState } from 'react'
-import { api } from '../api'
+import { api, ErroApi } from '../api'
+import { vai } from '../rota'
 import { muda } from '../store'
 import { Broto, reage } from '../ui/Broto'
 import { Botao, Campo } from '../ui/base'
 import { Icone } from '../ui/Icone'
 
-export function Entrar({ primeiroAcesso }: { primeiroAcesso: boolean }) {
-  const [modo, setModo] = useState<'entrar' | 'cadastro'>(primeiroAcesso ? 'cadastro' : 'entrar')
+export interface ConviteAberto {
+  token: string
+  email: string
+  workspace: string
+}
+
+export function Entrar({
+  primeiroAcesso,
+  convite,
+}: {
+  primeiroAcesso: boolean
+  /** veio por um convite: cadastro já entra no time (ou entra e aceita) */
+  convite?: ConviteAberto | undefined
+}) {
+  const [modo, setModo] = useState<'entrar' | 'cadastro'>(primeiroAcesso || convite ? 'cadastro' : 'entrar')
   const [nome, setNome] = useState('')
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(convite?.email ?? '')
+  // dois fatores: depois da senha certa, o servidor pede o código do app
+  const [codigo, setCodigo] = useState('')
+  const [pedeCodigo, setPedeCodigo] = useState(false)
   const [senha, setSenha] = useState('')
   const [workspace, setWorkspace] = useState('')
   const [erro, setErro] = useState('')
@@ -33,15 +50,35 @@ export function Entrar({ primeiroAcesso }: { primeiroAcesso: boolean }) {
     setErro('')
     setOcupado(true)
     try {
-      const conta =
+      let conta =
         modo === 'entrar'
-          ? await api.entrar({ email, senha })
-          : await api.cadastro({ nome, email, senha, ...(workspace.trim() ? { workspace } : {}) })
+          ? await api.entrar({ email, senha, ...(pedeCodigo ? { codigo } : {}) })
+          : await api.cadastro({
+              nome,
+              email,
+              senha,
+              ...(convite ? { convite: convite.token } : workspace.trim() ? { workspace } : {}),
+            })
+      // quem já tinha conta e entrou por um convite: aceita agora
+      if (convite && modo === 'entrar') {
+        const r = await api.aceitaConvite(convite.token).catch(() => null)
+        if (r) conta = { ...conta, workspaces: r.workspaces }
+      }
+      if (convite) {
+        const novo = conta.workspaces?.find((w) => w.nome === convite.workspace)
+        if (novo) vai(`/w/${novo.id}`, true)
+      }
       reage('entrar', 'respondeu')
       // deixa o aceno aparecer antes de trocar de tela
       await new Promise((r) => setTimeout(r, 450))
       muda(() => ({ conta }))
     } catch (x) {
+      if (x instanceof ErroApi && x.dados?.precisaCodigo) {
+        setPedeCodigo(true)
+        setErro(pedeCodigo ? x.message : '')
+        reage('entrar', pedeCodigo ? 'triste' : 'attentif')
+        return
+      }
       setErro((x as Error).message)
       reage('entrar', 'triste')
     } finally {
@@ -78,7 +115,21 @@ export function Entrar({ primeiroAcesso }: { primeiroAcesso: boolean }) {
         </ul>
       </div>
       <form className="entrar-form" onSubmit={envia}>
-        <h2>{modo === 'entrar' ? 'Entrar' : primeiroAcesso ? 'Comece por aqui' : 'Criar conta'}</h2>
+        <h2>
+          {convite
+            ? `Entrar no ${convite.workspace}`
+            : modo === 'entrar'
+              ? 'Entrar'
+              : primeiroAcesso
+                ? 'Comece por aqui'
+                : 'Criar conta'}
+        </h2>
+        {convite && (
+          <p className="discreto pequeno">
+            Você foi convidado para o time {convite.workspace}.{' '}
+            {modo === 'cadastro' ? 'Crie a sua conta para entrar.' : 'Entre com a sua conta para aceitar.'}
+          </p>
+        )}
         {modo === 'cadastro' && (
           <Campo rotulo="Seu nome">
             <input
@@ -111,7 +162,21 @@ export function Entrar({ primeiroAcesso }: { primeiroAcesso: boolean }) {
             {...ondeFoco('senha')}
           />
         </Campo>
-        {modo === 'cadastro' && (
+        {pedeCodigo && modo === 'entrar' && (
+          <Campo rotulo="Código do app autenticador" dica="Os 6 números que aparecem no app agora.">
+            <input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              required
+              className="campo-codigo"
+              {...ondeFoco('texto')}
+            />
+          </Campo>
+        )}
+        {modo === 'cadastro' && !convite && (
           <Campo rotulo="Nome do time" dica="Opcional. Dá para mudar depois.">
             <input
               value={workspace}

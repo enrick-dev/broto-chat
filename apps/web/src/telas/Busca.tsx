@@ -105,30 +105,32 @@ export function Busca({ fecha }: { fecha: () => void }) {
       })
     }
     const paginas: [string, string, string, string][] = [
-      ['Caixa de entrada', '/caixa', 'caixa', 'página'],
+      ['Início e caixa de entrada', '', 'inicio', 'página'],
       ['Agentes', '/agentes', 'bot', 'página'],
-      ['Trabalho', '/trabalho', 'tarefas', 'página'],
       ['Tarefas', '/trabalho/tarefas', 'trabalho', 'página'],
       ['Rotinas', '/trabalho/rotinas', 'relogio', 'página'],
-      ['Biblioteca', '/biblioteca', 'biblioteca', 'página'],
+      ['Arquivos', '/biblioteca', 'arquivo', 'página'],
       ['Habilidades', '/biblioteca/habilidades', 'raio', 'página'],
       ['Wiki do time', '/biblioteca/wiki', 'wiki', 'página'],
-      ['Loja', '/loja', 'loja', 'página'],
-      ['Uso e custo', '/uso', 'grafico', 'página'],
       ['Novo agente', '/novo', 'mais', 'ação'],
-      ['Conectar um app', '/loja/apps', 'tomada', 'ação'],
+      ['Conectar um app', '/ajustes/apps', 'tomada', 'ação'],
+      ['Convidar pessoas', '/ajustes/pessoas', 'pessoas', 'ação'],
       ['Configurações', '/ajustes', 'ajustes', 'configurações'],
+      ['Sua conta', '/ajustes/conta', 'usuario', 'configurações'],
+      ['Notificações', '/ajustes/notificacoes', 'sino', 'configurações'],
       ['Provedores de IA', '/ajustes/provedores', 'ia', 'configurações'],
       ['Apps conectados', '/ajustes/apps', 'tomada', 'configurações'],
       ['Máquinas', '/ajustes/maquinas', 'computador', 'configurações'],
       ['Cofre', '/ajustes/cofre', 'cadeado', 'configurações'],
+      ['Uso e custo', '/ajustes/uso', 'grafico', 'configurações'],
       ['Pessoas do time', '/ajustes/pessoas', 'pessoas', 'configurações'],
       ['Auditoria', '/ajustes/auditoria', 'historico', 'configurações'],
+      ['Workspace: exportar e apagar', '/ajustes/workspace', 'grade', 'configurações'],
     ]
     for (const [n, c, i, sub] of paginas) {
       if (t && !n.toLowerCase().includes(t)) continue
       r.push({
-        chave: c,
+        chave: c || 'inicio',
         grupo: 'Ir para',
         rotulo: n,
         sub,

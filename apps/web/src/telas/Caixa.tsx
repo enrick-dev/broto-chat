@@ -1,21 +1,22 @@
-import type { ItemCaixa } from '@broto/tipos'
+import type { Execucao, ItemCaixa } from '@broto/tipos'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { vai } from '../rota'
 import { muda, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
-import { Botao, iniciais, quando, Vazio } from '../ui/base'
+import { Botao, duracao, iniciais, quando, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { CartaoAprovacao, FormSegredo } from '../ui/pecas'
 import { Texto } from '../ui/Texto'
 
+// as entregas moram na Biblioteca; aqui fica só o que pede você ou conversa com você
 const FILTROS: [string, string, (i: ItemCaixa) => boolean][] = [
   ['tudo', 'Tudo', () => true],
   ['voce', 'Pede você', (i) => i.pendente],
   ['mencoes', 'Menções', (i) => i.tipo === 'mencao'],
-  ['entregas', 'Entregas', (i) => i.tipo === 'entrega' || i.tipo === 'wiki'],
   ['problemas', 'Problemas', (i) => i.tipo === 'falha'],
 ]
+const DA_CAIXA = (i: ItemCaixa) => i.tipo !== 'entrega' && i.tipo !== 'wiki'
 
 const ICONE: Record<ItemCaixa['tipo'], string> = {
   aprovacao: 'cadeado',
@@ -35,15 +36,21 @@ export const pedeVoce = (c: { itens: ItemCaixa[] } | null, aprovacoes: number) =
 
 /** Quantos itens a pessoa ainda não viu (pendentes contam sempre). */
 export const naoVistos = (c: { itens: ItemCaixa[]; vistaEm: number } | null) =>
-  c ? c.itens.filter((i) => i.pendente || i.em > c.vistaEm).length : 0
+  c ? c.itens.filter((i) => i.pendente || (i.em > c.vistaEm && DA_CAIXA(i))).length : 0
+
+/** Entregas ainda não vistas: acendem um ponto na Biblioteca. */
+export const entregasNovas = (c: { itens: ItemCaixa[]; vistaEm: number } | null) =>
+  c ? c.itens.some((i) => i.tipo === 'entrega' && i.em > c.vistaEm) : false
 
 /**
- * Caixa de entrada: tudo o que aconteceu no time e pode precisar de você, num lugar só.
- * O que pede uma ação fica no topo até ser resolvido; o resto dá para arquivar.
+ * Início: um pedido rápido, quem está trabalhando agora e a caixa de entrada (o que pede você,
+ * menções e problemas). O que pede uma ação fica no topo até ser resolvido; o resto dá para arquivar.
  */
-export function Caixa() {
+export function Inicio() {
   const ws = useEstado((e) => e.ws) as string
   const caixa = useEstado((e) => e.caixa)
+  const conta = useEstado((e) => e.conta)
+  const execucoes = useEstado((e) => e.execucoes)
   const agentes = useEstado((e) => e.painel?.agentes) ?? []
   const aprovacoes = useEstado((e) => e.painel?.aprovacoes) ?? []
   const [filtro, setFiltro] = useState('tudo')
@@ -68,7 +75,7 @@ export function Caixa() {
 
   const itens = useMemo(() => {
     const f = FILTROS.find(([k]) => k === filtro)?.[2] ?? (() => true)
-    return (caixa?.itens ?? []).filter(f)
+    return (caixa?.itens ?? []).filter(DA_CAIXA).filter(f)
   }, [caixa, filtro])
 
   if (!caixa) return <div className="pagina carregando" />
@@ -92,13 +99,23 @@ export function Caixa() {
     else if (a.tela === 'aprovar') {
       // o pedido mora na conversa onde o agente parou
       const ap = aprovacoes.find((x) => x.id === a.aprovacaoId)
-      vai(`/w/${ws}${ap?.conversaId ? `/c/${ap.conversaId}` : '/caixa'}`)
-    } else if (a.tela === 'tarefa') vai(`/w/${ws}/trabalho/tarefas`)
+      vai(`/w/${ws}${ap?.conversaId ? `/c/${ap.conversaId}` : ''}`)
+    } else if (a.tela === 'tarefa') vai(`/w/${ws}/trabalho`)
     else if (a.tela === 'entrega') vai(`/w/${ws}/biblioteca/arquivos`)
     else vai(`/w/${ws}/biblioteca/wiki/${a.paginaId}`)
   }
 
   const ordem = [...pede, ...novos, ...antes]
+  const ativas = Object.values(execucoes).filter((e) => e.estado === 'rodando' || e.estado === 'na_fila')
+  const primeiro = conta?.pessoa?.nome.split(' ')[0]
+  const h = new Date().getHours()
+  const saudacao = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'
+  const resumo = [
+    pede.length ? `${pede.length} ${pede.length === 1 ? 'espera' : 'esperam'} você` : '',
+    ativas.length ? `${ativas.length} trabalhando` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const aberto = ordem.find((i) => i.chave === sel) ?? null
   const escolhe = (i: ItemCaixa) => (largo ? setSel(i.chave) : abre(i))
 
@@ -159,11 +176,11 @@ export function Caixa() {
       />
       <header className="pagina-topo">
         <div>
-          <h1>Caixa de entrada</h1>
-          <p className="discreto">
-            O que pede você, menções, entregas e problemas dos últimos 14 dias. Os agentes trabalham; você só
-            olha o que importa.
-          </p>
+          <h1>
+            {saudacao}
+            {primeiro ? `, ${primeiro}` : ''}
+          </h1>
+          <p className="discreto">{resumo || 'Tudo em dia'}</p>
         </div>
         {antes.length + novos.length > 0 && (
           <Botao
@@ -176,9 +193,11 @@ export function Caixa() {
           </Botao>
         )}
       </header>
+      <PedidoRapido />
+      {ativas.length > 0 && <TrabalhandoAgora ativas={ativas} />}
       <div className="filtros margem-baixo">
         {FILTROS.map(([k, t, f]) => {
-          const n = caixa.itens.filter(f).length
+          const n = caixa.itens.filter(DA_CAIXA).filter(f).length
           return (
             <button
               key={k}
@@ -198,7 +217,7 @@ export function Caixa() {
           titulo="Tudo em dia"
           texto={
             filtro === 'tudo'
-              ? 'Nada pede você agora. Quando um agente precisar do seu ok, mencionar você ou entregar algo, aparece aqui.'
+              ? 'Quando um agente precisar do seu ok, mencionar você ou tiver um problema, aparece aqui.'
               : 'Nada aqui com esse filtro.'
           }
           estado="parado"
@@ -426,5 +445,118 @@ function Aprovar({ id }: { id: string }) {
         Recusar
       </Botao>
     </span>
+  )
+}
+
+/** Pedir algo a um agente sem abrir a conversa; vai para a conversa depois de enviar. */
+function PedidoRapido() {
+  const ws = useEstado((e) => e.ws) as string
+  const painel = useEstado((e) => e.painel)
+  const [pedido, setPedido] = useState('')
+  const [para, setPara] = useState<string | null>(null)
+  if (!painel) return null
+  const agentes = painel.agentes.filter((a) => !a.pausado)
+  const principal = agentes.find((a) => a.id === painel.workspace.ajustes.principalId)
+  const alvo = agentes.find((a) => a.id === para) ?? principal ?? agentes[0]
+  if (!alvo) return null
+  const atalhos = painel.habilidades.filter((x) => !x.agenteId).slice(0, 3)
+  const envia = async (texto = pedido) => {
+    if (!texto.trim()) return
+    const c =
+      painel.conversas.find((x) => x.tipo === 'direta' && x.agenteId === alvo.id) ??
+      (await api.conversaCom(ws, alvo.id))
+    await api.envia(ws, c.id, texto.trim())
+    setPedido('')
+    vai(`/w/${ws}/c/${c.id}`)
+  }
+  return (
+    <>
+      <form
+        className="pedido"
+        onSubmit={(e) => {
+          e.preventDefault()
+          envia()
+        }}
+      >
+        <label className="pedido-agente">
+          <Broto cor={alvo.cor} estado={alvo.estado} expressao={alvo.expressao} tamanho={22} />
+          <select value={alvo.id} onChange={(e) => setPara(e.target.value)} aria-label="Para qual agente">
+            {agentes.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.nome}
+              </option>
+            ))}
+          </select>
+        </label>
+        <input
+          value={pedido}
+          onChange={(e) => setPedido(e.target.value)}
+          placeholder={`Peça algo para ${alvo.nome}`}
+          aria-label="Pedido"
+        />
+        <button type="submit" className="enviar" aria-label="Enviar" disabled={!pedido.trim()}>
+          <Icone nome="enviar" tamanho={17} />
+        </button>
+      </form>
+      {atalhos.length > 0 && (
+        <div className="filtros pedido-atalhos">
+          {atalhos.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              className="pilula"
+              onClick={() => envia(`/${x.nome}`)}
+              title={x.descricao}
+            >
+              <Icone nome="raio" tamanho={12} /> {x.titulo}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** Quem está trabalhando agora: uma linha por trabalho, com o passo atual e como parar. */
+function TrabalhandoAgora({ ativas }: { ativas: Execucao[] }) {
+  const ws = useEstado((e) => e.ws) as string
+  const agentes = useEstado((e) => e.painel?.agentes) ?? []
+  const conversas = useEstado((e) => e.painel?.conversas) ?? []
+  return (
+    <section className="agora-faixa" aria-label="Trabalhando agora">
+      {ativas.map((e) => {
+        const a = agentes.find((x) => x.id === e.agenteId)
+        if (!a) return null
+        const feitos = e.passos.filter((p) => p.estado === 'feito').length
+        const c = e.conversaId ?? conversas.find((x) => x.agenteId === a.id)?.id
+        return (
+          <div key={e.id} className="agora-item">
+            <button
+              type="button"
+              className="agora-abre"
+              onClick={() => c && vai(`/w/${ws}/c/${c}${e.threadId ? `/t/${e.threadId}` : ''}`)}
+            >
+              <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} agenteId={a.id} tamanho={34} />
+              <span className="item-textos">
+                <span className="item-nome">{e.titulo}</span>
+                <span className="item-sub papel-texto-ao-vivo">
+                  {a.nome} · {e.estado === 'na_fila' ? 'na fila' : `há ${duracao(e.criadoEm)}`}
+                  {e.passos.length ? ` · ${feitos} de ${e.passos.length} passos` : ''}
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="botao-icone"
+              aria-label={`Parar ${e.titulo}`}
+              title="Parar"
+              onClick={() => api.para(ws, e.id)}
+            >
+              <Icone nome="parar" tamanho={14} />
+            </button>
+          </div>
+        )
+      })}
+    </section>
   )
 }

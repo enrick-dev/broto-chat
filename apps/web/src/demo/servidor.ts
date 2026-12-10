@@ -22,6 +22,7 @@ import {
   type Memoria,
   type Mensagem,
   montaCaixa,
+  type Ordem,
   type PaginaWiki,
   type Parte,
   type Participante,
@@ -2692,6 +2693,60 @@ function trata(p: Pedido): [number, unknown] {
       if (r4 === 'tela' && r5) {
         exige(agente(r5))
         return [200, estadoTelaDemo(mq.id, r5)]
+      }
+      if (r4 === 'saude') {
+        if (mq.estado !== 'ligada') throw new ErroPedido(409, 'A máquina está desligada.')
+        const total = mq.sistema?.memoriaMb ?? 8192
+        const ativos = agentes.filter((a) => a.maquinaId === mq.id && a.estado !== 'parado').length
+        return [
+          200,
+          {
+            carga: Math.round((0.18 + ativos * 0.22 + Math.random() * 0.08) * 100) / 100,
+            memoriaUsadaMb: Math.round(total * (0.34 + ativos * 0.12)),
+            memoriaMb: total,
+            disco: { usadoGb: 41.2, totalGb: 120 },
+            ligadaHa: Math.round((agora() - (mq.ultimoSinal ?? agora()) + 3 * DIA) / 1000),
+            telas: agentes.filter((a) => a.maquinaId === mq.id).length,
+          },
+        ]
+      }
+      if (r4 === 'reiniciar') {
+        registra(
+          'maquina.reiniciada',
+          `Reiniciou ${mq.nome}`,
+          { tipo: 'pessoa', id: eu.id },
+          { maquinaId: mq.id },
+        )
+        return [200, { ok: true }]
+      }
+      if (r4 === 'registro') {
+        const dela = agentes.filter((a) => a.maquinaId === mq.id)
+        const acoes: [string, Ordem['tipo'], number][] = [
+          ['Abriu github.com/broto-chat/broto/pulls', 'navegador', 4],
+          ['Leu a página', 'pagina', 5],
+          ['Clicou em "Files changed"', 'pagina', 7],
+          ['Rodou: bun test', 'exec', 22],
+          ['Rodou: git status', 'exec', 31],
+          ['Apertou ctrl+l', 'teclado', 48],
+          ['Digitou 24 caracteres', 'teclado', 49],
+        ]
+        return [
+          200,
+          {
+            eventos: eventos.filter((e) => e.dados.maquinaId === mq.id),
+            ordens: dela.length
+              ? acoes.map(([resumo, tipo, min], i) => ({
+                  em: agora() - min * MIN,
+                  agenteId: dela[i % dela.length]?.id ?? null,
+                  tipo,
+                  resumo,
+                  ok: !(tipo === 'exec' && min === 22 && dela.length > 1),
+                  erro: null,
+                  ms: tipo === 'exec' ? 1800 + i * 300 : 240 + i * 40,
+                }))
+              : [],
+          },
+        ]
       }
       if (m === 'PATCH') {
         if (typeof b.nome === 'string' && b.nome.trim()) mq.nome = b.nome.trim()

@@ -1,92 +1,52 @@
-import {
-  CORES_BROTO,
-  type Conversa as Conv,
-  type Execucao,
-  NOME_EXPRESSAO,
-  type Participante,
-} from '@broto/tipos'
+import type { Conversa as Conv, Execucao, Participante } from '@broto/tipos'
 import { type ReactNode, useEffect, useState } from 'react'
-import { type Arquivo, api, type RotinaD } from '../api'
+import { api, type RotinaD } from '../api'
 import { vai } from '../rota'
 import { ouveAvisos, useEstado } from '../store'
-import { Broto, EscolheExpressao, reage } from '../ui/Broto'
+import { Broto } from '../ui/Broto'
 import { ESTADO_INFO, iniciais, quando } from '../ui/base'
 import { Icone } from '../ui/Icone'
-import { ModeloAgente, nomeDoModelo } from '../ui/Modelo'
-import { AcessoAba, Cerebro, Computador, MemoriaAba, RotinasDoAgente } from './Agente'
+import { nomeDoModelo } from '../ui/Modelo'
+import { Computador } from './Agente'
 import { ComputadorDoAgente, MiniaturaTela } from './Maquinas'
 
-type Sub = 'raiz' | 'aparencia' | 'cerebro' | 'acesso' | 'memoria' | 'rotinas' | 'computador'
+type Sub = 'raiz' | 'computador'
 
-const TITULOS: Record<Sub, string> = {
-  raiz: 'Agente',
-  aparencia: 'Aparência',
-  cerebro: 'Cérebro',
-  acesso: 'Permissões',
-  memoria: 'Memória',
-  rotinas: 'Rotinas',
-  computador: 'Computador',
-}
-
-/** Uma linha de ajuste: ícone, rótulo, valor à direita e a seta para a subpágina. */
+/** Uma linha de resumo: ícone, rótulo e valor; clicar leva à aba do perfil onde se muda. */
 function Linha({
   icone,
   rotulo,
   valor,
   onClick,
-  children,
 }: {
   icone: string
   rotulo: string
-  valor?: ReactNode
-  onClick?: () => void
-  children?: ReactNode
+  valor: ReactNode
+  onClick: () => void
 }) {
-  const conteudo = (
-    <>
+  return (
+    <button type="button" className="painel-linha" onClick={onClick}>
       <Icone nome={icone} tamanho={16} />
       <span className="linha-rotulo">{rotulo}</span>
       <span className="espaco" />
-      {children}
-      {valor !== undefined && <span className="linha-valor">{valor}</span>}
-      {onClick && <Icone nome="direita" tamanho={14} />}
-    </>
-  )
-  return onClick ? (
-    <button type="button" className="painel-linha" onClick={onClick}>
-      {conteudo}
+      <span className="linha-valor">{valor}</span>
+      <Icone nome="direita" tamanho={14} />
     </button>
-  ) : (
-    <div className="painel-linha">{conteudo}</div>
   )
 }
 
 /**
- * O painel à direita da conversa com um agente: quem ele é, o cérebro, a aparência e as regras.
- * Cada linha abre uma subpágina no próprio painel; a seta volta.
+ * O painel à direita da conversa com um agente: só para ver. Quem ele é, o que está fazendo, a
+ * tela ao vivo e o trabalho recente; mudar qualquer coisa é no perfil (cada linha leva à aba certa).
  */
 export function PainelAgente({ agenteId }: { agenteId: string }) {
   const ws = useEstado((e) => e.ws) as string
   const painel = useEstado((e) => e.painel)
   const agente = painel?.agentes.find((a) => a.id === agenteId)
   const [sub, setSub] = useState<Sub>('raiz')
-  const [nome, setNome] = useState(agente?.nome ?? '')
-  const [funcao, setFuncao] = useState(agente?.funcao ?? '')
-  const [instrucoes, setInstrucoes] = useState(agente?.instrucoes ?? '')
   const [rotinas, setRotinas] = useState<RotinaD[]>([])
   const [recentes, setRecentes] = useState<Execucao[]>([])
-  const [arquivos, setArquivos] = useState<Arquivo[] | null>(null)
   const [memorias, setMemorias] = useState(0)
-  const [salvo, setSalvo] = useState('')
-  const [previaExpr, setPreviaExpr] = useState<string | null>(null)
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: os campos seguem o agente quando ele muda de fora
-  useEffect(() => {
-    if (!agente) return
-    setNome(agente.nome)
-    setFuncao(agente.funcao)
-    setInstrucoes(agente.instrucoes)
-  }, [agente?.nome, agente?.funcao, agente?.instrucoes])
 
   useEffect(() => {
     const carrega = () => {
@@ -94,13 +54,9 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
         .agente(ws, agenteId)
         .then((d) => {
           setRotinas(d.rotinas)
-          setRecentes(d.execucoes.slice(0, 3))
+          setRecentes(d.execucoes.slice(0, 5))
         })
         .catch(() => {})
-      api
-        .arquivos(ws, agenteId)
-        .then(setArquivos)
-        .catch(() => setArquivos([]))
       api
         .memorias(ws, agenteId)
         .then((ms) => setMemorias(ms.filter((m) => m.estado === 'ativa').length))
@@ -118,22 +74,13 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
   }, [ws, agenteId])
 
   if (!agente || !painel) return null
-  const salva = async (d: Parameters<typeof api.mudaAgente>[2], campo: string) => {
-    try {
-      await api.mudaAgente(ws, agente.id, d)
-      setSalvo(campo)
-      setTimeout(() => setSalvo(''), 1400)
-    } catch {}
-  }
+  const perfil = (aba = '') => vai(`/w/${ws}/a/${agente.id}${aba ? `/${aba}` : ''}`)
   const liberados = painel.grupos.filter((g) => (agente.acessos[g.id] ?? 'nenhum') !== 'nenhum').length
-  const apps = Object.keys(agente.acessos).filter(
-    (k) => k.startsWith('app:') && agente.acessos[k] !== 'nenhum',
-  ).length
   const info = ESTADO_INFO[agente.estado]
   const maquina = painel.maquinas.find((m) => m.id === agente.maquinaId)
 
   return (
-    <aside className="painel-direito" aria-label={`Ajustes de ${agente.nome}`}>
+    <aside className="painel-direito" aria-label={agente.nome}>
       <header className="painel-topo">
         {sub !== 'raiz' ? (
           <button type="button" className="topo-botao" aria-label="Voltar" onClick={() => setSub('raiz')}>
@@ -142,50 +89,28 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
         ) : (
           <span className="topo-botao-vazio" />
         )}
-        <span className="painel-titulo centro">{TITULOS[sub]}</span>
-        <button
-          type="button"
-          className="topo-botao"
-          aria-label="Abrir o perfil completo"
-          title="Abrir o perfil completo"
-          onClick={() =>
-            vai(
-              `/w/${ws}/a/${agente.id}${sub === 'raiz' ? '' : `/${sub === 'aparencia' ? 'instrucoes' : sub}`}`,
-            )
-          }
-        >
-          <Icone nome="externo" tamanho={15} />
-        </button>
+        <span className="painel-titulo centro">{sub === 'raiz' ? 'Agente' : 'Computador'}</span>
+        <span className="topo-botao-vazio" />
       </header>
 
       <div className={`painel-rolagem ${sub !== 'raiz' ? 'painel-sub' : ''}`}>
         {sub === 'raiz' && (
           <>
             <div className="painel-identidade">
-              <button
-                type="button"
-                className="avatar-editavel"
-                aria-label="Mudar a aparência"
-                onClick={() => setSub('aparencia')}
-              >
-                <Broto
-                  cor={agente.cor}
-                  estado={agente.estado}
-                  expressao={agente.expressao}
-                  agenteId={agente.id}
-                  tamanho={128}
-                  seguir
-                  interativo
-                />
-                <span className="lapis">
-                  <Icone nome="lapis" tamanho={12} />
-                </span>
-              </button>
+              <Broto
+                cor={agente.cor}
+                estado={agente.estado}
+                expressao={agente.expressao}
+                agenteId={agente.id}
+                tamanho={128}
+                seguir
+                interativo
+              />
               <strong className="painel-nome">{agente.nome}</strong>
               <span className="discreto">{agente.funcao || 'Agente'}</span>
-              <span className={`selo-estado papel-texto-${info.papel}`}>
+              <span className={`selo-estado papel-texto-${agente.pausado ? 'neutro' : info.papel}`}>
                 <span className="ponto-selo" />
-                {info.texto}
+                {agente.pausado ? 'pausado' : info.texto}
               </span>
               {agente.atividade && agente.estado !== 'parado' && (
                 <span className="painel-atividade">{agente.atividade}</span>
@@ -213,151 +138,43 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
               </>
             )}
 
-            <p className="painel-grupo-titulo">Sobre</p>
-
-            <label className="campo-painel">
-              <span>Nome {salvo === 'nome' && <em className="salvo">salvo</em>}</span>
-              <input
-                value={nome}
-                onChange={(e) => setNome(e.target.value)}
-                onBlur={() => nome.trim() && nome !== agente.nome && salva({ nome: nome.trim() }, 'nome')}
-                maxLength={40}
-              />
-            </label>
-            <label className="campo-painel">
-              <span>Função {salvo === 'funcao' && <em className="salvo">salvo</em>}</span>
-              <input
-                value={funcao}
-                onChange={(e) => setFuncao(e.target.value)}
-                onBlur={() => funcao !== agente.funcao && salva({ funcao }, 'funcao')}
-                placeholder="Ex.: Pesquisa, Atendimento"
-                maxLength={80}
-              />
-            </label>
-            <label className="campo-painel">
-              <span>Como trabalha {salvo === 'instrucoes' && <em className="salvo">salvo</em>}</span>
-              <textarea
-                value={instrucoes}
-                onChange={(e) => setInstrucoes(e.target.value)}
-                onBlur={() => instrucoes !== agente.instrucoes && salva({ instrucoes }, 'instrucoes')}
-                rows={4}
-                placeholder="O que ele faz, o que evita e a quem pede ajuda."
-              />
-            </label>
-
-            <p className="painel-grupo-titulo">Cérebro</p>
-            <div className="painel-grupo">
-              <Linha icone="chip" rotulo="Modelo">
-                <ModeloAgente agente={agente} cheio />
-              </Linha>
-              <Linha
-                icone="ia"
-                rotulo="Reserva e esforço"
-                valor={
-                  agente.reserva
-                    ? nomeDoModelo(agente.reserva.provedor, agente.reserva.modelo)
-                    : 'sem reserva'
-                }
-                onClick={() => setSub('cerebro')}
-              />
-            </div>
-
             <div className="painel-grupo">
               <Linha
-                icone="paleta"
-                rotulo="Aparência"
-                valor={
-                  <>
-                    {NOME_EXPRESSAO[agente.expressao as keyof typeof NOME_EXPRESSAO] ?? 'Neutro'}
-                    <Broto cor={agente.cor} expressao={agente.expressao} tamanho={18} />
-                  </>
-                }
-                onClick={() => setSub('aparencia')}
+                icone="chip"
+                rotulo="Cérebro"
+                valor={nomeDoModelo(agente.provedor, agente.modelo)}
+                onClick={() => perfil('cerebro')}
               />
-            </div>
-
-            <p className="painel-grupo-titulo">Regras</p>
-            <div className="painel-grupo">
               <Linha
                 icone="escudo"
-                rotulo="Permissões"
-                valor={`${liberados} de ${painel.grupos.length}${apps ? ` · ${apps} apps` : ''}`}
-                onClick={() => setSub('acesso')}
+                rotulo="Acesso"
+                valor={`${liberados} de ${painel.grupos.length}`}
+                onClick={() => perfil('acesso')}
               />
               <Linha
                 icone="memoria"
                 rotulo="Memória"
                 valor={memorias || 'vazia'}
-                onClick={() => setSub('memoria')}
+                onClick={() => perfil('memoria')}
               />
               <Linha
                 icone="relogio"
                 rotulo="Rotinas"
                 valor={rotinas.length || 'nenhuma'}
-                onClick={() => setSub('rotinas')}
+                onClick={() => perfil('rotinas')}
               />
               <Linha
                 icone="computador"
                 rotulo="Computador"
-                valor={
-                  maquina
-                    ? `${maquina.nome} · ${maquina.estado === 'ligada' ? 'ligada' : 'desligada'}`
-                    : arquivos === null
-                      ? '…'
-                      : `só a pasta · ${arquivos.length} ${arquivos.length === 1 ? 'arquivo' : 'arquivos'}`
-                }
-                onClick={() => setSub('computador')}
+                valor={maquina ? maquina.nome : 'só a pasta'}
+                onClick={() => perfil('computador')}
               />
             </div>
+            <button type="button" className="botao botao-secundario painel-perfil" onClick={() => perfil()}>
+              <Icone nome="externo" tamanho={14} /> Abrir o perfil
+            </button>
           </>
         )}
-
-        {sub === 'aparencia' && (
-          <div className="aparencia">
-            <div className="aparencia-previa">
-              <Broto
-                cor={agente.cor}
-                expressao={previaExpr ?? agente.expressao}
-                agenteId={agente.id}
-                tamanho={128}
-                seguir
-                interativo
-              />
-            </div>
-            <p className="painel-grupo-titulo">Cor</p>
-            <fieldset className="cores-pontos" aria-label="Cor do Broto">
-              {CORES_BROTO.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  aria-label={c}
-                  aria-pressed={agente.cor === c}
-                  className={agente.cor === c ? 'sel' : ''}
-                  onClick={() => {
-                    salva({ cor: c }, 'cor')
-                    reage(agente.id, 'swirl')
-                  }}
-                >
-                  <span className={`ponto-cor cor-${c}`} />
-                </button>
-              ))}
-            </fieldset>
-            <p className="painel-grupo-titulo">Personalidade</p>
-            <EscolheExpressao
-              cor={agente.cor}
-              previa={setPreviaExpr}
-              valor={agente.expressao}
-              muda={(e) => {
-                salva({ expressao: e }, 'expressao')
-                reage(agente.id, e)
-              }}
-            />
-          </div>
-        )}
-        {sub === 'cerebro' && <Cerebro agente={agente} />}
-        {sub === 'acesso' && <AcessoAba agente={agente} />}
-        {sub === 'memoria' && <MemoriaAba agente={agente} />}
-        {sub === 'rotinas' && <RotinasDoAgente agente={agente} rotinas={rotinas} />}
         {sub === 'computador' && (
           <>
             <ComputadorDoAgente agente={agente} />
@@ -370,7 +187,6 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
   )
 }
 
-/** O painel à direita de um canal: descrição, agentes e pessoas. */
 export function PainelCanal({ conversa, participantes }: { conversa: Conv; participantes: Participante[] }) {
   const ws = useEstado((e) => e.ws) as string
   const painel = useEstado((e) => e.painel)

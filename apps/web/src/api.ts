@@ -17,11 +17,13 @@ import type {
   Maquina,
   Memoria,
   Mensagem,
+  OrdemRegistrada,
   PaginaWiki,
   Participante,
   Pessoa,
   PROVEDORES,
   Preferencias,
+  RespostaSaude,
   Rotina,
   Sessao,
   Tarefa,
@@ -334,6 +336,10 @@ export const api = {
   mudaMaquina: (ws: string, id: string, d: { nome: string }) =>
     pede<Maquina>('PATCH', w(ws, `/maquinas/${id}`), d),
   apagaMaquina: (ws: string, id: string) => pede('DELETE', w(ws, `/maquinas/${id}`)),
+  saudeMaquina: (ws: string, id: string) => pede<RespostaSaude>('GET', w(ws, `/maquinas/${id}/saude`)),
+  reiniciaMaquina: (ws: string, id: string) => pede('POST', w(ws, `/maquinas/${id}/reiniciar`)),
+  registroMaquina: (ws: string, id: string) =>
+    pede<{ eventos: Evento[]; ordens: OrdemRegistrada[] }>('GET', w(ws, `/maquinas/${id}/registro`)),
   estadoTela: (ws: string, maquina: string, agente: string) =>
     pede<EstadoTela>('GET', w(ws, `/maquinas/${maquina}/tela/${agente}`)),
   /** foto da tela (miniatura); o ao vivo vai por WebSocket */

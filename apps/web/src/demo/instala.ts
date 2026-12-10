@@ -111,8 +111,10 @@ estilo.textContent = `
 .leitor pre{font:13px/1.55 var(--fonte-codigo);background:var(--elevada);padding:14px;border-radius:10px;overflow:auto;white-space:pre}
 .leitor-tabela{overflow-x:auto}.leitor table{border-collapse:collapse;width:100%;font-size:14px}
 .leitor th,.leitor td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--linha)}.leitor td:not(:first-child){font-variant-numeric:tabular-nums}
-.demo-selo{position:fixed;z-index:999;left:50%;top:10px;transform:translateX(-50%);font:12px/1 var(--fonte-texto);color:var(--texto-suave);background:var(--elevada);border:1px solid var(--linha);border-radius:999px;padding:7px 12px;pointer-events:none;transition:opacity .6s}
-@media (max-width:64rem){.demo-selo{top:66px;max-width:calc(100vw - 32px);text-align:center;line-height:1.3}}
+.demo-selo{position:fixed;z-index:999;left:50%;top:8px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;font:12px/1.3 var(--fonte-texto);color:var(--texto-suave);background:var(--elevada);border:1px solid var(--linha);border-radius:999px;padding:5px 6px 5px 12px;box-shadow:0 6px 20px rgb(0 0 0/.3);transition:opacity .4s}
+.demo-selo button{width:22px;height:22px;border:0;border-radius:50%;background:transparent;color:inherit;font-size:16px;line-height:1;cursor:pointer}
+.demo-selo button:hover{background:color-mix(in srgb,var(--texto) 10%,transparent)}
+@media (max-width:64rem){.demo-selo{top:6px;max-width:calc(100vw - 24px)}}
 `
 document.head.append(estilo)
 
@@ -172,16 +174,26 @@ document.addEventListener(
 
 // ---- selo de demonstração
 
+// no topo e com um x: nunca cobre um botão, e quem já leu fecha
 window.addEventListener('load', () => {
   const selo = document.createElement('div')
   selo.className = 'demo-selo'
-  selo.textContent = 'Demonstração: dados de exemplo, tudo roda no seu navegador'
-  document.body.append(selo)
-  setTimeout(() => {
+  selo.setAttribute('role', 'status')
+  const texto = document.createElement('span')
+  texto.textContent = 'Demonstração: dados de exemplo, tudo roda no seu navegador'
+  const fecha = document.createElement('button')
+  fecha.type = 'button'
+  fecha.textContent = '×'
+  fecha.setAttribute('aria-label', 'Fechar o aviso')
+  const some = () => {
     selo.style.opacity = '0'
-  }, 7000)
-  setTimeout(() => selo.remove(), 8000)
+    setTimeout(() => selo.remove(), 400)
+  }
+  fecha.addEventListener('click', some)
+  selo.append(texto, fecha)
+  document.body.append(selo)
+  setTimeout(some, 6000)
 })
 
-// para conferir telas por automação: window.__vai('/w/broto/loja')
+// para conferir telas por automação: window.__vai('/w/broto/agentes')
 ;(window as unknown as { __vai: typeof vai }).__vai = vai

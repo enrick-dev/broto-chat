@@ -95,8 +95,13 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
         <div className="perfil-textos">
           <h1>{agente.nome}</h1>
           <p>
-            {agente.funcao || 'Agente'} · <span className={`papel-texto-${info.papel}`}>{info.texto}</span>
-            {agente.estado !== 'parado' && agente.estado !== 'dormindo' && (
+            {agente.funcao || 'Agente'} ·{' '}
+            {agente.pausado ? (
+              <span className="discreto">pausado</span>
+            ) : (
+              <span className={`papel-texto-${info.papel}`}>{info.texto}</span>
+            )}
+            {!agente.pausado && agente.estado !== 'parado' && agente.estado !== 'dormindo' && (
               <span className="discreto"> há {duracao(agente.estadoDesde)}</span>
             )}
           </p>
@@ -121,21 +126,32 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
             <div className="menu">
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   setMenu(false)
-                  vai(`/w/${ws}/a/${id}/instrucoes`)
+                  await api.mudaAgente(ws, agente.id, { pausado: !agente.pausado })
                 }}
               >
-                <Icone nome="arquivo" tamanho={15} /> Editar instruções
+                <Icone nome={agente.pausado ? 'play' : 'pausa'} tamanho={15} />{' '}
+                {agente.pausado ? `Voltar a ligar ${agente.nome}` : `Pausar ${agente.nome}`}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setMenu(false)
+                  const d = await api.duplica(ws, agente.id)
+                  vai(`/w/${ws}/a/${d.agente.id}`)
+                }}
+              >
+                <Icone nome="duplicar" tamanho={15} /> Duplicar
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setMenu(false)
-                  vai(`/w/${ws}/a/${id}/computador`)
+                  exportaAgente(agente)
                 }}
               >
-                <Icone nome="computador" tamanho={15} /> Abrir computador
+                <Icone nome="download" tamanho={15} /> Exportar (.json)
               </button>
               {painel.cargo !== 'membro' && (
                 <button
@@ -173,6 +189,18 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
           </button>
         ))}
       </nav>
+      {agente.pausado && (
+        <p className="aviso-faixa">
+          <Icone nome="pausa" tamanho={15} /> {agente.nome} está pausado: não responde nem roda rotinas.
+          <button
+            type="button"
+            className="link-botao"
+            onClick={() => api.mudaAgente(ws, agente.id, { pausado: false })}
+          >
+            Voltar a ligar
+          </button>
+        </p>
+      )}
       {aba === 'visao' && <Visao agente={agente} execucoes={execucoes} uso={uso} />}
       {aba === 'instrucoes' && <Instrucoes agente={agente} />}
       {aba === 'memoria' && <MemoriaAba agente={agente} />}
@@ -257,40 +285,54 @@ function Visao({
           <p className="discreto">execuções · {(uso.entrada + uso.saida).toLocaleString('pt-BR')} tokens</p>
         </section>
         <section className="cartao">
-          <h2>Pode usar</h2>
-          <ul className="lista-simples">
-            {Object.entries(agente.acessos)
-              .filter(([, v]) => v !== 'nenhum')
-              .map(([g, v]) => {
-                const app = g.startsWith('app:')
-                  ? painel.conexoes.find((c) => c.id === g.slice(4))
-                  : undefined
-                const grupo = painel.grupos.find((x) => x.id === g)
-                return [g, v, app ? app.nome : (grupo?.nome ?? g), app ? 'tomada' : 'ok'] as const
-              })
-              .filter(([g, , nome]) => !(g.startsWith('app:') && nome === g))
-              .map(([g, v, nome, icone]) => (
-                <li key={g}>
-                  <Icone nome={icone} tamanho={15} />
-                  <span className="item-nome">{nome}</span>
-                  <span className="espaco" />
-                  <Etiqueta papel={v === 'escrever' ? 'pronto' : 'neutro'}>
-                    {v === 'escrever' ? 'ler e escrever' : 'ler'}
-                  </Etiqueta>
-                </li>
-              ))}
-          </ul>
+          <h2>Acesso</h2>
+          <p className="discreto">
+            {painel.grupos.filter((g) => (agente.acessos[g.id] ?? 'nenhum') !== 'nenhum').length} de{' '}
+            {painel.grupos.length} ferramentas
+            {(() => {
+              const n = Object.entries(agente.acessos).filter(
+                ([k, v]) => k.startsWith('app:') && v !== 'nenhum',
+              ).length
+              return n ? ` · ${n} ${n === 1 ? 'app' : 'apps'}` : ''
+            })()}
+            {agente.sitesLiberados ? ` · ${agente.sitesLiberados.length} sites liberados` : ''}
+          </p>
           <button
             type="button"
             className="link-botao pequeno"
             onClick={() => vai(`/w/${ws}/a/${agente.id}/acesso`)}
           >
-            Mudar acesso
+            Ver e mudar
           </button>
         </section>
       </div>
     </div>
   )
+}
+
+/** Baixa o agente como JSON (para importar em outro workspace, em Novo agente). */
+export function exportaAgente(a: Ag) {
+  const dados = {
+    formato: 'broto.chat/agente/1',
+    nome: a.nome,
+    funcao: a.funcao,
+    cor: a.cor,
+    expressao: a.expressao,
+    instrucoes: a.instrucoes,
+    provedor: a.provedor,
+    modelo: a.modelo,
+    esforco: a.esforco,
+    reserva: a.reserva,
+    acessos: Object.fromEntries(Object.entries(a.acessos).filter(([k]) => !k.startsWith('app:'))),
+    sitesLiberados: a.sitesLiberados,
+    limiteMensal: a.limiteMensal,
+  }
+  const url = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${a.nome.toLowerCase().replace(/[^\p{L}\d]+/gu, '-')}.broto.json`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function Salvar({ salvando, salvo, erro }: { salvando: boolean; salvo: boolean; erro: string }) {
@@ -375,6 +417,7 @@ export function Instrucoes({ agente }: { agente: Ag }) {
             </button>
           ))}
         </section>
+        <Versoes agente={agente} usa={setTexto} />
         <section className="cartao">
           <h2>Identidade</h2>
           <Campo rotulo="Nome">
@@ -504,6 +547,7 @@ export function AcessoAba({ agente }: { agente: Ag }) {
         )}
       </section>
       <div className="coluna">
+        <SitesLiberados agente={agente} />
         <section className="cartao">
           <h2>Aprovações</h2>
           <p className="discreto">{regra ? textoRegra[regra] : ''}</p>
@@ -658,20 +702,167 @@ export function Cerebro({ agente }: { agente: Ag }) {
               )}
           </select>
         </section>
+        <LimiteDeGasto agente={agente} />
         <Principal agente={agente} />
-        <section className="cartao">
-          <h2>Chaves</h2>
-          <p className="discreto">Chaves de API ficam cifradas no seu computador.</p>
-          <button
-            type="button"
-            className="link-botao pequeno"
-            onClick={() => vai(`/w/${ws}/ajustes/provedores`)}
-          >
-            Abrir provedores
-          </button>
-        </section>
       </div>
     </div>
+  )
+}
+
+/** As instruções de antes: ver e trazer de volta para o editor (salvar é com o botão). */
+function Versoes({ agente, usa }: { agente: Ag; usa: (t: string) => void }) {
+  const ws = useEstado((e) => e.ws) as string
+  const [lista, setLista] = useState<{ em: number; por: string; instrucoes: string }[] | null>(null)
+  const [aberta, setAberta] = useState<number | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: recarrega quando as instruções mudam
+  useEffect(() => {
+    api
+      .versoes(ws, agente.id)
+      .then(setLista)
+      .catch(() => setLista([]))
+  }, [ws, agente.id, agente.instrucoes])
+  if (!lista?.length) return null
+  return (
+    <section className="cartao">
+      <h2>Versões anteriores</h2>
+      <ul className="lista-versoes">
+        {lista.slice(0, 8).map((v, i) => (
+          <li key={v.em}>
+            <button type="button" className="linha-config" onClick={() => setAberta(aberta === i ? null : i)}>
+              <Icone nome="historico" tamanho={15} />
+              <span className="item-textos">
+                <span className="item-nome">{quando(v.em)}</span>
+                <span className="item-sub">antes da mudança de {v.por}</span>
+              </span>
+              <Icone nome={aberta === i ? 'cima' : 'baixo'} tamanho={14} />
+            </button>
+            {aberta === i && (
+              <div className="versao-aberta">
+                <pre>{v.instrucoes || '(vazio)'}</pre>
+                <Botao pequeno tipo="secundario" icone="desfazer" onClick={() => usa(v.instrucoes)}>
+                  Trazer para o editor
+                </Botao>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** Teto de gasto do mês deste agente: passou, ele para e avisa. */
+function LimiteDeGasto({ agente }: { agente: Ag }) {
+  const { salva, estado } = useSalva(agente)
+  const [valor, setValor] = useState(agente.limiteMensal === null ? '' : String(agente.limiteMensal))
+  const n = Number(valor.replace(',', '.'))
+  const valido = valor === '' || (Number.isFinite(n) && n > 0)
+  const mudou = valor === '' ? agente.limiteMensal !== null : n !== agente.limiteMensal
+  return (
+    <section className="cartao">
+      <div className="cartao-topo">
+        <h2>Limite de gasto</h2>
+        <Salvar {...estado} />
+      </div>
+      <p className="discreto">Por mês, em dólares. Ao chegar nele, {agente.nome} para e avisa na conversa.</p>
+      <form
+        className="linha"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (valido) salva({ limiteMensal: valor === '' ? null : n })
+        }}
+      >
+        <span className="prefixo-campo">US$</span>
+        <input
+          inputMode="decimal"
+          value={valor}
+          onChange={(e) => setValor(e.target.value)}
+          placeholder="sem limite"
+          className="campo-curto"
+          aria-label="Limite por mês em dólares"
+          aria-invalid={!valido}
+        />
+        {mudou && (
+          <Botao pequeno type="submit" disabled={!valido}>
+            Salvar
+          </Botao>
+        )}
+      </form>
+    </section>
+  )
+}
+
+/** Os sites que o navegador e a internet do agente podem abrir; vazio = qualquer um. */
+function SitesLiberados({ agente }: { agente: Ag }) {
+  const { salva, estado } = useSalva(agente)
+  const [novo, setNovo] = useState('')
+  const sites = agente.sitesLiberados
+  const adiciona = () => {
+    const d = novo
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/.*$/, '')
+    if (!d) return
+    salva({ sitesLiberados: [...new Set([...(sites ?? []), d])] })
+    setNovo('')
+  }
+  return (
+    <section className="cartao">
+      <div className="cartao-topo">
+        <h2>Sites</h2>
+        <Salvar {...estado} />
+      </div>
+      <Segmentado
+        rotulo="Que sites pode abrir"
+        valor={sites === null ? 'todos' : 'lista'}
+        opcoes={[
+          { valor: 'todos', texto: 'Qualquer site' },
+          { valor: 'lista', texto: 'Só estes' },
+        ]}
+        muda={(v) => salva({ sitesLiberados: v === 'todos' ? null : (sites ?? []) })}
+      />
+      {sites !== null && (
+        <>
+          <ul className="lista-simples">
+            {sites.map((d) => (
+              <li key={d}>
+                <Icone nome="globo" tamanho={15} />
+                <span className="item-nome">{d}</span>
+                <span className="espaco" />
+                <button
+                  type="button"
+                  className="botao-icone"
+                  aria-label={`Tirar ${d}`}
+                  onClick={() => salva({ sitesLiberados: sites.filter((x) => x !== d) })}
+                >
+                  <Icone nome="x" tamanho={15} />
+                </button>
+              </li>
+            ))}
+            {sites.length === 0 && <li className="discreto">Nenhum: o agente não abre site nenhum.</li>}
+          </ul>
+          <form
+            className="linha"
+            onSubmit={(e) => {
+              e.preventDefault()
+              adiciona()
+            }}
+          >
+            <input
+              value={novo}
+              onChange={(e) => setNovo(e.target.value)}
+              placeholder="github.com"
+              aria-label="Domínio para liberar"
+            />
+            <Botao pequeno type="submit" disabled={!novo.trim()}>
+              Liberar
+            </Botao>
+          </form>
+          <p className="discreto pequeno">Vale para subdomínios (api.github.com entra com github.com).</p>
+        </>
+      )}
+    </section>
   )
 }
 

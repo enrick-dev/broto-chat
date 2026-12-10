@@ -1,24 +1,44 @@
-import { type AjustesWorkspace, custo, type Evento, type Provedor } from '@broto/tipos'
+import { type AjustesWorkspace, custo, type Evento, type Provedor, temPreco } from '@broto/tipos'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type Provedores, type UsoDia } from '../api'
 import { vai } from '../rota'
 import { recarrega, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
-import { Botao, Etiqueta, Interruptor, iniciais, quando, Segmentado } from '../ui/base'
+import { Botao, Etiqueta, Interruptor, quando, Segmentado } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { nomeDoModelo } from '../ui/Modelo'
 import { PaginaComNav } from '../ui/Pagina'
 import { AppsSecao } from './Apps'
+import { AvatarPessoa, ContaSecao, Linha, NotificacoesSecao, PessoasSecao, WorkspaceSecao } from './Conta'
 import { CofreSecao, MaquinasSecao } from './Maquinas'
 
-const SECOES: [string, string, string][] = [
-  ['geral', 'Geral', 'ajustes'],
-  ['provedores', 'Provedores de IA', 'ia'],
-  ['apps', 'Apps conectados', 'tomada'],
-  ['maquinas', 'Máquinas', 'computador'],
-  ['cofre', 'Cofre', 'cadeado'],
-  ['pessoas', 'Pessoas', 'pessoas'],
-  ['auditoria', 'Auditoria', 'historico'],
+const GRUPOS: { titulo?: string; itens: [string, string, string][] }[] = [
+  {
+    titulo: 'Você',
+    itens: [
+      ['conta', 'Sua conta', 'usuario'],
+      ['notificacoes', 'Notificações', 'sino'],
+    ],
+  },
+  {
+    titulo: 'Agentes',
+    itens: [
+      ['geral', 'Geral', 'ajustes'],
+      ['provedores', 'Provedores de IA', 'ia'],
+      ['apps', 'Apps conectados', 'tomada'],
+      ['maquinas', 'Máquinas', 'computador'],
+      ['cofre', 'Cofre', 'cadeado'],
+      ['uso', 'Uso e custo', 'grafico'],
+    ],
+  },
+  {
+    titulo: 'Time',
+    itens: [
+      ['pessoas', 'Pessoas', 'pessoas'],
+      ['auditoria', 'Auditoria', 'historico'],
+      ['workspace', 'Workspace', 'grade'],
+    ],
+  },
 ]
 
 export type Tema = 'sistema' | 'escuro' | 'claro'
@@ -34,26 +54,32 @@ export const temaSalvo = (): Tema => {
   }
 }
 
-export function Ajustes({ secao }: { secao: string }) {
+export function Ajustes({ secao, raiz = false }: { secao: string; raiz?: boolean }) {
   const ws = useEstado((e) => e.ws) as string
   return (
     <PaginaComNav
       titulo="Configurações"
       atual={secao}
+      raiz={raiz}
       ir={(k) => vai(`/w/${ws}/ajustes/${k}`)}
-      grupos={[
-        { itens: SECOES.slice(0, 5).map(([k, t, i]) => ({ chave: k, rotulo: t, icone: i })) },
-        { titulo: 'Time', itens: SECOES.slice(5).map(([k, t, i]) => ({ chave: k, rotulo: t, icone: i })) },
-      ]}
+      voltar={() => vai(`/w/${ws}/ajustes`)}
+      grupos={GRUPOS.map((g) => ({
+        ...(g.titulo ? { titulo: g.titulo } : {}),
+        itens: g.itens.map(([k, t, i]) => ({ chave: k, rotulo: t, icone: i })),
+      }))}
     >
       <div className="ajustes-conteudo">
+        {secao === 'conta' && <ContaSecao />}
+        {secao === 'notificacoes' && <NotificacoesSecao />}
         {secao === 'geral' && <Geral />}
         {secao === 'provedores' && <ProvedoresSecao />}
         {secao === 'apps' && <AppsSecao />}
         {secao === 'maquinas' && <MaquinasSecao />}
         {secao === 'cofre' && <CofreSecao />}
-        {secao === 'pessoas' && <Pessoas />}
+        {secao === 'uso' && <Uso />}
+        {secao === 'pessoas' && <PessoasSecao />}
         {secao === 'auditoria' && <Auditoria />}
+        {secao === 'workspace' && <WorkspaceSecao />}
       </div>
     </PaginaComNav>
   )
@@ -70,18 +96,6 @@ const NOME_FUSO: Record<string, string> = {
   'America/Noronha': 'Fernando de Noronha',
   'Europe/Lisbon': 'Lisboa',
   UTC: 'UTC',
-}
-
-function Linha({ titulo, texto, children }: { titulo: string; texto: string; children: React.ReactNode }) {
-  return (
-    <div className="linha-ajuste">
-      <div className="item-textos">
-        <span className="item-nome">{titulo}</span>
-        <span className="item-sub">{texto}</span>
-      </div>
-      {children}
-    </div>
-  )
 }
 
 function Geral() {
@@ -105,12 +119,11 @@ function Geral() {
     <>
       <header className="ajustes-topo">
         <h2>Geral</h2>
-        <p className="discreto">Vale para todo o {ws.nome}.</p>
       </header>
       {erro && <p className="erro-texto">{erro}</p>}
       <section className="grupo-ajustes">
         <h3>Identidade</h3>
-        <div className="cartao lista-ajustes">
+        <div className="lista-ajustes">
           <Linha titulo="Nome do workspace" texto="Aparece no topo da lista.">
             <form
               className="linha"
@@ -181,7 +194,7 @@ function Geral() {
       </section>
       <section className="grupo-ajustes">
         <h3>Agentes</h3>
-        <div className="cartao lista-ajustes">
+        <div className="lista-ajustes">
           <Linha titulo="Aprovações" texto="O que pede o seu ok antes de acontecer.">
             <select
               value={ws.ajustes.aprovacoes}
@@ -259,7 +272,7 @@ function CerebroPadrao({ provedores: p }: { provedores: Provedores | null }) {
   return (
     <section className="grupo-ajustes">
       <h3>Para agentes novos</h3>
-      <div className="cartao lista-ajustes">
+      <div className="lista-ajustes">
         <Linha titulo="Cérebro padrão" texto="O que um agente novo já traz. Cada um pode trocar depois.">
           <span className="linha">
             <select
@@ -332,12 +345,14 @@ function ProvedoresSecao() {
     <>
       <header className="ajustes-topo">
         <h2>Provedores de IA</h2>
-        <p className="discreto">Quem pensa pelos agentes. Os locais rodam na sua máquina, sem nuvem.</p>
       </header>
+      <p className="discreto pequeno margem-baixo">
+        Quem pensa pelos agentes. Os locais rodam na sua máquina, sem nuvem.
+      </p>
       <CerebroPadrao provedores={p} />
       <section className="grupo-ajustes">
         <h3>Na sua máquina</h3>
-        <div className="cartao lista-ajustes">
+        <div className="lista-ajustes">
           <Linha
             titulo="Ollama"
             texto={
@@ -367,7 +382,7 @@ function ProvedoresSecao() {
       <section className="grupo-ajustes">
         <h3>Chaves</h3>
         {erro && <p className="erro-texto">{erro}</p>}
-        <div className="cartao lista-ajustes">
+        <div className="lista-ajustes">
           {p?.segredos.map((s) => {
             const [nome, texto] = NOMES[s.nome] ?? [s.nome, '']
             return (
@@ -442,38 +457,11 @@ function ProvedoresSecao() {
   )
 }
 
-function Pessoas() {
-  const painel = useEstado((e) => e.painel)
-  if (!painel) return null
-  return (
-    <>
-      <header className="ajustes-topo">
-        <h2>Pessoas</h2>
-        <p className="discreto">Quem faz parte do {painel.workspace.nome}.</p>
-      </header>
-      <div className="cartao lista-ajustes">
-        {painel.membros.map((m) => (
-          <div key={m.id} className="linha-ajuste linha-pessoa">
-            <span className="avatar-pessoa">{iniciais(m.nome)}</span>
-            <div className="item-textos">
-              <span className="item-nome">{m.nome}</span>
-              <span className="item-sub">{m.email}</span>
-            </div>
-            <Etiqueta papel={m.cargo === 'dono' ? 'ia' : 'neutro'}>{m.cargo}</Etiqueta>
-          </div>
-        ))}
-      </div>
-      <p className="discreto pequeno">
-        Convites por e-mail chegam numa próxima versão. Por enquanto, cada pessoa cria a conta e o dono
-        adiciona.
-      </p>
-    </>
-  )
-}
-
 export function Uso() {
   const ws = useEstado((e) => e.ws) as string
+  const painel = useEstado((e) => e.painel)
   const agentes = useEstado((e) => e.painel?.agentes) ?? []
+  const precos = painel?.workspace.ajustes.precos ?? {}
   const [dias, setDias] = useState(7)
   const [uso, setUso] = useState<Awaited<ReturnType<typeof api.uso>>>([])
   const [diario, setDiario] = useState<UsoDia[]>([])
@@ -491,7 +479,7 @@ export function Uso() {
   // custo estimado com o cérebro atual de cada agente; null quando o modelo não tem preço
   const custoDe = (agenteId: string, entrada: number, saida: number) => {
     const a = agenteDe(agenteId)
-    return a ? custo(a.provedor, a.modelo, entrada, saida) : null
+    return a ? custo(a.provedor, a.modelo, entrada, saida, precos) : null
   }
   const total = uso.reduce((s, u) => s + u.entrada + u.saida, 0)
   const execucoes = uso.reduce((s, u) => s + u.execucoes, 0)
@@ -532,17 +520,44 @@ export function Uso() {
     <>
       <header className="ajustes-topo">
         <h2>Uso e custo</h2>
-        <Segmentado
-          rotulo="Período"
-          valor={String(dias)}
-          opcoes={[
-            { valor: '1', texto: 'Hoje' },
-            { valor: '7', texto: '7 dias' },
-            { valor: '30', texto: '30 dias' },
-          ]}
-          muda={(v) => setDias(Number(v))}
-        />
+        <span className="linha">
+          <Segmentado
+            rotulo="Período"
+            valor={String(dias)}
+            opcoes={[
+              { valor: '1', texto: 'Hoje' },
+              { valor: '7', texto: '7 dias' },
+              { valor: '30', texto: '30 dias' },
+            ]}
+            muda={(v) => setDias(Number(v))}
+          />
+          <Botao
+            pequeno
+            tipo="fantasma"
+            icone="download"
+            disabled={!diario.length}
+            onClick={() =>
+              baixaCsv(`uso-${dias}-dias.csv`, [
+                ['dia', 'agente', 'execucoes', 'tokens_entrada', 'tokens_saida', 'custo_usd'],
+                ...diario.map((d) => {
+                  const c = custoDe(d.agenteId, d.entrada, d.saida)
+                  return [
+                    d.dia,
+                    agenteDe(d.agenteId)?.nome ?? d.agenteId,
+                    d.execucoes,
+                    d.entrada,
+                    d.saida,
+                    c === null ? '' : c.toFixed(4),
+                  ]
+                }),
+              ])
+            }
+          >
+            CSV
+          </Botao>
+        </span>
       </header>
+      <TetoDoMes />
       <div className="grade-numeros tres">
         <div className="cartao">
           <p className="numero-grande">{dinheiro(custoTotal)}</p>
@@ -588,7 +603,7 @@ export function Uso() {
           </div>
         </section>
       )}
-      <div className="cartao lista-ajustes">
+      <div className="lista-ajustes">
         {uso.length === 0 && <p className="discreto">Nenhum uso no período.</p>}
         {[...uso]
           .sort((a, b) => b.entrada + b.saida - (a.entrada + a.saida))
@@ -618,11 +633,182 @@ export function Uso() {
             )
           })}
       </div>
+      <PrecosProprios />
       <p className="discreto pequeno">
         Estimativa pelo preço de tabela por milhão de tokens e pelo cérebro atual de cada agente. Ollama e a
         demonstração rodam no seu computador e custam zero. A conta real é a do seu provedor.
       </p>
     </>
+  )
+}
+
+/** Baixa linhas como CSV (separado por vírgula, com aspas quando precisa). */
+export function baixaCsv(nome: string, linhas: (string | number)[][]) {
+  const txt = linhas
+    .map((l) =>
+      l.map((v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v))).join(','),
+    )
+    .join('\n')
+  const url = URL.createObjectURL(new Blob([`\ufeff${txt}`], { type: 'text/csv;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nome
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** O teto do mês do time: passou, os agentes param até alguém aumentar. */
+function TetoDoMes() {
+  const painel = useEstado((e) => e.painel)
+  const [valor, setValor] = useState(
+    painel?.workspace.ajustes.tetoMensal ? String(painel.workspace.ajustes.tetoMensal) : '',
+  )
+  const [gasto, setGasto] = useState<number | null>(null)
+  const ws = painel?.workspace
+  useEffect(() => {
+    if (!ws) return
+    const inicio = new Date()
+    inicio.setDate(1)
+    const dias = Math.max(1, Math.ceil((Date.now() - inicio.setHours(0, 0, 0, 0)) / 86_400_000))
+    api
+      .uso(ws.id, dias)
+      .then((u) =>
+        setGasto(
+          u.reduce((s, x) => {
+            const a = painel?.agentes.find((y) => y.id === x.agenteId)
+            return s + (a ? (custo(a.provedor, a.modelo, x.entrada, x.saida, ws.ajustes.precos) ?? 0) : 0)
+          }, 0),
+        ),
+      )
+      .catch(() => {})
+  }, [ws, painel?.agentes])
+  if (!painel || !ws) return null
+  const teto = ws.ajustes.tetoMensal
+  const pode = painel.cargo !== 'membro'
+  const n = Number(valor.replace(',', '.'))
+  const valido = valor === '' || (Number.isFinite(n) && n > 0)
+  const mudou = valor === '' ? teto !== null : n !== teto
+  const parte = teto && gasto !== null ? Math.min(100, (gasto / teto) * 100) : 0
+  return (
+    <section className="cartao teto-mes">
+      <div className="linha">
+        <span className="item-textos">
+          <span className="item-nome">Teto do mês</span>
+          <span className="item-sub">
+            {gasto === null ? '…' : `US$ ${gasto.toFixed(2)} gastos neste mês`}
+            {teto ? ` de US$ ${teto.toFixed(2)}` : ' · sem teto'}
+          </span>
+        </span>
+        <span className="espaco" />
+        <form
+          className="linha"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (!valido) return
+            await api.ajusta(ws.id, { ajustes: { tetoMensal: valor === '' ? null : n } })
+            await recarrega()
+          }}
+        >
+          <span className="prefixo-campo">US$</span>
+          <input
+            inputMode="decimal"
+            value={valor}
+            disabled={!pode}
+            onChange={(e) => setValor(e.target.value)}
+            placeholder="sem teto"
+            aria-label="Teto do mês em dólares"
+            aria-invalid={!valido}
+            className="campo-curto"
+          />
+          {mudou && pode && (
+            <Botao pequeno type="submit" disabled={!valido}>
+              Salvar
+            </Botao>
+          )}
+        </form>
+      </div>
+      {teto ? (
+        <div className={`barra-uso ${parte >= 90 ? 'quase' : ''}`} aria-hidden="true">
+          <span style={{ width: `${parte}%` }} />
+        </div>
+      ) : null}
+      <p className="discreto pequeno">
+        Ao chegar no teto, os agentes param e avisam. Cada agente pode ter o próprio limite no perfil.
+      </p>
+    </section>
+  )
+}
+
+/** Preço por milhão de tokens dos modelos que o broto.chat não conhece. */
+function PrecosProprios() {
+  const painel = useEstado((e) => e.painel)
+  const [edita, setEdita] = useState<Record<string, { entrada: string; saida: string }>>({})
+  if (!painel) return null
+  const ws = painel.workspace
+  const precos = ws.ajustes.precos
+  const modelos = [
+    ...new Set(painel.agentes.filter((a) => !temPreco(a.provedor, a.modelo)).map((a) => a.modelo)),
+  ]
+  if (!modelos.length) return null
+  const pode = painel.cargo !== 'membro'
+  return (
+    <section className="grupo-ajustes">
+      <h3>Preço dos modelos sem tabela</h3>
+      <div className="lista-ajustes">
+        {modelos.map((m) => {
+          const atual = precos[m]
+          const e = edita[m] ?? {
+            entrada: atual ? String(atual.entrada) : '',
+            saida: atual ? String(atual.saida) : '',
+          }
+          const num = (v: string) => Number(v.replace(',', '.'))
+          const ok = e.entrada !== '' && e.saida !== '' && num(e.entrada) >= 0 && num(e.saida) >= 0
+          return (
+            <form
+              key={m}
+              className="linha-ajuste"
+              onSubmit={async (ev) => {
+                ev.preventDefault()
+                if (!ok) return
+                await api.ajusta(ws.id, {
+                  ajustes: { precos: { ...precos, [m]: { entrada: num(e.entrada), saida: num(e.saida) } } },
+                })
+                await recarrega()
+                setEdita(({ [m]: _, ...resto }) => resto)
+              }}
+            >
+              <div className="item-textos">
+                <span className="item-nome">{m}</span>
+                <span className="item-sub">US$ por milhão de tokens (entrada / saída)</span>
+              </div>
+              <input
+                inputMode="decimal"
+                className="campo-curto"
+                value={e.entrada}
+                disabled={!pode}
+                placeholder="entrada"
+                aria-label={`Preço de entrada de ${m}`}
+                onChange={(x) => setEdita((d) => ({ ...d, [m]: { ...e, entrada: x.target.value } }))}
+              />
+              <input
+                inputMode="decimal"
+                className="campo-curto"
+                value={e.saida}
+                disabled={!pode}
+                placeholder="saída"
+                aria-label={`Preço de saída de ${m}`}
+                onChange={(x) => setEdita((d) => ({ ...d, [m]: { ...e, saida: x.target.value } }))}
+              />
+              {edita[m] && pode && (
+                <Botao pequeno type="submit" disabled={!ok}>
+                  Salvar
+                </Botao>
+              )}
+            </form>
+          )
+        })}
+      </div>
+    </section>
   )
 }
 
@@ -665,12 +851,15 @@ function Auditoria() {
   const painel = useEstado((e) => e.painel)
   const [eventos, setEventos] = useState<Evento[]>([])
   const [grupo, setGrupo] = useState('tudo')
+  const [periodo, setPeriodo] = useState('30')
+  const [ator, setAtor] = useState('')
   useEffect(() => {
+    const desde = periodo === 'tudo' ? undefined : Date.now() - Number(periodo) * 86_400_000
     api
-      .auditoria(ws)
+      .auditoria(ws, { ...(desde ? { desde } : {}), ...(ator ? { ator } : {}) })
       .then(setEventos)
       .catch(() => {})
-  }, [ws])
+  }, [ws, periodo, ator])
   const g = GRUPOS_AUDITORIA.find((x) => x.chave === grupo)
   const lista = eventos.filter((e) => !g?.prefixos.length || g.prefixos.some((p) => e.tipo.startsWith(p)))
   const autor = (e: Evento) => {
@@ -683,7 +872,7 @@ function Auditoria() {
       )
     }
     const m = painel?.membros.find((x) => x.id === e.atorId)
-    return <span className="avatar-pessoa pequeno">{m ? iniciais(m.nome) : '·'}</span>
+    return m ? <AvatarPessoa nome={m.nome} tamanho={28} /> : <span className="avatar-pessoa pequeno">·</span>
   }
   const nome = (e: Evento) =>
     e.atorTipo === 'agente'
@@ -693,8 +882,52 @@ function Auditoria() {
     <>
       <header className="ajustes-topo">
         <h2>Auditoria</h2>
-        <p>O que mudou no workspace e quem mudou.</p>
+        <Botao
+          pequeno
+          tipo="fantasma"
+          icone="download"
+          disabled={!lista.length}
+          onClick={() =>
+            baixaCsv('auditoria.csv', [
+              ['quando', 'quem', 'tipo', 'o_que'],
+              ...lista.map((e) => [
+                new Date(e.criadoEm).toISOString(),
+                nome(e) ?? 'Sistema',
+                e.tipo,
+                e.resumo,
+              ]),
+            ])
+          }
+        >
+          CSV
+        </Botao>
       </header>
+      <div className="linha filtros-linha margem-baixo">
+        <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} aria-label="Período">
+          <option value="1">Últimas 24 horas</option>
+          <option value="7">Últimos 7 dias</option>
+          <option value="30">Últimos 30 dias</option>
+          <option value="90">Últimos 90 dias</option>
+          <option value="tudo">Desde o começo</option>
+        </select>
+        <select value={ator} onChange={(e) => setAtor(e.target.value)} aria-label="Quem">
+          <option value="">Todo mundo</option>
+          <optgroup label="Pessoas">
+            {painel?.membros.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.nome}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Agentes">
+            {painel?.agentes.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.nome}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </div>
       <div className="filtros">
         {GRUPOS_AUDITORIA.map((x) => (
           <button
@@ -707,7 +940,7 @@ function Auditoria() {
           </button>
         ))}
       </div>
-      <div className="cartao lista-ajustes">
+      <div className="lista-ajustes">
         {lista.length === 0 && <p className="discreto">Nada registrado aqui.</p>}
         {lista.map((e) => (
           <div key={e.id} className="linha-ajuste linha-auditoria">

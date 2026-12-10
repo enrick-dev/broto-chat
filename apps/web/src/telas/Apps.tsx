@@ -2,7 +2,6 @@ import { type AppCatalogo, CATALOGO_APPS, type Conexao } from '@broto/tipos'
 import { type FormEvent, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, type Ligacao, type NovaConexao } from '../api'
-import { vai } from '../rota'
 import { useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, BotaoIcone, Campo, Etiqueta, Interruptor, type Papel, quando, Segmentado } from '../ui/base'
@@ -422,6 +421,7 @@ export function AppsSecao() {
   const [conectar, setConectar] = useState<string | null>(null)
   const [aberta, setAberta] = useState<string | null>(null)
   const [apagar, setApagar] = useState<string | null>(null)
+  const [catalogo, setCatalogo] = useState(conexoes.length === 0)
   const [aviso] = useState(() => {
     try {
       const q = new URLSearchParams(location.search)
@@ -451,25 +451,33 @@ export function AppsSecao() {
     <>
       <header className="ajustes-topo">
         <h2>Apps conectados</h2>
-        <p>
-          As ferramentas de cada app viram ferramentas dos agentes que você escolher. O que só lê roda direto;
-          o que muda algo pede o seu ok.
-        </p>
         <span className="linha">
           <Botao pequeno tipo="fantasma" icone="mais" onClick={() => setConectar('mcp')}>
             MCP próprio
           </Botao>
-          <Botao pequeno tipo="principal" icone="loja" onClick={() => vai(`/w/${ws}/loja/apps`)}>
-            Conectar um app
+          <Botao
+            pequeno
+            tipo={catalogo ? 'secundario' : 'principal'}
+            icone={catalogo ? 'x' : 'mais'}
+            aria-expanded={catalogo}
+            onClick={() => setCatalogo((v) => !v)}
+          >
+            {catalogo ? 'Fechar o catálogo' : 'Conectar um app'}
           </Botao>
         </span>
       </header>
+      <p className="discreto pequeno margem-baixo">
+        As ferramentas de cada app viram ferramentas dos agentes que você escolher. O que só lê roda direto; o
+        que muda algo pede o seu ok.
+      </p>
       {aviso && <p className={`papel-texto-${aviso.papel} margem-baixo`}>{aviso.texto}</p>}
-      {conexoes.length === 0 && (
-        <p className="discreto margem-baixo">Nenhum app conectado ainda. Escolha um na Loja.</p>
+      {catalogo && (
+        <section className="catalogo-inline margem-baixo">
+          <CatalogoApps conectar={setConectar} />
+        </section>
       )}
       {conexoes.length > 0 && (
-        <div className="cartao lista-ajustes margem-baixo">
+        <div className="lista-ajustes margem-baixo">
           {conexoes.map((c) => {
             const info = ESTADO[c.estado]
             const comAcesso = agentes.filter((a) => (a.acessos[`app:${c.id}`] ?? 'nenhum') !== 'nenhum')

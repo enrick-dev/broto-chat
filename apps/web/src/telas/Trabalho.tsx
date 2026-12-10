@@ -1,171 +1,36 @@
 import type { EstadoTarefa, Execucao, Tarefa } from '@broto/tipos'
 import { type FormEvent, useEffect, useState } from 'react'
-import { proxima } from '../../../../packages/motor/src/cron'
+import { descreve, proxima, valida } from '../../../../packages/motor/src/cron'
 import { api, type RotinaD } from '../api'
 import { vai } from '../rota'
 import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
-import { Botao, Campo, duracao, Etiqueta, hora, Interruptor, quando, Segmentado, Vazio } from '../ui/base'
+import { Botao, Campo, Etiqueta, hora, Interruptor, quando, Segmentado, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { PaginaComAbas } from '../ui/Pagina'
 
 const ABAS: [string, string][] = [
-  ['agora', 'Agora'],
   ['tarefas', 'Tarefas'],
   ['rotinas', 'Rotinas'],
 ]
 
 export function Trabalho({ aba }: { aba: string }) {
   const ws = useEstado((e) => e.ws) as string
-  const titulos: Record<string, [string, string]> = {
-    agora: ['Trabalho', 'O que pede você, o que está em andamento e o que já ficou pronto.'],
-    tarefas: ['Tarefas', 'O quadro do time. Arraste, ou peça a um agente para começar uma tarefa.'],
-    rotinas: ['Rotinas', 'O que roda sozinho: por horário ou quando alguém chama o endereço da rotina.'],
-  }
-  const [, texto] = titulos[aba] ?? titulos.agora ?? ['', '']
   return (
     <PaginaComAbas
       titulo="Trabalho"
-      texto={texto}
       atual={aba}
       ir={(k) => vai(`/w/${ws}/trabalho/${k}`)}
       largura={aba === 'tarefas' ? 'larga' : 'media'}
       abas={ABAS.map(([k, r]) => ({
         chave: k,
         rotulo: r,
-        icone: k === 'agora' ? 'tarefas' : k === 'tarefas' ? 'trabalho' : 'relogio',
+        icone: k === 'tarefas' ? 'trabalho' : 'relogio',
       }))}
     >
-      {aba === 'agora' && <Agora />}
       {aba === 'tarefas' && <Tarefas />}
       {aba === 'rotinas' && <Rotinas />}
     </PaginaComAbas>
-  )
-}
-
-const ESTADO_EXEC: Record<
-  Execucao['estado'],
-  { papel: 'ao-vivo' | 'atencao' | 'pronto' | 'erro' | 'neutro'; texto: string }
-> = {
-  na_fila: { papel: 'neutro', texto: 'Na fila' },
-  rodando: { papel: 'ao-vivo', texto: 'Trabalhando' },
-  esperando: { papel: 'atencao', texto: 'Esperando você' },
-  pronta: { papel: 'neutro', texto: 'Pronta' },
-  falhou: { papel: 'erro', texto: 'Falhou' },
-  parada: { papel: 'erro', texto: 'Parada' },
-}
-
-/**
- * Tudo o que os agentes fazem, em grupos: o que pede você, o que está em andamento e o que já
- * ficou pronto. Em cima, um pedido rápido para qualquer agente.
- */
-function Agora() {
-  const ws = useEstado((e) => e.ws) as string
-  const painel = useEstado((e) => e.painel)
-  const [lista, setLista] = useState<Execucao[]>([])
-  const [todas, setTodas] = useState(false)
-  useEffect(() => {
-    api
-      .execucoes(ws)
-      .then(setLista)
-      .catch(() => {})
-    return ouveAvisos((a) => {
-      if (a.tipo === 'execucao')
-        setLista((l) =>
-          l.some((x) => x.id === a.execucao.id)
-            ? l.map((x) => (x.id === a.execucao.id ? a.execucao : x))
-            : [a.execucao, ...l],
-        )
-    })
-  }, [ws])
-  if (!painel) return null
-  const agentes = painel.agentes
-  const recente = Date.now() - 3 * 86_400_000
-  const pede = lista.filter(
-    (e) => e.estado === 'esperando' || (e.estado === 'falhou' && e.atualizadoEm > recente),
-  )
-  const andando = lista.filter((e) => e.estado === 'rodando' || e.estado === 'na_fila')
-  const prontas = lista.filter(
-    (e) =>
-      e.estado === 'pronta' || e.estado === 'parada' || (e.estado === 'falhou' && e.atualizadoEm <= recente),
-  )
-
-  const linha = (e: Execucao) => {
-    const a = agentes.find((x) => x.id === e.agenteId)
-    const est = ESTADO_EXEC[e.estado]
-    const passo = e.passos.at(-1)?.texto.replace(/`/g, '')
-    const viva = e.estado === 'rodando' || e.estado === 'na_fila'
-    return (
-      <li key={e.id}>
-        <button
-          type="button"
-          className={`fio ${e.estado === 'pronta' || e.estado === 'parada' ? 'apagado' : ''}`}
-          onClick={() => e.conversaId && vai(`/w/${ws}/c/${e.conversaId}`)}
-        >
-          <span className="fio-quem">
-            {a ? (
-              <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={32} />
-            ) : (
-              <Icone nome="bot" tamanho={18} />
-            )}
-            <span className="fio-marca">
-              {viva ? (
-                <span className="girando pequeno" />
-              ) : e.estado === 'esperando' ? (
-                <span className="fio-espera" />
-              ) : (
-                <Icone
-                  nome={e.estado === 'pronta' ? 'ok' : 'x'}
-                  tamanho={10}
-                  className={e.estado === 'pronta' ? 'fio-ok' : 'fio-erro'}
-                />
-              )}
-            </span>
-          </span>
-          <span className="fio-textos">
-            <span className="fio-titulo">{e.titulo}</span>
-            <span className={`fio-estado papel-texto-${viva && passo ? 'neutro' : est.papel}`}>
-              {a?.nome}
-              {viva && passo ? ` · ${passo}` : e.estado === 'pronta' ? '' : ` · ${est.texto.toLowerCase()}`}
-            </span>
-          </span>
-          <span className="fio-quando">{viva ? duracao(e.criadoEm) : quando(e.atualizadoEm)}</span>
-        </button>
-      </li>
-    )
-  }
-
-  const grupo = (titulo: string, itens: Execucao[], limite?: number) =>
-    itens.length > 0 && (
-      <section className="fios-grupo">
-        <p className="fios-titulo">
-          {titulo} <span className="discreto">{itens.length}</span>
-        </p>
-        <ul className="fios">{(limite ? itens.slice(0, limite) : itens).map(linha)}</ul>
-        {limite && itens.length > limite && (
-          <button type="button" className="link-botao fios-mais" onClick={() => setTodas(true)}>
-            Mostrar todas ({itens.length})
-          </button>
-        )}
-      </section>
-    )
-
-  return (
-    <div className="trabalho-agora">
-      {lista.length === 0 ? (
-        <Vazio
-          titulo="Nada por aqui ainda"
-          texto="Quando um agente começar algo, aparece nesta lista."
-          estado="parado"
-        />
-      ) : (
-        <>
-          {grupo('Precisa de você', pede)}
-          {grupo('Trabalhando', andando)}
-          {grupo('Prontas', prontas, todas ? undefined : 8)}
-        </>
-      )}
-    </div>
   )
 }
 
@@ -176,15 +41,40 @@ const COLUNAS: [EstadoTarefa, string][] = [
   ['feita', 'Feito'],
 ]
 
+/** Prazo em palavras: "hoje", "amanhã", "atrasada 2 dias", "sex, 12 dez". */
+function textoPrazo(prazo: number) {
+  const hoje = new Date().setHours(0, 0, 0, 0)
+  const dias = Math.round((new Date(prazo).setHours(0, 0, 0, 0) - hoje) / 86_400_000)
+  if (dias < 0) return { texto: `atrasada ${-dias} ${dias === -1 ? 'dia' : 'dias'}`, papel: 'erro' }
+  if (dias === 0) return { texto: 'hoje', papel: 'atencao' }
+  if (dias === 1) return { texto: 'amanhã', papel: 'atencao' }
+  return {
+    texto: new Date(prazo)
+      .toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' })
+      .replace(/\./g, ''),
+    papel: 'neutro',
+  }
+}
+const diaDoInput = (t: number | null) => {
+  if (!t) return ''
+  const d = new Date(t)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const PESO: Record<Tarefa['prioridade'], number> = { alta: 0, normal: 1, baixa: 2 }
+
 function Tarefas() {
   const ws = useEstado((e) => e.ws) as string
   const agentes = useEstado((e) => e.painel?.agentes) ?? []
+  const membros = useEstado((e) => e.painel?.membros) ?? []
   const [tarefas, setTarefas] = useState<Tarefa[]>([])
   const [titulo, setTitulo] = useState('')
   const [agenteId, setAgenteId] = useState('')
+  const [filtro, setFiltro] = useState('')
   const [aberta, setAberta] = useState<string | null>(null)
   const [arrastando, setArrastando] = useState<string | null>(null)
   const [sobre, setSobre] = useState<EstadoTarefa | null>(null)
+  const [comentario, setComentario] = useState('')
+  const [descricao, setDescricao] = useState<{ id: string; texto: string } | null>(null)
   useEffect(() => {
     api
       .tarefas(ws)
@@ -213,6 +103,18 @@ function Tarefas() {
     setTarefas((l) => l.map((x) => (x.id === t.id ? { ...x, estado } : x)))
     return api.mudaTarefa(ws, t.id, { estado })
   }
+  const muda = (t: Tarefa, d: Partial<Tarefa>) => {
+    setTarefas((l) => l.map((x) => (x.id === t.id ? { ...x, ...d } : x)))
+    return api.mudaTarefa(ws, t.id, d)
+  }
+  const autor = (c: Tarefa['comentarios'][number]) =>
+    c.autorTipo === 'agente'
+      ? (agentes.find((a) => a.id === c.autorId)?.nome ?? 'Agente')
+      : (membros.find((m) => m.id === c.autorId)?.nome ?? 'Alguém')
+  const visiveis = tarefas.filter(
+    (t) => !t.arquivada && (!filtro || (filtro === 'sem' ? !t.agenteId : t.agenteId === filtro)),
+  )
+  const arquivadas = tarefas.filter((t) => t.arquivada).length
   return (
     <section>
       <form className="nova-tarefa" onSubmit={cria}>
@@ -234,9 +136,33 @@ function Tarefas() {
           Criar
         </Botao>
       </form>
+      <div className="linha margem-baixo filtros-tarefas">
+        <select value={filtro} onChange={(e) => setFiltro(e.target.value)} aria-label="Mostrar tarefas de">
+          <option value="">Todos os agentes</option>
+          <option value="sem">Sem agente</option>
+          {agentes.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.nome}
+            </option>
+          ))}
+        </select>
+        <span className="espaco" />
+        {arquivadas > 0 && (
+          <span className="discreto pequeno">
+            {arquivadas} {arquivadas === 1 ? 'arquivada' : 'arquivadas'}
+          </span>
+        )}
+      </div>
       <div className="quadro">
         {COLUNAS.map(([estado, nome]) => {
-          const doEstado = tarefas.filter((t) => t.estado === estado)
+          const doEstado = visiveis
+            .filter((t) => t.estado === estado)
+            .sort(
+              (x, y) =>
+                PESO[x.prioridade] - PESO[y.prioridade] ||
+                (x.prazo ?? Number.MAX_SAFE_INTEGER) - (y.prazo ?? Number.MAX_SAFE_INTEGER) ||
+                y.numero - x.numero,
+            )
           return (
             <section
               key={estado}
@@ -259,14 +185,25 @@ function Tarefas() {
             >
               <h2>
                 {nome} <span className="discreto">{doEstado.length}</span>
+                {estado === 'feita' && doEstado.length > 0 && (
+                  <button
+                    type="button"
+                    className="link-botao pequeno coluna-acao"
+                    onClick={() => api.arquivaFeitas(ws)}
+                    title="Tirar as feitas do quadro"
+                  >
+                    Arquivar
+                  </button>
+                )}
               </h2>
               {doEstado.length === 0 && <p className="coluna-vazia">Arraste uma tarefa para cá</p>}
               {doEstado.map((t) => {
                 const a = agentes.find((x) => x.id === t.agenteId)
+                const p = t.prazo && t.estado !== 'feita' ? textoPrazo(t.prazo) : null
                 return (
                   <article
                     key={t.id}
-                    className={`cartao-tarefa ${arrastando === t.id ? 'arrastando' : ''}`}
+                    className={`cartao-tarefa prioridade-${t.prioridade} ${arrastando === t.id ? 'arrastando' : ''}`}
                     draggable
                     title="Arraste para mudar de etapa"
                     onDragStart={(e) => {
@@ -285,19 +222,38 @@ function Tarefas() {
                     <button
                       type="button"
                       className="cartao-tarefa-titulo"
-                      onClick={() => setAberta(aberta === t.id ? null : t.id)}
+                      aria-expanded={aberta === t.id}
+                      onClick={() => {
+                        setAberta(aberta === t.id ? null : t.id)
+                        setComentario('')
+                        setDescricao(null)
+                      }}
                     >
+                      {t.prioridade === 'alta' && (
+                        <span className="marca-prioridade" title="Prioridade alta">
+                          <Icone nome="bandeira" tamanho={12} />
+                        </span>
+                      )}
                       {t.titulo}
                     </button>
                     <div className="linha">
                       <span className="discreto">#{t.numero}</span>
-                      {a && (
-                        <span className="linha pequeno">
-                          <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={24} />{' '}
-                          {a.nome}
+                      {p && (
+                        <span className={`prazo-tarefa papel-texto-${p.papel}`}>
+                          <Icone nome="calendario" tamanho={12} /> {p.texto}
+                        </span>
+                      )}
+                      {t.comentarios.length > 0 && (
+                        <span className="discreto pequeno">
+                          <Icone nome="conversa" tamanho={12} /> {t.comentarios.length}
                         </span>
                       )}
                       <span className="espaco" />
+                      {a && (
+                        <span className="linha pequeno" title={a.nome}>
+                          <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={24} />
+                        </span>
+                      )}
                       {estado === 'a_fazer' && a && (
                         <Botao
                           pequeno
@@ -311,46 +267,166 @@ function Tarefas() {
                     </div>
                     {aberta === t.id && (
                       <div className="tarefa-detalhe">
-                        <select
-                          value={t.agenteId ?? ''}
-                          onChange={(e) => api.mudaTarefa(ws, t.id, { agenteId: e.target.value || null })}
-                          aria-label="Agente"
-                        >
-                          <option value="">Sem agente</option>
-                          {agentes.map((x) => (
-                            <option key={x.id} value={x.id}>
-                              {x.nome}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          value={t.estado}
-                          onChange={(e) => move(t, e.target.value as EstadoTarefa)}
-                          aria-label="Etapa"
-                        >
-                          {COLUNAS.map(([k, n]) => (
-                            <option key={k} value={k}>
-                              {n}
-                            </option>
-                          ))}
-                        </select>
-                        <Botao
-                          pequeno
-                          tipo="perigo"
-                          icone="lixo"
-                          onClick={async () => {
-                            await api.apagaTarefa(ws, t.id)
-                            setTarefas((l) => l.filter((x) => x.id !== t.id))
+                        {descricao?.id === t.id ? (
+                          <form
+                            className="tarefa-descricao"
+                            onSubmit={async (e) => {
+                              e.preventDefault()
+                              await muda(t, { descricao: descricao.texto })
+                              setDescricao(null)
+                            }}
+                          >
+                            <textarea
+                              autoFocus
+                              rows={3}
+                              value={descricao.texto}
+                              onChange={(e) => setDescricao({ id: t.id, texto: e.target.value })}
+                              aria-label="Detalhes da tarefa"
+                            />
+                            <span className="linha">
+                              <span className="espaco" />
+                              <Botao pequeno tipo="fantasma" onClick={() => setDescricao(null)}>
+                                Cancelar
+                              </Botao>
+                              <Botao pequeno tipo="principal" type="submit">
+                                Salvar
+                              </Botao>
+                            </span>
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            className="tarefa-descricao-texto"
+                            onClick={() => setDescricao({ id: t.id, texto: t.descricao })}
+                          >
+                            {t.descricao || <span className="discreto">Adicionar detalhes…</span>}
+                          </button>
+                        )}
+                        <div className="tarefa-campos">
+                          <label>
+                            <span>Agente</span>
+                            <select
+                              value={t.agenteId ?? ''}
+                              onChange={(e) => muda(t, { agenteId: e.target.value || null })}
+                            >
+                              <option value="">Sem agente</option>
+                              {agentes.map((x) => (
+                                <option key={x.id} value={x.id}>
+                                  {x.nome}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            <span>Etapa</span>
+                            <select
+                              value={t.estado}
+                              onChange={(e) => move(t, e.target.value as EstadoTarefa)}
+                            >
+                              {COLUNAS.map(([k, n]) => (
+                                <option key={k} value={k}>
+                                  {n}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            <span>Prazo</span>
+                            <input
+                              type="date"
+                              value={diaDoInput(t.prazo)}
+                              onChange={(e) =>
+                                muda(t, {
+                                  prazo: e.target.value
+                                    ? new Date(`${e.target.value}T00:00:00`).getTime()
+                                    : null,
+                                })
+                              }
+                            />
+                          </label>
+                          <label>
+                            <span>Prioridade</span>
+                            <select
+                              value={t.prioridade}
+                              onChange={(e) =>
+                                muda(t, { prioridade: e.target.value as Tarefa['prioridade'] })
+                              }
+                            >
+                              <option value="alta">Alta</option>
+                              <option value="normal">Normal</option>
+                              <option value="baixa">Baixa</option>
+                            </select>
+                          </label>
+                        </div>
+                        {t.comentarios.length > 0 && (
+                          <ul className="tarefa-comentarios">
+                            {t.comentarios.map((c) => (
+                              <li key={c.id}>
+                                <strong>{autor(c)}</strong>{' '}
+                                <span className="discreto pequeno">{quando(c.em)}</span>
+                                <p>{c.texto}</p>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <form
+                          className="linha"
+                          onSubmit={async (e) => {
+                            e.preventDefault()
+                            if (!comentario.trim()) return
+                            await api.comentaTarefa(ws, t.id, comentario.trim())
+                            setComentario('')
                           }}
                         >
-                          Apagar
-                        </Botao>
+                          <input
+                            value={comentario}
+                            onChange={(e) => setComentario(e.target.value)}
+                            placeholder="Comentar…"
+                            aria-label="Comentário"
+                          />
+                          <Botao pequeno type="submit" disabled={!comentario.trim()}>
+                            Enviar
+                          </Botao>
+                        </form>
+                        <div className="linha">
+                          {t.conversaId && (
+                            <Botao
+                              pequeno
+                              tipo="fantasma"
+                              icone="conversa"
+                              onClick={() => vai(`/w/${ws}/c/${t.conversaId}`)}
+                            >
+                              Conversa
+                            </Botao>
+                          )}
+                          <span className="espaco" />
+                          {t.estado === 'feita' && (
+                            <Botao
+                              pequeno
+                              tipo="fantasma"
+                              icone="arquivo"
+                              onClick={() => muda(t, { arquivada: true })}
+                            >
+                              Arquivar
+                            </Botao>
+                          )}
+                          <Botao
+                            pequeno
+                            tipo="perigo"
+                            icone="lixo"
+                            onClick={async () => {
+                              await api.apagaTarefa(ws, t.id)
+                              setTarefas((l) => l.filter((x) => x.id !== t.id))
+                            }}
+                          >
+                            Apagar
+                          </Botao>
+                        </div>
                       </div>
                     )}
                   </article>
                 )
               })}
-              {doEstado.length === 0 && <p className="discreto coluna-vazia">Nada aqui.</p>}
             </section>
           )
         })}
@@ -359,12 +435,141 @@ function Tarefas() {
   )
 }
 
-const SUGESTOES: [string, string][] = [
-  ['0 9 * * 1-5', 'Dias úteis às 9h'],
-  ['0 8 * * *', 'Todo dia às 8h'],
-  ['0 18 * * 5', 'Sexta às 18h'],
-  ['0 * * * *', 'A cada hora'],
+const DIAS: [number, string][] = [
+  [1, 'seg'],
+  [2, 'ter'],
+  [3, 'qua'],
+  [4, 'qui'],
+  [5, 'sex'],
+  [6, 'sáb'],
+  [0, 'dom'],
 ]
+
+/** Lê um cron simples ("30 9 * * 1-5") nos campos do editor; null se for complicado. */
+function leCron(c: string): { hora: string; dias: number[] | null; cadaHora: boolean } | null {
+  const [mi, h, dm, me, ds] = c.trim().split(/\s+/)
+  if (!mi || !h || dm !== '*' || me !== '*' || !ds || !/^\d+$/.test(mi)) return null
+  const minuto = mi.padStart(2, '0')
+  if (h === '*') return ds === '*' ? { hora: `00:${minuto}`, dias: null, cadaHora: true } : null
+  if (!/^\d+$/.test(h)) return null
+  const hora = `${h.padStart(2, '0')}:${minuto}`
+  if (ds === '*') return { hora, dias: null, cadaHora: false }
+  const dias = new Set<number>()
+  for (const parte of ds.split(',')) {
+    const [a, b] = parte.split('-').map(Number)
+    if (a === undefined || Number.isNaN(a)) return null
+    for (let d = a; d <= (b ?? a); d++) dias.add(d % 7)
+  }
+  return { hora, dias: [...dias], cadaHora: false }
+}
+
+/** Escreve o cron a partir dos campos. */
+function escreveCron(hora: string, dias: number[] | null, cadaHora: boolean) {
+  const [h, m] = hora.split(':').map(Number)
+  if (cadaHora) return `${m ?? 0} * * * *`
+  const d = dias && dias.length < 7 ? [...dias].sort((x, y) => x - y).join(',') : '*'
+  return `${m ?? 0} ${h ?? 9} * * ${d === '1,2,3,4,5' ? '1-5' : d}`
+}
+
+/** Escolher o horário sem saber cron: dias da semana e hora; "avançado" abre o cron. */
+export function EditorHorario({ valor, muda }: { valor: string; muda: (c: string) => void }) {
+  const lido = leCron(valor)
+  const [avancado, setAvancado] = useState(!lido)
+  const atual = lido ?? { hora: '09:00', dias: [1, 2, 3, 4, 5], cadaHora: false }
+  const dias = atual.dias ?? [0, 1, 2, 3, 4, 5, 6]
+  let texto = ''
+  try {
+    texto = valida(valor) === null ? descreve(valor) : ''
+  } catch {}
+  return (
+    <div className="editor-horario">
+      {!avancado ? (
+        <>
+          <div className="linha editor-horario-linha">
+            <Segmentado
+              rotulo="Frequência"
+              valor={atual.cadaHora ? 'hora' : 'dias'}
+              opcoes={[
+                { valor: 'dias', texto: 'Em dias' },
+                { valor: 'hora', texto: 'A cada hora' },
+              ]}
+              muda={(v) => muda(escreveCron(atual.hora, atual.dias, v === 'hora'))}
+            />
+            {!atual.cadaHora && (
+              <input
+                type="time"
+                value={atual.hora}
+                onChange={(e) => e.target.value && muda(escreveCron(e.target.value, atual.dias, false))}
+                aria-label="Hora"
+              />
+            )}
+            {atual.cadaHora && (
+              <label className="linha pequeno">
+                no minuto
+                <input
+                  type="number"
+                  min={0}
+                  max={59}
+                  className="campo-curto"
+                  value={Number(atual.hora.split(':')[1])}
+                  onChange={(e) =>
+                    muda(
+                      escreveCron(
+                        `00:${String(Math.min(59, Math.max(0, Number(e.target.value) || 0)))}`,
+                        null,
+                        true,
+                      ),
+                    )
+                  }
+                  aria-label="Minuto"
+                />
+              </label>
+            )}
+          </div>
+          {!atual.cadaHora && (
+            <fieldset className="dias-semana" aria-label="Dias da semana">
+              {DIAS.map(([d, n]) => {
+                const on = dias.includes(d)
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={on}
+                    className={`pilula ${on ? 'sel' : ''}`}
+                    onClick={() => {
+                      const novo = on ? dias.filter((x) => x !== d) : [...dias, d]
+                      if (novo.length) muda(escreveCron(atual.hora, novo.length === 7 ? null : novo, false))
+                    }}
+                  >
+                    {n}
+                  </button>
+                )
+              })}
+            </fieldset>
+          )}
+        </>
+      ) : (
+        <Campo rotulo="Cron" dica="minuto hora dia mês dia-da-semana">
+          <input value={valor} onChange={(e) => muda(e.target.value)} required className="mono" />
+        </Campo>
+      )}
+      <p className="linha discreto pequeno">
+        {texto ? `Roda ${texto}.` : 'Horário inválido.'}
+        <span className="espaco" />
+        <button
+          type="button"
+          className="link-botao pequeno"
+          onClick={() => {
+            if (avancado && !leCron(valor)) muda('0 9 * * 1-5')
+            setAvancado((v) => !v)
+          }}
+        >
+          {avancado ? 'Escolher na semana' : 'Avançado (cron)'}
+        </button>
+      </p>
+    </div>
+  )
+}
 
 export function NovaRotina({ agenteId, fecha }: { agenteId?: string; fecha: () => void }) {
   const ws = useEstado((e) => e.ws) as string
@@ -427,23 +632,7 @@ export function NovaRotina({ agenteId, fecha }: { agenteId?: string; fecha: () =
         />
       </div>
       {gatilho === 'agenda' ? (
-        <>
-          <Campo rotulo="Horário" dica="Formato cron: minuto hora dia mês dia-da-semana.">
-            <input value={quando} onChange={(e) => setQuando(e.target.value)} required className="mono" />
-          </Campo>
-          <div className="filtros">
-            {SUGESTOES.map(([c, t]) => (
-              <button
-                key={c}
-                type="button"
-                className={`pilula ${quando === c ? 'sel' : ''}`}
-                onClick={() => setQuando(c)}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-        </>
+        <EditorHorario valor={quando} muda={setQuando} />
       ) : (
         <p className="discreto pequeno">
           A rotina ganha um endereço secreto. Um POST nele (de um formulário, de outro sistema, do Zapier) faz
@@ -480,6 +669,7 @@ function Rotinas() {
   const [nova, setNova] = useState(false)
   const [apagar, setApagar] = useState<string | null>(null)
   const [vista, setVista] = useState<'lista' | 'semana'>('lista')
+  const [aberta, setAberta] = useState<string | null>(null)
   const fuso = useEstado((e) => e.painel?.workspace.ajustes.fuso) ?? 'America/Sao_Paulo'
   useEffect(() => {
     const carrega = () =>
@@ -497,7 +687,7 @@ function Rotinas() {
   const linha = (r: RotinaD) => {
     const a = agentes.find((x) => x.id === r.agenteId)
     return (
-      <li key={r.id}>
+      <li key={r.id} className={`rotina-cartao ${aberta === r.id ? 'aberta' : ''}`}>
         {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={28} />}
         <span className="item-textos">
           <span className="item-nome">{r.nome}</span>
@@ -516,9 +706,21 @@ function Rotinas() {
             </Etiqueta>
           )}
         </span>
-        <Botao pequeno tipo="fantasma" icone="play" onClick={() => api.rodaRotina(ws, r.id)}>
-          Rodar agora
-        </Botao>
+        <span className="linha acao-ao-passar">
+          <Botao pequeno tipo="fantasma" icone="play" onClick={() => api.rodaRotina(ws, r.id)}>
+            Rodar agora
+          </Botao>
+          <button
+            type="button"
+            className="botao-icone"
+            aria-label={`Editar e ver o histórico de ${r.nome}`}
+            aria-expanded={aberta === r.id}
+            title="Editar e histórico"
+            onClick={() => setAberta(aberta === r.id ? null : r.id)}
+          >
+            <Icone nome={aberta === r.id ? 'cima' : 'historico'} tamanho={15} />
+          </button>
+        </span>
         <span className="rotina-interruptor">
           {r.quando !== 'uma vez' && r.gatilho !== 'webhook' && (
             <Interruptor
@@ -545,6 +747,7 @@ function Rotinas() {
         >
           <Icone nome="lixo" tamanho={15} />
         </button>
+        {aberta === r.id && <DetalheRotina rotina={r} fecha={() => setAberta(null)} />}
       </li>
     )
   }
@@ -593,6 +796,98 @@ function Rotinas() {
         </>
       )}
     </section>
+  )
+}
+
+/** Editar a rotina e ver as últimas vezes que ela rodou (com o resultado de cada uma). */
+function DetalheRotina({ rotina: r, fecha }: { rotina: RotinaD; fecha: () => void }) {
+  const ws = useEstado((e) => e.ws) as string
+  const [nome, setNome] = useState(r.nome)
+  const [quandoR, setQuandoR] = useState(r.quando === 'uma vez' || r.gatilho === 'webhook' ? '' : r.quando)
+  const [instrucao, setInstrucao] = useState(r.instrucao)
+  const [vezes, setVezes] = useState<Execucao[] | null>(null)
+  const [erro, setErro] = useState('')
+  useEffect(() => {
+    api
+      .execucoesDaRotina(ws, r.id)
+      .then(setVezes)
+      .catch(() => setVezes([]))
+  }, [ws, r.id])
+  const mudou = nome !== r.nome || instrucao !== r.instrucao || (quandoR && quandoR !== r.quando)
+  return (
+    <div className="rotina-detalhe">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault()
+          setErro('')
+          try {
+            await api.mudaRotina(ws, r.id, {
+              nome,
+              instrucao,
+              ...(quandoR && quandoR !== r.quando ? { quando: quandoR } : {}),
+            })
+            fecha()
+          } catch (x) {
+            setErro((x as Error).message)
+          }
+        }}
+      >
+        <Campo rotulo="Nome">
+          <input value={nome} onChange={(e) => setNome(e.target.value)} required />
+        </Campo>
+        {quandoR && <EditorHorario valor={quandoR} muda={setQuandoR} />}
+        <Campo rotulo="O que fazer">
+          <textarea value={instrucao} onChange={(e) => setInstrucao(e.target.value)} rows={3} required />
+        </Campo>
+        {erro && <p className="erro-texto">{erro}</p>}
+        {mudou && (
+          <div className="linha">
+            <span className="espaco" />
+            <Botao pequeno tipo="principal" type="submit">
+              Salvar
+            </Botao>
+          </div>
+        )}
+      </form>
+      <p className="campo-rotulo">Últimas vezes</p>
+      {vezes === null ? (
+        <p className="discreto pequeno">Carregando…</p>
+      ) : vezes.length === 0 ? (
+        <p className="discreto pequeno">Ainda não rodou.</p>
+      ) : (
+        <ul className="historico-rotina">
+          {vezes.map((e) => (
+            <li key={e.id}>
+              <Icone
+                nome={e.estado === 'pronta' ? 'feito' : e.estado === 'falhou' ? 'falhou' : 'relogio'}
+                tamanho={14}
+                className={`papel-texto-${e.estado === 'falhou' ? 'erro' : e.estado === 'pronta' ? 'pronto' : 'neutro'}`}
+              />
+              <span className="item-textos">
+                <span className="item-nome">
+                  {quando(e.criadoEm)} · {hora(e.criadoEm)}
+                </span>
+                <span className="item-sub">
+                  {e.erro ??
+                    (e.estado === 'pronta'
+                      ? `${e.passos.length} ${e.passos.length === 1 ? 'passo' : 'passos'} · ${(e.tokensEntrada + e.tokensSaida).toLocaleString('pt-BR')} tokens`
+                      : e.estado)}
+                </span>
+              </span>
+              {e.conversaId && (
+                <button
+                  type="button"
+                  className="link-botao pequeno"
+                  onClick={() => vai(`/w/${ws}/c/${e.conversaId}`)}
+                >
+                  Ver
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
