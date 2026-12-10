@@ -5,8 +5,10 @@ import { vai } from '../rota'
 import { recarrega, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, Etiqueta, Interruptor, quando, Segmentado } from '../ui/base'
+import { Escolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
 import { nomeDoModelo } from '../ui/Modelo'
+import { opcaoAgente } from '../ui/opcoes'
 import { PaginaComNav } from '../ui/Pagina'
 import { AppsSecao } from './Apps'
 import { AvatarPessoa, ContaSecao, Linha, NotificacoesSecao, PessoasSecao, WorkspaceSecao } from './Conta'
@@ -166,13 +168,11 @@ function Geral() {
             />
           </Linha>
           <Linha titulo="Fuso horário" texto="Usado pelas rotinas.">
-            <select
-              value={ws.ajustes.fuso}
-              disabled={!pode}
-              onChange={(e) => ajusta({ ajustes: { fuso: e.target.value } })}
-              aria-label="Fuso horário"
-            >
-              {[
+            <Escolha
+              rotulo="Fuso horário"
+              desativado={!pode}
+              valor={ws.ajustes.fuso}
+              opcoes={[
                 'America/Sao_Paulo',
                 'America/Maceio',
                 'America/Manaus',
@@ -183,12 +183,9 @@ function Geral() {
                 'America/Noronha',
                 'Europe/Lisbon',
                 'UTC',
-              ].map((f) => (
-                <option key={f} value={f}>
-                  {NOME_FUSO[f] ?? f}
-                </option>
-              ))}
-            </select>
+              ].map((f) => ({ valor: f, rotulo: NOME_FUSO[f] ?? f }))}
+              muda={(f) => ajusta({ ajustes: { fuso: f } })}
+            />
           </Linha>
         </div>
       </section>
@@ -196,18 +193,17 @@ function Geral() {
         <h3>Agentes</h3>
         <div className="lista-ajustes">
           <Linha titulo="Aprovações" texto="O que pede o seu ok antes de acontecer.">
-            <select
-              value={ws.ajustes.aprovacoes}
-              disabled={!pode}
-              onChange={(e) =>
-                ajusta({ ajustes: { aprovacoes: e.target.value as AjustesWorkspace['aprovacoes'] } })
-              }
-              aria-label="Aprovações"
-            >
-              <option value="arriscado">Só o arriscado</option>
-              <option value="escrita">Tudo o que escreve</option>
-              <option value="nada">Nada</option>
-            </select>
+            <Escolha<AjustesWorkspace['aprovacoes']>
+              rotulo="Aprovações"
+              desativado={!pode}
+              valor={ws.ajustes.aprovacoes}
+              opcoes={[
+                { valor: 'arriscado', rotulo: 'Só o arriscado', sub: 'Rodar comandos e enviar dados' },
+                { valor: 'escrita', rotulo: 'Tudo o que escreve', sub: 'Qualquer mudança pede o seu ok' },
+                { valor: 'nada', rotulo: 'Nada', sub: 'Os agentes seguem sozinhos' },
+              ]}
+              muda={(v) => ajusta({ ajustes: { aprovacoes: v } })}
+            />
           </Linha>
           <Linha
             titulo="Como os agentes falam com você"
@@ -275,34 +271,29 @@ function CerebroPadrao({ provedores: p }: { provedores: Provedores | null }) {
       <div className="lista-ajustes">
         <Linha titulo="Cérebro padrão" texto="O que um agente novo já traz. Cada um pode trocar depois.">
           <span className="linha">
-            <select
-              value={atual?.provedor ?? ''}
-              disabled={!pode}
-              aria-label="Provedor padrão"
-              onChange={(e) => muda(e.target.value, modelosDe(e.target.value)[0] ?? '')}
-            >
-              <option value="">O melhor disponível</option>
-              {painel.provedores
-                .filter((x) => x.id !== 'demo')
-                .map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.nome}
-                  </option>
-                ))}
-            </select>
+            <Escolha
+              rotulo="Provedor padrão"
+              desativado={!pode}
+              valor={atual?.provedor ?? ''}
+              opcoes={[
+                { valor: '', rotulo: 'O melhor disponível' },
+                ...painel.provedores
+                  .filter((x) => x.id !== 'demo')
+                  .map((x) => ({ valor: x.id, rotulo: x.nome })),
+              ]}
+              muda={(v) => muda(v, modelosDe(v)[0] ?? '')}
+            />
             {atual && modelosDe(atual.provedor).length > 1 && (
-              <select
-                value={atual.modelo}
-                disabled={!pode}
-                aria-label="Modelo padrão"
-                onChange={(e) => muda(atual.provedor, e.target.value)}
-              >
-                {modelosDe(atual.provedor).map((m) => (
-                  <option key={m} value={m}>
-                    {nomeDoModelo(atual.provedor, m)}
-                  </option>
-                ))}
-              </select>
+              <Escolha
+                rotulo="Modelo padrão"
+                desativado={!pode}
+                valor={atual.modelo}
+                opcoes={modelosDe(atual.provedor).map((m) => ({
+                  valor: m,
+                  rotulo: nomeDoModelo(atual.provedor, m),
+                }))}
+                muda={(m) => muda(atual.provedor, m)}
+              />
             )}
           </span>
         </Linha>
@@ -903,30 +894,35 @@ function Auditoria() {
         </Botao>
       </header>
       <div className="linha filtros-linha margem-baixo">
-        <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} aria-label="Período">
-          <option value="1">Últimas 24 horas</option>
-          <option value="7">Últimos 7 dias</option>
-          <option value="30">Últimos 30 dias</option>
-          <option value="90">Últimos 90 dias</option>
-          <option value="tudo">Desde o começo</option>
-        </select>
-        <select value={ator} onChange={(e) => setAtor(e.target.value)} aria-label="Quem">
-          <option value="">Todo mundo</option>
-          <optgroup label="Pessoas">
-            {painel?.membros.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.nome}
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="Agentes">
-            {painel?.agentes.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.nome}
-              </option>
-            ))}
-          </optgroup>
-        </select>
+        <Escolha
+          rotulo="Período"
+          tamanho="p"
+          valor={periodo}
+          opcoes={[
+            { valor: '1', rotulo: 'Últimas 24 horas' },
+            { valor: '7', rotulo: 'Últimos 7 dias' },
+            { valor: '30', rotulo: 'Últimos 30 dias' },
+            { valor: '90', rotulo: 'Últimos 90 dias' },
+            { valor: 'tudo', rotulo: 'Desde o começo' },
+          ]}
+          muda={setPeriodo}
+        />
+        <Escolha
+          rotulo="Quem"
+          tamanho="p"
+          valor={ator}
+          opcoes={[
+            { valor: '', rotulo: 'Todo mundo' },
+            ...(painel?.membros ?? []).map((m) => ({
+              valor: m.id,
+              rotulo: m.nome,
+              grupo: 'Pessoas',
+              marca: <AvatarPessoa nome={m.nome} tamanho={20} />,
+            })),
+            ...(painel?.agentes ?? []).map((a) => ({ ...opcaoAgente(a), grupo: 'Agentes' })),
+          ]}
+          muda={setAtor}
+        />
       </div>
       <div className="filtros">
         {GRUPOS_AUDITORIA.map((x) => (
