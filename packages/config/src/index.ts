@@ -44,11 +44,35 @@ export const esquema = z.object({
     .optional(),
   /** remetente dos e-mails */
   SMTP_DE: z.string().default('broto.chat <naoresponda@broto.chat>'),
+  /**
+   * cadastro sem convite depois do primeiro acesso. Sem valor: aberto só quando o endereço é
+   * local (localhost, 127.x, rede privada); em endereço público (funnel, VPS) fica fechado.
+   */
+  CADASTRO_ABERTO: z.enum(['true', 'false']).optional(),
   /** intervalo do agendador de rotinas, em ms */
   AGENDADOR_MS: z.coerce.number().int().positive().default(30_000),
 })
 
 export type Config = z.infer<typeof esquema>
+
+/** O endereço aponta para este computador ou para a rede local (nada exposto à internet)? */
+export function enderecoLocal(url: string): boolean {
+  const h = new URL(url).hostname
+  return (
+    h === 'localhost' ||
+    h.endsWith('.local') ||
+    /^127\./.test(h) ||
+    /^10\./.test(h) ||
+    /^192\.168\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+    h === '[::1]'
+  )
+}
+
+/** Quem não tem convite pode criar conta? Sempre pode no primeiro acesso (decidido na rota). */
+export function cadastroAberto(c: Pick<Config, 'CADASTRO_ABERTO' | 'PUBLIC_URL'>): boolean {
+  return c.CADASTRO_ABERTO ? c.CADASTRO_ABERTO === 'true' : enderecoLocal(c.PUBLIC_URL)
+}
 
 let cache: Config | undefined
 
