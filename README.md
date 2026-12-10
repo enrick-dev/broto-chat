@@ -17,6 +17,9 @@ como companheiro que mostra, sem texto, o que cada agente está fazendo.
   apaga); habilidades são passos salvos que qualquer um chama com `/nome` ou usa numa rotina.
 - **Agente principal:** responde no Início e resume o que o time fez ("o que há de novo?").
 - **Gatilhos:** rotinas rodam num horário ou quando alguém chama o endereço delas (webhook).
+- **Apps:** GitHub, Slack, Notion, Linear, Jira e Confluence, Asana, Sentry e qualquer servidor
+  MCP (na internet ou no seu computador). As ferramentas do app viram ferramentas dos agentes que
+  você escolher; o que muda algo no app pede o seu ok. Em Configurações › Apps ou na Loja.
 - **Biblioteca, Loja e custo:** arquivos entregues com fixados no topo, agentes e habilidades
   prontos, e uso com custo estimado por agente e por dia.
 
@@ -76,8 +79,12 @@ O Broto e seu motor de animação vivem em [broto-chat-mascot](https://github.co
 
 ## Ainda não tem
 
-Convites por e-mail (pessoas entram pelo cadastro), conectores externos (Slack, Gmail, etc.),
-memória de longo prazo por busca vetorial e o adaptador Postgres para vários servidores.
+Convites por e-mail (pessoas entram pelo cadastro), Gmail e Google Drive no catálogo (dá para
+ligar um servidor MCP deles como MCP próprio), memória
+por busca vetorial e o adaptador Postgres para vários servidores.
+
+Para entrar com OAuth nos apps, `PUBLIC_URL` precisa ser o endereço que o seu navegador usa
+(o padrão é `http://localhost:3000`).
 
 ## Licença
 

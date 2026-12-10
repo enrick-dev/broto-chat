@@ -10,3 +10,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0004](0004-local-primeiro-sqlite.md) | Local primeiro: SQLite no lugar do Postgres |
 | [0005](0005-motor-de-agentes.md) | Motor de agentes: execuções, ferramentas, aprovações e rotinas |
 | [0006](0006-memoria-habilidades-gatilhos.md) | Memória, habilidades, cérebro de reserva e gatilhos por webhook |
+| [0007](0007-apps-por-mcp.md) | Conexões com apps pelo MCP |

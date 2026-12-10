@@ -44,13 +44,13 @@ Os valores ficam em `packages/tokens`, com tema escuro (padrão) e claro.
 |---|---|
 | Agentes | galeria com o Broto grande de cada agente, estado, cérebro e reserva, filtros, principal marcado |
 | Biblioteca | arquivos entregues (busca, filtro por agente, fixados no topo) e habilidades (criar, editar, usar) |
-| Loja | agentes e habilidades prontos para adicionar |
+| Loja | agentes, habilidades e apps prontos para adicionar |
 | Início | pedido rápido (vai para o principal), atalhos de habilidades, o time numa faixa, precisa de você, trabalhando agora, entregas, rotinas de hoje |
 | Conversa | mensagens com cartões de aprovação, entrega e erro; threads; @menção chama agente no canal |
-| Agente | visão, instruções, memória, acesso por grupo de ferramenta, cérebro (provedor, modelo, reserva, principal), computador (arquivos), rotinas |
+| Agente | visão, instruções, memória, acesso por grupo de ferramenta e por app, cérebro (provedor, modelo, reserva, principal), computador (arquivos), rotinas |
 | Novo agente | começar do zero ou de um modelo (atendimento, dev, pesquisa, financeiro, vendas, QA) |
 | Trabalho | agora, tarefas em quadro, rotinas, agentes, entregas |
-| Configurações | geral (tema, regra de aprovação, "Como fiz"), provedores, pessoas, uso e custo (gráfico por dia), auditoria |
+| Configurações | geral (tema, regra de aprovação, "Como fiz"), provedores, apps (conexões MCP com estado e ferramentas), pessoas, uso e custo (gráfico por dia), auditoria |
 
 ## O que veio de cada referência
 
