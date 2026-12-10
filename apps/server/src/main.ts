@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { config } from '@broto/config'
 import { Banco } from '@broto/db'
@@ -6,7 +6,8 @@ import { criaApp } from './app'
 import { criaCifra, segredoMestre } from './cifra'
 
 const c = config()
-mkdirSync(c.DATA_DIR, { recursive: true })
+mkdirSync(c.DATA_DIR, { recursive: true, mode: 0o700 })
+chmodSync(c.DATA_DIR, 0o700) // pasta que já existia com permissão ampla (#137)
 const db = new Banco(join(c.DATA_DIR, 'broto.db'))
 const cifra = await criaCifra(segredoMestre(c.DATA_DIR, c.BROTO_SECRET))
 const { app, motor, apps, maquinas, religaMaquinas } = criaApp({ config: c, db, cifra })
