@@ -5153,3 +5153,24 @@ details[open] > summary::before {
 .tarefa-plano li.feito > span {
   color: var(--texto-suave);
 }
+
+/* SAML e SCIM no login da empresa */
+.sso-certificado {
+  width: 100%;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  resize: vertical;
+}
+.scim-token {
+  display: grid;
+  width: 100%;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--elevada);
+  border: 1px solid var(--atencao);
+}
+.scim-token .sso-url {
+  flex: 1;
+  word-break: break-all;
+}

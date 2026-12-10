@@ -36,6 +36,7 @@ import {
   deMarkdown,
   deSkillMd,
   destinoDoPedido,
+  type Evento,
   EXPRESSOES_BROTO,
   escopoDe,
   GRUPOS_FERRAMENTAS,
@@ -89,6 +90,7 @@ import { Central } from './eventos'
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
 import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
 import { rotasSso, SEGREDO_SSO, workspacesDoDominio } from './rotasSso'
+import { hashTokenScim, novoTokenScim, rotasScim } from './scim'
 import { descobre } from './sso'
 
 type Vars = { pessoa: Pessoa; workspace: Workspace; cargo: string }
@@ -196,12 +198,21 @@ const esquemaSso = z.object({
       }),
     )
     .max(100),
+  protocolo: z.enum(['oidc', 'saml']).default('oidc'),
+  saml: z
+    .object({
+      entrada: z.union([z.literal(''), z.url().max(500)]),
+      emissor: z.string().trim().max(300),
+      certificado: z.string().trim().max(10_000),
+    })
+    .default({ entrada: '', emissor: '', certificado: '' }),
+  scim: z.boolean().default(false),
 })
 
 /** O que de SSO aparece no painel: quem não cuida dos ajustes vê só se está ligado. */
 function ssoPublico(s: AjustesSso, perms: Set<Permissao>): AjustesSso {
   if (perms.has('workspace.ajustes')) return s
-  return { ...SSO_PADRAO, ativo: s.ativo, dominios: s.dominios, exigir: s.exigir }
+  return { ...SSO_PADRAO, ativo: s.ativo, dominios: s.dominios, exigir: s.exigir, protocolo: s.protocolo }
 }
 
 const esquemaAgente = z.object({
@@ -520,6 +531,7 @@ export function criaApp(d: Dependencias) {
   })
 
   rotasSso({ app, db, cifra, publico: cfg.PUBLIC_URL, seguro, avisa: (ws, a) => avisa(ws, a) })
+  rotasScim({ app, db, publico: cfg.PUBLIC_URL, avisa: (ws, a) => avisa(ws, a) })
 
   /** A pessoa do pedido, ou 401. */
   const eu = (c: Parameters<typeof pessoaDoPedido>[0]) => {
@@ -832,6 +844,49 @@ export function criaApp(d: Dependencias) {
       ve: (id: Id) => ids.has(id),
     }
   }
+  /**
+   * Corta uma lista pelo escopo da pessoa: fica o que é de um agente que ela vê, ou de nenhum
+   * agente (uma tarefa só de pessoas, uma habilidade do time todo).
+   */
+  const doEscopo = <T>(c: Context<{ Variables: Vars }>, lista: T[], agenteDe: (x: T) => Id | null) => {
+    const v = visao(c)
+    if (v.escopo === 'tudo') return lista
+    return lista.filter((x) => {
+      const id = agenteDe(x)
+      return id === null || v.ve(id)
+    })
+  }
+  /** Notas do cérebro: as de setor só para quem vê o setor. */
+  const notasDoEscopo = <T extends { setorId: Id | null }>(c: Context<{ Variables: Vars }>, lista: T[]) => {
+    const v = visao(c)
+    if (v.escopo === 'tudo') return lista
+    const meus = new Set(v.setores.map((s) => s.id))
+    return lista.filter((n) => !n.setorId || meus.has(n.setorId))
+  }
+  /**
+   * Auditoria no escopo: o que a própria pessoa fez e o que envolve um agente que ela vê (quem
+   * agiu, o agente citado nos dados, o dono da execução ou da rotina).
+   */
+  const eventoNoEscopo = (c: Context<{ Variables: Vars }>) => {
+    const v = visao(c)
+    const eu = c.get('pessoa').id
+    if (v.escopo === 'tudo') return (_e: Evento) => true
+    return (e: Evento) => {
+      if (e.atorTipo === 'pessoa' && e.atorId === eu) return true
+      if (e.atorTipo === 'agente' && e.atorId) return v.ve(e.atorId)
+      const d = e.dados as Record<string, unknown>
+      const ids = [d.agenteId, d.para, d.de].filter((x): x is string => typeof x === 'string')
+      if (typeof d.execucaoId === 'string') {
+        const x = db.execucao(d.execucaoId)
+        if (x) ids.push(x.agenteId)
+      }
+      if (typeof d.rotinaId === 'string') {
+        const r = db.rotina(d.rotinaId)
+        if (r) ids.push(r.agenteId)
+      }
+      return ids.some((id) => v.ve(id))
+    }
+  }
   const exige = (c: Context<{ Variables: Vars }>, p: Permissao) => {
     if (!permissoes(c).has(p)) {
       const nome = PERMISSOES.find((x) => x.id === p)?.titulo.toLowerCase() ?? p
@@ -876,7 +931,7 @@ export function criaApp(d: Dependencias) {
       agentes: v.agentes,
       conversas: db.conversasDe(ws.id, p.id),
       aprovacoes: db.aprovacoes(ws.id, 'pendente').filter((a) => v.ve(a.agenteId)),
-      habilidades: db.habilidades(ws.id),
+      habilidades: doEscopo(c, db.habilidades(ws.id), (h) => h.agenteId),
       conexoes: db.conexoes(ws.id),
       maquinas: db.maquinas(ws.id),
       provedores: PROVEDORES,
@@ -1262,7 +1317,9 @@ export function criaApp(d: Dependencias) {
 
   // ---- agentes
 
-  w.get('/agentes', (c) => c.json(db.agentes(c.get('workspace').id, c.req.query('arquivados') === '1')))
+  w.get('/agentes', (c) =>
+    c.json(doEscopo(c, db.agentes(c.get('workspace').id, c.req.query('arquivados') === '1'), (a) => a.id)),
+  )
 
   w.post('/agentes', async (c) => {
     const ws = c.get('workspace')
@@ -1720,7 +1777,8 @@ export function criaApp(d: Dependencias) {
 
   w.get('/execucoes', (c) => {
     const estados = c.req.query('estados')?.split(',').filter(Boolean) as never
-    return c.json(db.execucoes(c.get('workspace').id, { ...(estados ? { estados } : {}), limite: 100 }))
+    const lista = db.execucoes(c.get('workspace').id, { ...(estados ? { estados } : {}), limite: 100 })
+    return c.json(doEscopo(c, lista, (e) => e.agenteId))
   })
 
   w.post('/execucoes/:id/parar', (c) => {
@@ -1729,6 +1787,48 @@ export function criaApp(d: Dependencias) {
   })
 
   // ---- SSO: o segredo do cliente fica cifrado; o teste confere a descoberta do emissor
+
+  // ---- SCIM: o token aparece uma vez só; guardamos o hash
+  w.get('/scim', (c) => {
+    exige(c, 'workspace.ajustes')
+    const ws = c.get('workspace')
+    const t = db.tokenScim(ws.id)
+    return c.json({
+      url: `${cfg.PUBLIC_URL}/scim/v2/${ws.id}`,
+      token: t ? { criadoEm: t.criadoEm, usadoEm: t.usadoEm } : null,
+    })
+  })
+
+  w.post('/scim/token', (c) => {
+    exige(c, 'workspace.ajustes')
+    const ws = c.get('workspace')
+    const token = novoTokenScim()
+    db.defineTokenScim(ws.id, hashTokenScim(token))
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'scim.token',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: 'Gerou um novo token SCIM (o anterior parou de valer)',
+      dados: {},
+    })
+    return c.json({ token, url: `${cfg.PUBLIC_URL}/scim/v2/${ws.id}` }, 201)
+  })
+
+  w.delete('/scim/token', (c) => {
+    exige(c, 'workspace.ajustes')
+    const ws = c.get('workspace')
+    db.defineTokenScim(ws.id, null)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'scim.token',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: 'Revogou o token SCIM',
+      dados: {},
+    })
+    return c.json({ ok: true })
+  })
 
   w.get('/sso', (c) => {
     exige(c, 'workspace.ajustes')
@@ -1873,7 +1973,7 @@ export function criaApp(d: Dependencias) {
 
   // ---- tarefas
 
-  w.get('/tarefas', (c) => c.json(db.tarefas(c.get('workspace').id)))
+  w.get('/tarefas', (c) => c.json(doEscopo(c, db.tarefas(c.get('workspace').id), (t) => t.agenteId)))
 
   w.post('/tarefas', async (c) => {
     const ws = c.get('workspace')
@@ -1965,7 +2065,9 @@ export function criaApp(d: Dependencias) {
 
   // ---- rotinas
 
-  w.get('/rotinas', (c) => c.json(db.rotinas(c.get('workspace').id).map(comDescricao)))
+  w.get('/rotinas', (c) =>
+    c.json(doEscopo(c, db.rotinas(c.get('workspace').id), (r) => r.agenteId).map(comDescricao)),
+  )
 
   w.post('/rotinas', async (c) => {
     const ws = c.get('workspace')
@@ -2203,17 +2305,26 @@ export function criaApp(d: Dependencias) {
     if (motivos.length) throw new ErroPedido(400, `Não dá para guardar: ${motivos.join('; ')}.`)
   }
 
-  w.get('/wiki', (c) => c.json(db.paginas(c.get('workspace').id)))
+  w.get('/wiki', (c) => c.json(notasDoEscopo(c, db.paginas(c.get('workspace').id))))
 
   /** Busca do cérebro (a mesma dos agentes), com as sugeridas para quem revisa. */
   w.get('/cerebro/busca', (c) => {
     const ws = c.get('workspace')
     const q = (c.req.query('q') ?? '').slice(0, 200)
     const tipo = c.req.query('tipo')
+    const achadas = db.buscaCerebro(ws.id, q, {
+      ...(tipo ? { tipo } : {}),
+      limite: 30,
+      estados: ['ativa', 'sugerida'],
+    })
+    const visiveis = new Set(
+      notasDoEscopo(
+        c,
+        achadas.map((x) => x.nota),
+      ).map((n) => n.id),
+    )
     return c.json(
-      db
-        .buscaCerebro(ws.id, q, { ...(tipo ? { tipo } : {}), limite: 30, estados: ['ativa', 'sugerida'] })
-        .map(({ nota, trecho }) => ({ id: nota.id, trecho })),
+      achadas.filter((x) => visiveis.has(x.nota.id)).map(({ nota, trecho }) => ({ id: nota.id, trecho })),
     )
   })
 
@@ -2712,7 +2823,7 @@ export function criaApp(d: Dependencias) {
 
   // ---- entregas
 
-  w.get('/entregas', (c) => c.json(db.entregas(c.get('workspace').id, 100)))
+  w.get('/entregas', (c) => c.json(doEscopo(c, db.entregas(c.get('workspace').id, 100), (e) => e.agenteId)))
 
   w.post('/entregas/:id/fixar', async (c) => {
     const ws = c.get('workspace')
@@ -3352,13 +3463,15 @@ export function criaApp(d: Dependencias) {
     exige(c, 'auditoria.ver')
     const q = (k: string) => c.req.query(k)
     const num = (k: string) => (q(k) ? Number(q(k)) || undefined : undefined)
-    return c.json(
-      db.eventos(c.get('workspace').id, Math.min(2000, num('limite') ?? 300), {
-        ...(num('desde') ? { desde: num('desde') } : {}),
-        ...(num('ate') ? { ate: num('ate') } : {}),
-        ...(q('ator') ? { atorId: q('ator') } : {}),
-      }),
-    )
+    const limite = Math.min(2000, num('limite') ?? 300)
+    const noEscopo = eventoNoEscopo(c)
+    // lê mais do que mostra: no escopo restrito, parte dos eventos fica de fora
+    const lidos = db.eventos(c.get('workspace').id, visao(c).escopo === 'tudo' ? limite : limite * 4, {
+      ...(num('desde') ? { desde: num('desde') } : {}),
+      ...(num('ate') ? { ate: num('ate') } : {}),
+      ...(q('ator') ? { atorId: q('ator') } : {}),
+    })
+    return c.json(lidos.filter(noEscopo).slice(0, limite))
   })
 
   // ---- tempo real

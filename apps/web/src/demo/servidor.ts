@@ -53,6 +53,7 @@ import {
   type Rotina,
   type Sessao,
   type Setor,
+  SSO_PADRAO,
   saudeDo,
   somaUsoPorPessoa,
   type Tarefa,
@@ -151,6 +152,7 @@ const membrosDemo = () =>
     setores: s ?? [],
     escopo: escopo ?? null,
   }))
+let scimToken: { criadoEm: number; usadoEm: number | null } | null = null
 let ssoSegredo = false
 let logado = true
 let preferencias: Preferencias = structuredClone(PREFERENCIAS_PADRAO)
@@ -1831,6 +1833,7 @@ function semeia() {
   // quem vê o quê: membros veem os próprios setores; Júlia, de vendas, só os agentes dela
   ws.ajustes.visibilidade = 'setores'
   ws.ajustes.sso = {
+    ...SSO_PADRAO,
     ativo: false,
     emissor: 'https://login.microsoftonline.com/estudionorte/v2.0',
     clienteId: '8f1c2d3e-broto',
@@ -3817,6 +3820,20 @@ function trata(p: Pedido): [number, unknown] {
       }
       const e = exige(execucoes.find((x) => x.id === r3))
       if (r4 === 'parar') return [200, para(e)]
+      break
+    }
+
+    case 'scim': {
+      const url = `https://broto.exemplo.com/scim/v2/${ws.id}`
+      if (!r3 && m === 'GET') return [200, { url, token: scimToken }]
+      if (r3 === 'token' && m === 'POST') {
+        scimToken = { criadoEm: agora(), usadoEm: null }
+        return [201, { token: `scim_demo_${novoId('t')}`, url }]
+      }
+      if (r3 === 'token' && m === 'DELETE') {
+        scimToken = null
+        return [200, { ok: true }]
+      }
       break
     }
 

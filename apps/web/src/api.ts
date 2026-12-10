@@ -243,6 +243,10 @@ export const api = {
     pede<{ segredoGuardado: boolean }>('PUT', w(ws, '/sso/segredo'), { valor }),
   ssoTesta: (ws: string, emissor: string) =>
     pede<{ ok: boolean; emissor?: string; erro?: string }>('POST', w(ws, '/sso/testar'), { emissor }),
+  scim: (ws: string) =>
+    pede<{ url: string; token: { criadoEm: number; usadoEm: number | null } | null }>('GET', w(ws, '/scim')),
+  scimToken: (ws: string) => pede<{ token: string; url: string }>('POST', w(ws, '/scim/token')),
+  scimRevoga: (ws: string) => pede('DELETE', w(ws, '/scim/token')),
   ssoDescobre: (email: string) =>
     pede<{ id: string; nome: string; exigir: boolean }[]>(
       'GET',

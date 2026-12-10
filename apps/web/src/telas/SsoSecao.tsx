@@ -8,8 +8,10 @@ import { Icone } from '../ui/Icone'
 import { Linha } from './Conta'
 
 /**
- * Entrar com o login da empresa (OIDC): Google Workspace, Microsoft Entra, Okta, Keycloak. Quem
- * é de um domínio da empresa entra pelo provedor; grupos do provedor viram cargos e setores.
+ * Entrar com o login da empresa, por OIDC (Google Workspace, Microsoft Entra, Okta, Keycloak) ou
+ * SAML 2.0 (ADFS, Entra e Okta em modo SAML). Quem é de um domínio da empresa entra pelo
+ * provedor; grupos do provedor viram cargos e setores. Com SCIM, o provedor cria e desativa
+ * pessoas sozinho.
  */
 export function SsoSecao() {
   const painel = useEstado((e) => e.painel)
@@ -51,7 +53,11 @@ export function SsoSecao() {
     setSalvo(false)
     setRascunho({ ...s, ...d })
   }
-  const pronto = Boolean(s.emissor && s.clienteId && s.dominios.length)
+  const saml = s.protocolo === 'saml'
+  const pronto = Boolean(
+    s.dominios.length && (saml ? s.saml.entrada && s.saml.certificado : s.emissor && s.clienteId),
+  )
+  const base = info?.volta.replace(/\/volta$/, '') ?? ''
   const salva = async () => {
     setErro('')
     try {
@@ -98,67 +104,129 @@ export function SsoSecao() {
             ligado={s.ativo}
             muda={(v) =>
               v && !pronto
-                ? setErro('Preencha emissor, cliente e um domínio antes de ligar.')
+                ? setErro(
+                    saml
+                      ? 'Preencha o endereço de entrada, o certificado e um domínio antes de ligar.'
+                      : 'Preencha emissor, cliente e um domínio antes de ligar.',
+                  )
                 : poe({ ativo: v })
             }
           />
         </div>
-        <p className="discreto pequeno">
-          Funciona com qualquer provedor OIDC: Google Workspace, Microsoft Entra ID, Okta, Keycloak, Auth0.
-        </p>
         <div className="lista-ajustes">
-          <Linha
-            titulo="Emissor (issuer)"
-            texto="O endereço do provedor. O broto.chat lê a configuração dele sozinho."
-          >
-            <div className="linha sso-campo">
-              <input
-                value={s.emissor}
-                onChange={(e) => poe({ emissor: e.target.value.trim() })}
-                placeholder="https://login.microsoftonline.com/<tenant>/v2.0"
-                aria-label="Emissor"
-              />
-              <Botao pequeno tipo="secundario" disabled={!s.emissor} onClick={testa}>
-                Testar
-              </Botao>
-            </div>
-            {teste && (
-              <p className={`pequeno ${teste.ok ? 'papel-texto-pronto' : 'erro-texto'}`}>
-                <Icone nome={teste.ok ? 'ok' : 'aviso'} tamanho={12} /> {teste.texto}
-              </p>
-            )}
-          </Linha>
-          <Linha titulo="ID do cliente" texto="O client ID do app que você criou no provedor.">
-            <input
-              value={s.clienteId}
-              onChange={(e) => poe({ clienteId: e.target.value.trim() })}
-              aria-label="ID do cliente"
+          <Linha titulo="Protocolo" texto="OIDC é o mais simples. SAML para provedores que só falam SAML.">
+            <Escolha<'oidc' | 'saml'>
+              rotulo="Protocolo"
+              valor={s.protocolo}
+              muda={(v) => poe({ protocolo: v })}
+              opcoes={[
+                { valor: 'oidc', rotulo: 'OIDC', sub: 'Google, Entra, Okta, Keycloak, Auth0' },
+                { valor: 'saml', rotulo: 'SAML 2.0', sub: 'ADFS, Entra e Okta em SAML' },
+              ]}
             />
           </Linha>
-          <Linha
-            titulo="Segredo do cliente"
-            texto={
-              info?.segredoGuardado
-                ? 'Guardado cifrado. Digite outro para trocar.'
-                : 'Fica cifrado; ninguém vê depois.'
-            }
-          >
-            <input
-              type="password"
-              autoComplete="off"
-              value={segredo}
-              onChange={(e) => {
-                setSalvo(false)
-                setSegredo(e.target.value)
-              }}
-              placeholder={info?.segredoGuardado ? '••••••••' : 'client secret'}
-              aria-label="Segredo do cliente"
-            />
-          </Linha>
-          {info && (
-            <Linha titulo="Endereço de retorno" texto="Cadastre no provedor como redirect URI.">
-              <code className="sso-url">{info.volta}</code>
-            </Linha>
+          {saml ? (
+            <>
+              <Linha titulo="Endereço de entrada" texto="A SSO URL do provedor (HTTP-Redirect).">
+                <input
+                  value={s.saml.entrada}
+                  onChange={(e) => poe({ saml: { ...s.saml, entrada: e.target.value.trim() } })}
+                  placeholder="https://empresa.okta.com/app/…/sso/saml"
+                  aria-label="Endereço de entrada SAML"
+                />
+              </Linha>
+              <Linha
+                titulo="Emissor do provedor"
+                texto="O Entity ID (Issuer) do provedor. Opcional, mas recomendado."
+              >
+                <input
+                  value={s.saml.emissor}
+                  onChange={(e) => poe({ saml: { ...s.saml, emissor: e.target.value.trim() } })}
+                  placeholder="http://www.okta.com/exk…"
+                  aria-label="Emissor do provedor SAML"
+                />
+              </Linha>
+              <Linha
+                titulo="Certificado do provedor"
+                texto="O certificado público que assina as respostas (PEM)."
+              >
+                <textarea
+                  className="sso-certificado"
+                  rows={4}
+                  value={s.saml.certificado}
+                  onChange={(e) => poe({ saml: { ...s.saml, certificado: e.target.value.trim() } })}
+                  placeholder="-----BEGIN CERTIFICATE-----"
+                  aria-label="Certificado do provedor"
+                />
+              </Linha>
+              {base && (
+                <Linha
+                  titulo="Para cadastrar no provedor"
+                  texto="Ou importe o metadado do broto, que já traz os dois."
+                >
+                  <span className="pequeno discreto">Entity ID e metadado</span>
+                  <code className="sso-url">{`${base}/saml/metadata`}</code>
+                  <span className="pequeno discreto">ACS (onde o provedor responde)</span>
+                  <code className="sso-url">{`${base}/saml/acs`}</code>
+                </Linha>
+              )}
+            </>
+          ) : (
+            <>
+              <Linha
+                titulo="Emissor (issuer)"
+                texto="O endereço do provedor. O broto.chat lê a configuração dele sozinho."
+              >
+                <div className="linha sso-campo">
+                  <input
+                    value={s.emissor}
+                    onChange={(e) => poe({ emissor: e.target.value.trim() })}
+                    placeholder="https://login.microsoftonline.com/<tenant>/v2.0"
+                    aria-label="Emissor"
+                  />
+                  <Botao pequeno tipo="secundario" disabled={!s.emissor} onClick={testa}>
+                    Testar
+                  </Botao>
+                </div>
+                {teste && (
+                  <p className={`pequeno ${teste.ok ? 'papel-texto-pronto' : 'erro-texto'}`}>
+                    <Icone nome={teste.ok ? 'ok' : 'aviso'} tamanho={12} /> {teste.texto}
+                  </p>
+                )}
+              </Linha>
+              <Linha titulo="ID do cliente" texto="O client ID do app que você criou no provedor.">
+                <input
+                  value={s.clienteId}
+                  onChange={(e) => poe({ clienteId: e.target.value.trim() })}
+                  aria-label="ID do cliente"
+                />
+              </Linha>
+              <Linha
+                titulo="Segredo do cliente"
+                texto={
+                  info?.segredoGuardado
+                    ? 'Guardado cifrado. Digite outro para trocar.'
+                    : 'Fica cifrado; ninguém vê depois.'
+                }
+              >
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={segredo}
+                  onChange={(e) => {
+                    setSalvo(false)
+                    setSegredo(e.target.value)
+                  }}
+                  placeholder={info?.segredoGuardado ? '••••••••' : 'client secret'}
+                  aria-label="Segredo do cliente"
+                />
+              </Linha>
+              {info && (
+                <Linha titulo="Endereço de retorno" texto="Cadastre no provedor como redirect URI.">
+                  <code className="sso-url">{info.volta}</code>
+                </Linha>
+              )}
+            </>
           )}
           <Linha titulo="Domínios da empresa" texto="Quem tem e-mail nesses domínios entra pelo provedor.">
             <div className="sso-dominios">
@@ -287,6 +355,8 @@ export function SsoSecao() {
         </button>
       </section>
 
+      <ScimSecao ws={ws} ligado={s.scim} muda={(v) => poe({ scim: v })} />
+
       <div className="linha sso-rodape">
         {erro && <span className="erro-texto">{erro}</span>}
         {salvo && <span className="papel-texto-pronto pequeno">Salvo.</span>}
@@ -296,5 +366,108 @@ export function SsoSecao() {
         </Botao>
       </div>
     </>
+  )
+}
+
+/** SCIM: o provedor cria pessoas, tira quem saiu e mantém os grupos (setores) sozinho. */
+function ScimSecao({ ws, ligado, muda }: { ws: string; ligado: boolean; muda: (v: boolean) => void }) {
+  const [info, setInfo] = useState<Awaited<ReturnType<typeof api.scim>> | null>(null)
+  const [novo, setNovo] = useState('')
+  const [copiado, setCopiado] = useState(false)
+  const [revogar, setRevogar] = useState(false)
+  const carrega = () =>
+    api
+      .scim(ws)
+      .then(setInfo)
+      .catch(() => {})
+  // biome-ignore lint/correctness/useExhaustiveDependencies: carrega muda a cada render; vale o ws
+  useEffect(() => {
+    carrega()
+  }, [ws])
+  const quando = (t: number) =>
+    new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+  return (
+    <section className="grupo-ajustes">
+      <div className="linha">
+        <h3>Provisionamento (SCIM)</h3>
+        <span className="espaco" />
+        <Interruptor rotulo="SCIM ligado" ligado={ligado} muda={muda} />
+      </div>
+      <p className="discreto pequeno">
+        O provedor cria quem chega, tira do time quem sai na hora e mantém os grupos como setores. Dono não
+        sai por SCIM.
+      </p>
+      <div className="lista-ajustes">
+        {info && (
+          <Linha titulo="Endereço SCIM" texto="A base URL que o provedor pede (SCIM 2.0).">
+            <code className="sso-url">{info.url}</code>
+          </Linha>
+        )}
+        <Linha
+          titulo="Token"
+          texto={
+            info?.token
+              ? `Criado em ${quando(info.token.criadoEm)}${info.token.usadoEm ? ` · usado em ${quando(info.token.usadoEm)}` : ' · ainda não usado'}`
+              : 'Sem token: o provedor não consegue falar com o broto.'
+          }
+        >
+          <div className="linha">
+            <Botao
+              pequeno
+              tipo="secundario"
+              onClick={async () => {
+                const r = await api.scimToken(ws)
+                setNovo(r.token)
+                setCopiado(false)
+                carrega()
+              }}
+            >
+              {info?.token ? 'Gerar outro' : 'Gerar token'}
+            </Botao>
+            {info?.token && (
+              <Botao
+                pequeno
+                tipo="fantasma"
+                className={revogar ? 'perigo' : ''}
+                onClick={async () => {
+                  if (!revogar) {
+                    setRevogar(true)
+                    setTimeout(() => setRevogar(false), 3000)
+                    return
+                  }
+                  await api.scimRevoga(ws)
+                  setNovo('')
+                  setRevogar(false)
+                  carrega()
+                }}
+              >
+                {revogar ? 'Clique de novo para revogar' : 'Revogar'}
+              </Botao>
+            )}
+          </div>
+        </Linha>
+        {novo && (
+          <output className="scim-token">
+            <p className="pequeno">
+              <Icone nome="aviso" tamanho={12} /> Copie agora: este token não aparece de novo.
+            </p>
+            <div className="linha">
+              <code className="sso-url">{novo}</code>
+              <Botao
+                pequeno
+                tipo="secundario"
+                icone={copiado ? 'ok' : 'copiar'}
+                onClick={async () => {
+                  await navigator.clipboard?.writeText(novo).catch(() => {})
+                  setCopiado(true)
+                }}
+              >
+                {copiado ? 'Copiado' : 'Copiar'}
+              </Botao>
+            </div>
+          </output>
+        )}
+      </div>
+    </section>
   )
 }
