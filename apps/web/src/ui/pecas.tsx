@@ -102,6 +102,33 @@ export function CartaoEntrega({ parte }: { parte: Extract<Parte, { tipo: 'entreg
   )
 }
 
+/** O agente guardou algo na memória; dá para esquecer ali mesmo. */
+export function CartaoMemoria({ parte }: { parte: Extract<Parte, { tipo: 'memoria' }> }) {
+  const ws = useEstado((e) => e.ws) as string
+  const [esquecida, setEsquecida] = useState(false)
+  return (
+    <div className={`cartao-memoria ${esquecida ? 'esquecida' : ''}`}>
+      <Icone nome="memoria" tamanho={15} />
+      <span className="item-textos">
+        <span className="memoria-rotulo">{esquecida ? 'Esqueci' : 'Guardei na memória'}</span>
+        <span>{parte.texto}</span>
+      </span>
+      {!esquecida && (
+        <button
+          type="button"
+          className="link-botao pequeno"
+          onClick={async () => {
+            await api.apagaMemoria(ws, parte.memoriaId).catch(() => {})
+            setEsquecida(true)
+          }}
+        >
+          Esquecer
+        </button>
+      )}
+    </div>
+  )
+}
+
 /** O que um agente mudou sozinho (numa configuração, numa rotina), com antes e depois. */
 export function CartaoMudanca({ parte }: { parte: Extract<Parte, { tipo: 'mudanca' }> }) {
   return (
@@ -216,6 +243,7 @@ export function Mensagem({
             return ap ? <CartaoAprovacao key={i} aprovacao={ap} /> : null
           }
           if (p.tipo === 'mudanca') return <CartaoMudanca key={i} parte={p} />
+          if (p.tipo === 'memoria') return <CartaoMemoria key={i} parte={p} />
           if (p.tipo === 'erro')
             return (
               <div key={i} className="cartao-erro">
@@ -260,6 +288,7 @@ export function Composer({
   placeholder?: string
 }) {
   const agentes = useEstado((e) => e.painel?.agentes)
+  const habilidades = useEstado((e) => e.painel?.habilidades)
   const [texto, setTexto] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState('')
@@ -268,6 +297,14 @@ export function Composer({
   const sugestoes =
     mencao !== undefined
       ? (agentes ?? []).filter((a) => a.nome.toLowerCase().startsWith(mencao.toLowerCase())).slice(0, 5)
+      : []
+  // "/" no começo da mensagem: habilidades salvas
+  const barra = texto.match(/^\/([a-z0-9-]*)$/)?.[1]
+  const skills =
+    barra !== undefined
+      ? (habilidades ?? [])
+          .filter((h) => (!h.agenteId || h.agenteId === agente?.id) && h.nome.startsWith(barra))
+          .slice(0, 6)
       : []
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a altura acompanha o texto
@@ -297,6 +334,7 @@ export function Composer({
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       if (sugestoes[0]) setTexto(texto.replace(/@[\p{L}\d_-]*$/u, `@${sugestoes[0].nome} `))
+      else if (skills[0] && texto !== `/${skills[0].nome}`) setTexto(`/${skills[0].nome} `)
       else manda()
     }
   }
@@ -309,6 +347,20 @@ export function Composer({
               <button type="button" onClick={() => setTexto(texto.replace(/@[\p{L}\d_-]*$/u, `@${a.nome} `))}>
                 <Broto cor={a.cor} estado={a.estado} tamanho={20} /> {a.nome}{' '}
                 <span className="discreto">{a.funcao}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {skills.length > 0 && (
+        <ul className="sugestoes">
+          {skills.map((h) => (
+            <li key={h.id}>
+              <button type="button" onClick={() => setTexto(`/${h.nome} `)}>
+                <span className="habilidade-icone pequeno">
+                  <Icone nome="raio" tamanho={13} />
+                </span>
+                <code>/{h.nome}</code> <span className="discreto">{h.titulo}</span>
               </button>
             </li>
           ))}
@@ -335,6 +387,18 @@ export function Composer({
           }}
         >
           <Icone nome="agente" tamanho={17} />
+        </button>
+        <button
+          type="button"
+          className="botao-icone"
+          aria-label="Usar uma habilidade"
+          title="Usar uma habilidade (/)"
+          onClick={() => {
+            setTexto('/')
+            ref.current?.focus()
+          }}
+        >
+          <Icone nome="raio" tamanho={17} />
         </button>
         {agente && (
           <span className="chip-modelo" title="Modelo deste agente">

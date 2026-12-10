@@ -69,11 +69,25 @@ export function Busca({ fecha }: { fecha: () => void }) {
         faz: () => vai(`/w/${ws}/c/${c.id}`),
       })
     }
+    for (const h of painel.habilidades) {
+      if (t && !`${h.nome} ${h.titulo}`.toLowerCase().includes(t.replace(/^\//, ''))) continue
+      r.push({
+        chave: `h${h.id}`,
+        rotulo: `/${h.nome}`,
+        sub: `habilidade · ${h.titulo}`,
+        icone: <Icone nome="raio" tamanho={18} />,
+        faz: () => vai(`/w/${ws}/biblioteca/habilidades`),
+      })
+    }
     const paginas: [string, string, string][] = [
+      ['Agentes', '/agentes', 'grade'],
       ['Trabalho', '/trabalho', 'trabalho'],
       ['Tarefas', '/trabalho/tarefas', 'trabalho'],
       ['Rotinas', '/trabalho/rotinas', 'relogio'],
-      ['Entregas', '/trabalho/entregas', 'arquivo'],
+      ['Biblioteca', '/biblioteca', 'biblioteca'],
+      ['Habilidades', '/biblioteca/habilidades', 'raio'],
+      ['Loja', '/loja', 'loja'],
+      ['Uso e custo', '/ajustes/uso', 'ia'],
       ['Provedores de IA', '/ajustes/provedores', 'ia'],
       ['Configurações', '/ajustes', 'ajustes'],
     ]

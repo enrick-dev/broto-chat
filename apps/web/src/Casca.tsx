@@ -3,11 +3,15 @@ import { api } from './api'
 import { casa, vai } from './rota'
 import { fechaWorkspace, muda, useEstado } from './store'
 import { Agente } from './telas/Agente'
+import { Agentes } from './telas/Agentes'
 import { Ajustes } from './telas/Ajustes'
 import { Aprovar } from './telas/Aprovar'
+import { Atalhos } from './telas/Atalhos'
+import { Biblioteca } from './telas/Biblioteca'
 import { Busca } from './telas/Busca'
 import { Conversa } from './telas/Conversa'
 import { Inicio } from './telas/Inicio'
+import { Loja } from './telas/Loja'
 import { NovoAgente } from './telas/NovoAgente'
 import { Trabalho } from './telas/Trabalho'
 import { Broto } from './ui/Broto'
@@ -19,30 +23,34 @@ export function Casca({ caminho }: { caminho: string }) {
   const painel = useEstado((e) => e.painel)
   const conta = useEstado((e) => e.conta)
   const execucoes = useEstado((e) => e.execucoes)
-  const [novoAgente, setNovoAgente] = useState(false)
+  // null: fechado; '' : modelo automático; outro: id do modelo
+  const [novoAgente, setNovoAgente] = useState<string | null>(null)
+  const [atalhos, setAtalhos] = useState(false)
   const [busca, setBusca] = useState(false)
   const [lista, setLista] = useState(false)
   const [menuConta, setMenuConta] = useState(false)
+  const ws0 = painel?.workspace.id
   useEffect(() => {
     const atalho = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      const mod = e.metaKey || e.ctrlKey
+      const k = e.key.toLowerCase()
+      if (mod && k === 'k') {
         e.preventDefault()
         setBusca(true)
+      } else if (mod && k === '/') {
+        e.preventDefault()
+        setAtalhos((v) => !v)
+      } else if (mod && e.shiftKey && k === 'a') {
+        e.preventDefault()
+        if (ws0) vai(`/w/${ws0}/agentes`)
+      } else if (mod && e.shiftKey && k === 'n') {
+        e.preventDefault()
+        setNovoAgente('')
       }
     }
     window.addEventListener('keydown', atalho)
     return () => window.removeEventListener('keydown', atalho)
-  }, [])
-  useEffect(() => {
-    const atalho = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setBusca(true)
-      }
-    }
-    window.addEventListener('keydown', atalho)
-    return () => window.removeEventListener('keydown', atalho)
-  }, [])
+  }, [ws0])
   if (!painel || !conta?.pessoa) return null
   const ws = painel.workspace.id
   const base = `/w/${ws}`
@@ -53,27 +61,37 @@ export function Casca({ caminho }: { caminho: string }) {
     if (p) return <Conversa key={p.id} id={p.id as string} thread={p.thread ?? null} />
     p = casa('/a/:id', rota) ?? casa('/a/:id/:aba', rota)
     if (p) return <Agente key={p.id} id={p.id as string} aba={p.aba ?? 'visao'} />
+    if (rota === '/agentes' || rota === '/trabalho/agentes')
+      return <Agentes novoAgente={() => setNovoAgente('')} />
+    if (rota === '/trabalho/entregas') return <Biblioteca aba="arquivos" />
+    p = casa('/biblioteca', rota) ?? casa('/biblioteca/:aba', rota)
+    if (p) return <Biblioteca aba={p.aba ?? 'arquivos'} />
+    if (rota === '/loja') return <Loja novoAgente={(m) => setNovoAgente(m)} />
     p = casa('/trabalho', rota) ?? casa('/trabalho/:aba', rota)
     if (p) return <Trabalho aba={p.aba ?? 'agora'} />
     p = casa('/ajustes', rota) ?? casa('/ajustes/:secao', rota)
     if (p) return <Ajustes secao={p.secao ?? 'geral'} />
     if (rota === '/aprovar') return <Aprovar />
-    return <Inicio novoAgente={() => setNovoAgente(true)} />
+    return <Inicio novoAgente={() => setNovoAgente('')} />
   })()
 
   const trabalhando = Object.values(execucoes).filter((e) => e.estado === 'rodando').length
   const pendentes = painel.aprovacoes.length
   const ativo = rota.startsWith('/c/')
     ? 'conversa'
-    : rota.startsWith('/a/')
+    : rota.startsWith('/a/') || rota === '/agentes' || rota === '/trabalho/agentes'
       ? 'agente'
-      : rota.startsWith('/trabalho')
-        ? 'trabalho'
-        : rota.startsWith('/ajustes')
-          ? 'ajustes'
-          : rota === '/aprovar'
-            ? 'aprovar'
-            : 'inicio'
+      : rota.startsWith('/biblioteca') || rota === '/trabalho/entregas'
+        ? 'biblioteca'
+        : rota === '/loja'
+          ? 'loja'
+          : rota.startsWith('/trabalho')
+            ? 'trabalho'
+            : rota.startsWith('/ajustes')
+              ? 'ajustes'
+              : rota === '/aprovar'
+                ? 'aprovar'
+                : 'inicio'
 
   const ir = (c: string) => {
     setLista(false)
@@ -109,17 +127,24 @@ export function Casca({ caminho }: { caminho: string }) {
           so="celular"
         />
         <ItemTrilho
+          icone="grade"
+          rotulo="Agentes"
+          ativo={ativo === 'agente'}
+          onClick={() => ir('/agentes')}
+        />
+        <ItemTrilho
           icone="trabalho"
           rotulo="Trabalho"
           ativo={ativo === 'trabalho'}
           onClick={() => ir('/trabalho')}
         />
         <ItemTrilho
-          icone="agente"
-          rotulo="Agentes"
-          ativo={ativo === 'agente'}
-          onClick={() => ir('/trabalho/agentes')}
+          icone="biblioteca"
+          rotulo="Biblioteca"
+          ativo={ativo === 'biblioteca'}
+          onClick={() => ir('/biblioteca')}
         />
+        <ItemTrilho icone="loja" rotulo="Loja" ativo={ativo === 'loja'} onClick={() => ir('/loja')} />
         <span className="trilho-espaco" />
         {trabalhando > 0 && (
           <button
@@ -163,6 +188,15 @@ export function Casca({ caminho }: { caminho: string }) {
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  setMenuConta(false)
+                  setAtalhos(true)
+                }}
+              >
+                <Icone nome="teclado" tamanho={15} /> Atalhos <kbd className="menu-kbd">⌘/</kbd>
+              </button>
+              <button
+                type="button"
                 className="perigo"
                 onClick={async () => {
                   await api.sair()
@@ -182,7 +216,7 @@ export function Casca({ caminho }: { caminho: string }) {
         aberta={lista}
         ir={ir}
         rota={rota}
-        novoAgente={() => setNovoAgente(true)}
+        novoAgente={() => setNovoAgente('')}
         buscar={() => setBusca(true)}
       />
 
@@ -206,8 +240,11 @@ export function Casca({ caminho }: { caminho: string }) {
         />
       </nav>
 
-      {novoAgente && <NovoAgente fecha={() => setNovoAgente(false)} />}
+      {novoAgente !== null && (
+        <NovoAgente modeloInicial={novoAgente || undefined} fecha={() => setNovoAgente(null)} />
+      )}
       {busca && <Busca fecha={() => setBusca(false)} />}
+      {atalhos && <Atalhos fecha={() => setAtalhos(false)} />}
     </div>
   )
 }
@@ -313,9 +350,16 @@ function Lista({
     return (
       <li key={a.id}>
         <button type="button" className={`item-lista ${sel ? 'sel' : ''}`} onClick={() => abreAgente(a.id)}>
-          <Broto cor={a.cor} estado={a.estado} tamanho={28} />
+          <Broto cor={a.cor} estado={a.estado} tamanho={32} />
           <span className="item-textos">
-            <span className="item-nome">{a.nome}</span>
+            <span className="item-nome">
+              {a.nome}
+              {painel.workspace.ajustes.principalId === a.id && (
+                <span className="estrela-principal" title="Agente principal">
+                  <Icone nome="estrela" tamanho={11} />
+                </span>
+              )}
+            </span>
             <span className={`item-sub papel-texto-${pend ? 'atencao' : info.papel}`}>{sub}</span>
           </span>
           {c?.naoLidas ? <span className="nao-lidas">{c.naoLidas}</span> : null}

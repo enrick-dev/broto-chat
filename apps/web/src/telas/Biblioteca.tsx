@@ -1,0 +1,374 @@
+import type { Entrega, Habilidade } from '@broto/tipos'
+import { type FormEvent, useEffect, useMemo, useState } from 'react'
+import { api } from '../api'
+import { vai } from '../rota'
+import { ouveAvisos, useEstado } from '../store'
+import { Broto } from '../ui/Broto'
+import { Botao, Campo, quando, Vazio } from '../ui/base'
+import { Icone } from '../ui/Icone'
+
+const ABAS: [string, string][] = [
+  ['arquivos', 'Arquivos'],
+  ['habilidades', 'Habilidades'],
+]
+
+/** Tudo o que o time produziu e sabe fazer: entregas (com fixadas no topo) e habilidades. */
+export function Biblioteca({ aba }: { aba: string }) {
+  const ws = useEstado((e) => e.ws) as string
+  return (
+    <div className="pagina">
+      <header className="pagina-topo">
+        <div>
+          <h1>Biblioteca</h1>
+          <p className="discreto">
+            Os arquivos que os agentes entregaram e os jeitos de fazer que o time salvou.
+          </p>
+        </div>
+      </header>
+      <nav className="abas" aria-label="Seções">
+        {ABAS.map(([k, t]) => (
+          <a
+            key={k}
+            href={`/w/${ws}/biblioteca/${k}`}
+            className={aba === k ? 'sel' : ''}
+            aria-current={aba === k ? 'page' : undefined}
+            onClick={(e) => {
+              e.preventDefault()
+              vai(`/w/${ws}/biblioteca/${k}`)
+            }}
+          >
+            {t}
+          </a>
+        ))}
+      </nav>
+      {aba === 'habilidades' ? <Habilidades /> : <Arquivos />}
+    </div>
+  )
+}
+
+function Arquivos() {
+  const ws = useEstado((e) => e.ws) as string
+  const agentes = useEstado((e) => e.painel?.agentes) ?? []
+  const [lista, setLista] = useState<Entrega[] | null>(null)
+  const [busca, setBusca] = useState('')
+  const [agente, setAgente] = useState('')
+  useEffect(() => {
+    const carrega = () =>
+      api
+        .entregas(ws)
+        .then(setLista)
+        .catch(() => setLista([]))
+    carrega()
+    return ouveAvisos((a) => {
+      if (a.tipo === 'entrega') carrega()
+    })
+  }, [ws])
+  const filtrada = useMemo(
+    () =>
+      (lista ?? []).filter(
+        (e) =>
+          (!agente || e.agenteId === agente) &&
+          (!busca || `${e.titulo} ${e.caminho}`.toLowerCase().includes(busca.toLowerCase())),
+      ),
+    [lista, busca, agente],
+  )
+  if (lista === null) return null
+  if (lista.length === 0)
+    return (
+      <Vazio
+        titulo="Nenhum arquivo ainda"
+        texto="Peça um documento, relatório ou planilha a um agente: o que ele entregar aparece aqui."
+        estado="parado"
+      />
+    )
+  const fixa = async (e: Entrega) => {
+    const nova = await api.fixaEntrega(ws, e.id, !e.fixada)
+    setLista((l) =>
+      (l ?? [])
+        .map((x) => (x.id === nova.id ? nova : x))
+        .sort((a, b) => Number(b.fixada) - Number(a.fixada) || b.criadoEm - a.criadoEm),
+    )
+  }
+  const fixadas = filtrada.filter((e) => e.fixada)
+  const outras = filtrada.filter((e) => !e.fixada)
+  const linha = (e: Entrega) => {
+    const a = agentes.find((x) => x.id === e.agenteId)
+    return (
+      <li key={e.id}>
+        <span className={`arquivo-formato formato-${e.formato}`}>{e.formato.slice(0, 4).toUpperCase()}</span>
+        <span className="item-textos">
+          <span className="item-nome">{e.titulo}</span>
+          <span className="item-sub">
+            {a ? (
+              <>
+                <Broto cor={a.cor} tamanho={14} /> {a.nome}
+              </>
+            ) : (
+              '—'
+            )}{' '}
+            · {quando(e.criadoEm)} · {e.caminho} · {tamanhoLegivel(e.tamanho)}
+          </span>
+        </span>
+        <button
+          type="button"
+          className={`botao-icone ${e.fixada ? 'ativo' : ''}`}
+          aria-label={e.fixada ? `Desafixar ${e.titulo}` : `Fixar ${e.titulo}`}
+          aria-pressed={e.fixada}
+          title={e.fixada ? 'Desafixar' : 'Fixar no topo'}
+          onClick={() => fixa(e)}
+        >
+          <Icone nome="fixar" tamanho={15} />
+        </button>
+        <a
+          className="botao botao-secundario botao-p"
+          href={api.urlEntrega(ws, e.id)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Abrir
+        </a>
+      </li>
+    )
+  }
+  return (
+    <section>
+      <div className="linha margem-baixo filtros-linha">
+        <input
+          type="search"
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          placeholder="Buscar nos arquivos"
+          aria-label="Buscar nos arquivos"
+        />
+        <select value={agente} onChange={(e) => setAgente(e.target.value)} aria-label="Filtrar por agente">
+          <option value="">Todos os agentes</option>
+          {agentes.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.nome}
+            </option>
+          ))}
+        </select>
+      </div>
+      {fixadas.length > 0 && (
+        <>
+          <p className="secao-titulo">FIXADOS</p>
+          <ul className="lista-entregas grande">{fixadas.map(linha)}</ul>
+        </>
+      )}
+      {outras.length > 0 && (
+        <>
+          {fixadas.length > 0 && <p className="secao-titulo">TODOS</p>}
+          <ul className="lista-entregas grande">{outras.map(linha)}</ul>
+        </>
+      )}
+      {filtrada.length === 0 && <p className="discreto">Nada com esse filtro.</p>}
+    </section>
+  )
+}
+
+const tamanhoLegivel = (b: number) =>
+  b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`
+
+function Habilidades() {
+  const ws = useEstado((e) => e.ws) as string
+  const painel = useEstado((e) => e.painel)
+  const [editando, setEditando] = useState<Habilidade | 'nova' | null>(null)
+  const [aviso, setAviso] = useState('')
+  if (!painel) return null
+  const habilidades = painel.habilidades
+  const principal =
+    painel.agentes.find((a) => a.id === painel.workspace.ajustes.principalId) ?? painel.agentes[0]
+
+  const usa = async (h: Habilidade) => {
+    const a = painel.agentes.find((x) => x.id === h.agenteId) ?? principal
+    if (!a) return
+    const c =
+      painel.conversas.find((x) => x.tipo === 'direta' && x.agenteId === a.id) ??
+      (await api.conversaCom(ws, a.id))
+    await api.envia(ws, c.id, `/${h.nome}`)
+    vai(`/w/${ws}/c/${c.id}`)
+  }
+
+  return (
+    <section>
+      <div className="linha margem-baixo">
+        <p className="discreto">
+          Uma habilidade é um passo a passo salvo. Chame com <code>/nome</code> em qualquer conversa, use numa
+          rotina ou peça a um agente para salvar o que ele acabou de fazer.
+        </p>
+        <span className="espaco" />
+        <Botao tipo="fantasma" pequeno icone="loja" onClick={() => vai(`/w/${ws}/loja`)}>
+          Prontas
+        </Botao>
+        <Botao tipo="principal" pequeno icone="mais" onClick={() => setEditando('nova')}>
+          Nova habilidade
+        </Botao>
+      </div>
+      {aviso && <p className="papel-texto-pronto margem-baixo">{aviso}</p>}
+      {editando && (
+        <section className="cartao margem-baixo">
+          <EditorHabilidade
+            habilidade={editando === 'nova' ? null : editando}
+            fecha={(msg) => {
+              setEditando(null)
+              if (msg) setAviso(msg)
+            }}
+          />
+        </section>
+      )}
+      {habilidades.length === 0 && !editando ? (
+        <Vazio
+          titulo="Nenhuma habilidade ainda"
+          texto="Ensine um jeito de fazer uma vez; depois é só chamar /nome."
+          estado="parado"
+        >
+          <Botao tipo="principal" icone="mais" onClick={() => setEditando('nova')}>
+            Nova habilidade
+          </Botao>
+        </Vazio>
+      ) : (
+        <ul className="grade-habilidades">
+          {habilidades.map((h) => {
+            const dono = painel.agentes.find((a) => a.id === h.agenteId)
+            return (
+              <li key={h.id} className="cartao-habilidade">
+                <div className="linha">
+                  <span className="habilidade-icone">
+                    <Icone nome="raio" tamanho={16} />
+                  </span>
+                  <code className="habilidade-nome">/{h.nome}</code>
+                  <span className="espaco" />
+                  <span className="discreto pequeno">
+                    {h.usos} {h.usos === 1 ? 'uso' : 'usos'}
+                  </span>
+                </div>
+                <strong>{h.titulo}</strong>
+                {h.descricao && <span className="discreto">{h.descricao}</span>}
+                <span className="discreto pequeno">
+                  {dono ? (
+                    <>
+                      <Broto cor={dono.cor} tamanho={14} /> só {dono.nome}
+                    </>
+                  ) : (
+                    'qualquer agente'
+                  )}
+                </span>
+                <div className="linha habilidade-acoes">
+                  <Botao pequeno tipo="secundario" icone="play" onClick={() => usa(h)}>
+                    Usar
+                  </Botao>
+                  <Botao pequeno tipo="fantasma" onClick={() => setEditando(h)}>
+                    Editar
+                  </Botao>
+                  <span className="espaco" />
+                  <button
+                    type="button"
+                    className="botao-icone"
+                    aria-label={`Apagar /${h.nome}`}
+                    onClick={() => api.apagaHabilidade(ws, h.id)}
+                  >
+                    <Icone nome="lixo" tamanho={15} />
+                  </button>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+export function EditorHabilidade({
+  habilidade,
+  fecha,
+}: {
+  habilidade: Habilidade | null
+  fecha: (mensagem?: string) => void
+}) {
+  const ws = useEstado((e) => e.ws) as string
+  const agentes = useEstado((e) => e.painel?.agentes) ?? []
+  const [nome, setNome] = useState(habilidade?.nome ?? '')
+  const [titulo, setTitulo] = useState(habilidade?.titulo ?? '')
+  const [descricao, setDescricao] = useState(habilidade?.descricao ?? '')
+  const [instrucao, setInstrucao] = useState(habilidade?.instrucao ?? '')
+  const [agenteId, setAgenteId] = useState(habilidade?.agenteId ?? '')
+  const [erro, setErro] = useState('')
+  const salva = async (e: FormEvent) => {
+    e.preventDefault()
+    setErro('')
+    const d = { nome, titulo, descricao, instrucao, agenteId: agenteId || null }
+    try {
+      const h = habilidade ? await api.mudaHabilidade(ws, habilidade.id, d) : await api.criaHabilidade(ws, d)
+      fecha(`Habilidade /${h.nome} salva.`)
+    } catch (x) {
+      setErro((x as Error).message)
+    }
+  }
+  return (
+    <form className="nova-rotina" onSubmit={salva}>
+      <div className="grade-2">
+        <Campo rotulo="Título">
+          <input
+            value={titulo}
+            onChange={(e) => {
+              setTitulo(e.target.value)
+              if (!habilidade && (!nome || nome === nomeDe(titulo))) setNome(nomeDe(e.target.value))
+            }}
+            required
+            placeholder="Resumo de vendas"
+          />
+        </Campo>
+        <Campo rotulo="Atalho" dica="Vira /atalho nas conversas.">
+          <span className="campo-barra">
+            <span aria-hidden="true">/</span>
+            <input value={nome} onChange={(e) => setNome(e.target.value)} required className="mono" />
+          </span>
+        </Campo>
+      </div>
+      <Campo rotulo="Para que serve">
+        <input value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Uma linha" />
+      </Campo>
+      <Campo rotulo="Passo a passo" dica="Escreva como explicaria a um colega novo.">
+        <textarea
+          value={instrucao}
+          onChange={(e) => setInstrucao(e.target.value)}
+          required
+          rows={6}
+          placeholder={
+            '1. Leia as vendas da semana.\n2. Compare com a semana passada.\n3. Escreva 5 linhas e entregue.'
+          }
+        />
+      </Campo>
+      <Campo rotulo="Quem pode usar">
+        <select value={agenteId} onChange={(e) => setAgenteId(e.target.value)}>
+          <option value="">Qualquer agente</option>
+          {agentes.map((a) => (
+            <option key={a.id} value={a.id}>
+              Só {a.nome}
+            </option>
+          ))}
+        </select>
+      </Campo>
+      {erro && <p className="erro-texto">{erro}</p>}
+      <div className="linha">
+        <span className="espaco" />
+        <Botao tipo="fantasma" onClick={() => fecha()}>
+          Cancelar
+        </Botao>
+        <Botao tipo="principal" type="submit" icone="ok">
+          Salvar
+        </Botao>
+      </div>
+    </form>
+  )
+}
+
+const nomeDe = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40)

@@ -1,6 +1,6 @@
-import type { AjustesWorkspace, Evento } from '@broto/tipos'
-import { useCallback, useEffect, useState } from 'react'
-import { api, type Provedores } from '../api'
+import { type AjustesWorkspace, custo, type Evento } from '@broto/tipos'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { api, type Provedores, type UsoDia } from '../api'
 import { vai } from '../rota'
 import { recarrega, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
@@ -11,7 +11,7 @@ const SECOES: [string, string, string][] = [
   ['geral', 'Geral', 'ajustes'],
   ['provedores', 'Provedores de IA', 'ia'],
   ['pessoas', 'Pessoas', 'agente'],
-  ['uso', 'Uso', 'trabalho'],
+  ['uso', 'Uso e custo', 'trabalho'],
   ['auditoria', 'Auditoria', 'cadeado'],
 ]
 
@@ -389,18 +389,62 @@ function Uso() {
   const agentes = useEstado((e) => e.painel?.agentes) ?? []
   const [dias, setDias] = useState(7)
   const [uso, setUso] = useState<Awaited<ReturnType<typeof api.uso>>>([])
+  const [diario, setDiario] = useState<UsoDia[]>([])
   useEffect(() => {
     api
       .uso(ws, dias)
       .then(setUso)
       .catch(() => {})
+    api
+      .usoDiario(ws, dias)
+      .then(setDiario)
+      .catch(() => {})
   }, [ws, dias])
+  const agenteDe = (id: string) => agentes.find((x) => x.id === id)
+  // custo estimado com o cérebro atual de cada agente; null quando o modelo não tem preço
+  const custoDe = (agenteId: string, entrada: number, saida: number) => {
+    const a = agenteDe(agenteId)
+    return a ? custo(a.provedor, a.modelo, entrada, saida) : null
+  }
   const total = uso.reduce((s, u) => s + u.entrada + u.saida, 0)
   const execucoes = uso.reduce((s, u) => s + u.execucoes, 0)
+  const custos = uso.map((u) => custoDe(u.agenteId, u.entrada, u.saida))
+  const custoTotal = custos.reduce<number>((s, c) => s + (c ?? 0), 0)
+  const semPreco = custos.some((c) => c === null)
+  const locais = uso
+    .filter((u) => {
+      const a = agenteDe(u.agenteId)
+      return a && (a.provedor === 'ollama' || a.provedor === 'demo')
+    })
+    .reduce((s, u) => s + u.execucoes, 0)
+
+  // um ponto por dia do período, com zero nos dias sem uso
+  const pontos = useMemo(() => {
+    const porDia = new Map<string, number>()
+    for (const d of diario) porDia.set(d.dia, (porDia.get(d.dia) ?? 0) + d.entrada + d.saida)
+    const lista: { dia: string; valor: number }[] = []
+    const hoje = new Date()
+    for (let i = Math.max(dias, 1) - 1; i >= 0; i--) {
+      const d = new Date(hoje)
+      d.setDate(hoje.getDate() - i)
+      const chave = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      lista.push({ dia: chave, valor: porDia.get(chave) ?? 0 })
+    }
+    return lista
+  }, [diario, dias])
+  const maior = Math.max(1, ...pontos.map((p) => p.valor))
+  const dinheiro = (v: number) =>
+    v.toLocaleString('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+
   return (
     <>
       <header className="ajustes-topo">
-        <h2>Uso</h2>
+        <h2>Uso e custo</h2>
         <Segmentado
           rotulo="Período"
           valor={String(dias)}
@@ -412,41 +456,85 @@ function Uso() {
           muda={(v) => setDias(Number(v))}
         />
       </header>
-      <div className="grade-numeros">
+      <div className="grade-numeros tres">
+        <div className="cartao">
+          <p className="numero-grande">{dinheiro(custoTotal)}</p>
+          <p className="discreto">custo estimado{semPreco ? ' (sem os modelos sem preço)' : ''}</p>
+        </div>
         <div className="cartao">
           <p className="numero-grande">{execucoes}</p>
-          <p className="discreto">execuções</p>
+          <p className="discreto">execuções{locais ? ` · ${locais} de graça, no seu computador` : ''}</p>
         </div>
         <div className="cartao">
           <p className="numero-grande">{total.toLocaleString('pt-BR')}</p>
           <p className="discreto">tokens</p>
         </div>
       </div>
+      {dias > 1 && (
+        <section className="cartao grafico-uso" aria-label="Tokens por dia">
+          <h3 className="pequeno discreto">Tokens por dia</h3>
+          <div className="barras" style={{ gridTemplateColumns: `repeat(${pontos.length}, minmax(0, 1fr))` }}>
+            {pontos.map((p) => (
+              <div
+                key={p.dia}
+                className="barra-dia"
+                title={`${p.dia}: ${p.valor.toLocaleString('pt-BR')} tokens`}
+              >
+                <span style={{ height: `${Math.max(p.valor ? 4 : 0, (p.valor / maior) * 100)}%` }} />
+              </div>
+            ))}
+          </div>
+          <div className="barras-eixo discreto pequeno">
+            <span>{rotuloDia(pontos[0]?.dia)}</span>
+            <span>hoje</span>
+          </div>
+        </section>
+      )}
       <div className="cartao lista-ajustes">
         {uso.length === 0 && <p className="discreto">Nenhum uso no período.</p>}
-        {uso
+        {[...uso]
           .sort((a, b) => b.entrada + b.saida - (a.entrada + a.saida))
           .map((u) => {
-            const a = agentes.find((x) => x.id === u.agenteId)
+            const a = agenteDe(u.agenteId)
             const parte = total ? ((u.entrada + u.saida) / total) * 100 : 0
+            const c = custoDe(u.agenteId, u.entrada, u.saida)
             return (
               <div key={u.agenteId} className="linha-ajuste">
                 <div className="linha">
                   {a && <Broto cor={a.cor} tamanho={24} />}
-                  <span className="item-nome">{a?.nome ?? 'Arquivado'}</span>
+                  <span className="item-textos">
+                    <span className="item-nome">{a?.nome ?? 'Arquivado'}</span>
+                    <span className="item-sub">
+                      {a ? (a.provedor === 'demo' ? 'demonstração' : a.modelo) : ''}
+                    </span>
+                  </span>
                 </div>
                 <div className="barra-uso" aria-hidden="true">
                   <span style={{ width: `${parte}%` }} />
                 </div>
-                <span className="discreto">
-                  {u.execucoes} execuções · {(u.entrada + u.saida).toLocaleString('pt-BR')} tokens
+                <span className="discreto uso-numeros">
+                  {u.execucoes} execuções · {(u.entrada + u.saida).toLocaleString('pt-BR')} tokens ·{' '}
+                  <strong>{c === null ? 'sem preço' : c === 0 ? 'grátis' : dinheiro(c)}</strong>
                 </span>
               </div>
             )
           })}
       </div>
+      <p className="discreto pequeno">
+        Estimativa pelo preço de tabela por milhão de tokens e pelo cérebro atual de cada agente. Ollama e a
+        demonstração rodam no seu computador e custam zero. A conta real é a do seu provedor.
+      </p>
     </>
   )
+}
+
+const rotuloDia = (d?: string) => {
+  if (!d) return ''
+  const [a, m, dia] = d.split('-').map(Number)
+  return new Date(a ?? 0, (m ?? 1) - 1, dia ?? 1).toLocaleDateString('pt-BR', {
+    day: 'numeric',
+    month: 'short',
+  })
 }
 
 function Auditoria() {
