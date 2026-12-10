@@ -164,10 +164,16 @@ export function SsoSecao() {
                   titulo="Para cadastrar no provedor"
                   texto="Ou importe o metadado do broto, que já traz os dois."
                 >
-                  <span className="pequeno discreto">Entity ID e metadado</span>
-                  <code className="sso-url">{`${base}/saml/metadata`}</code>
-                  <span className="pequeno discreto">ACS (onde o provedor responde)</span>
-                  <code className="sso-url">{`${base}/saml/acs`}</code>
+                  <dl className="sso-urls">
+                    <dt>Entity ID e metadado</dt>
+                    <dd>
+                      <code className="sso-url">{`${base}/saml/metadata`}</code>
+                    </dd>
+                    <dt>ACS (onde o provedor responde)</dt>
+                    <dd>
+                      <code className="sso-url">{`${base}/saml/acs`}</code>
+                    </dd>
+                  </dl>
                 </Linha>
               )}
             </>
