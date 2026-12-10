@@ -135,6 +135,20 @@ export interface AjustesSso {
   cargoPadrao: 'admin' | 'membro'
   /** grupo do provedor → cargo do time e/ou setor */
   grupos: { grupo: string; cargoTimeId: Id | null; setorId: Id | null }[]
+  /** como o provedor fala: OIDC (padrão) ou SAML 2.0 (Okta, Entra, ADFS antigos) */
+  protocolo: 'oidc' | 'saml'
+  saml: AjustesSaml
+  /** o provedor cria, desativa e agrupa pessoas por SCIM 2.0 (o token fica guardado à parte) */
+  scim: boolean
+}
+
+export interface AjustesSaml {
+  /** endereço de entrada do provedor (SSO URL, HTTP-Redirect) */
+  entrada: string
+  /** quem emite (Issuer / Entity ID do provedor) */
+  emissor: string
+  /** certificado público que assina as respostas, em PEM */
+  certificado: string
 }
 
 export const SSO_PADRAO: AjustesSso = {
@@ -146,6 +160,9 @@ export const SSO_PADRAO: AjustesSso = {
   provisionar: true,
   cargoPadrao: 'membro',
   grupos: [],
+  protocolo: 'oidc',
+  saml: { entrada: '', emissor: '', certificado: '' },
+  scim: false,
 }
 
 export const AJUSTES_PADRAO: AjustesWorkspace = {

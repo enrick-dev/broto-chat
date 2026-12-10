@@ -11,10 +11,14 @@
   },
   "dependencies": {
     "@broto/config": "workspace:*",
-    "hono": "4.10.7",
     "@broto/db": "workspace:*",
     "@broto/motor": "workspace:*",
     "@broto/tipos": "workspace:*",
+    "@node-saml/node-saml": "5.2.0",
+    "hono": "4.10.7",
     "zod": "4.1.12"
+  },
+  "devDependencies": {
+    "xml-crypto": "6.4.0"
   }
 }

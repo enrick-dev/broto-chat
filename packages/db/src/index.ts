@@ -970,6 +970,29 @@ export class Banco {
     this.roda('DELETE FROM membros WHERE workspace_id = ? AND pessoa_id = ?', workspaceId, pessoaId)
   }
 
+  /** O token de SCIM de um workspace: só o hash fica guardado. */
+  defineTokenScim(workspaceId: Id, hash: string | null) {
+    if (!hash) {
+      this.roda('DELETE FROM scim_tokens WHERE workspace_id = ?', workspaceId)
+      return
+    }
+    this.roda(
+      'INSERT OR REPLACE INTO scim_tokens (workspace_id, hash, criado_em) VALUES (?, ?, ?)',
+      workspaceId,
+      hash,
+      Date.now(),
+    )
+  }
+
+  tokenScim(workspaceId: Id): { hash: string; criadoEm: number; usadoEm: number | null } | null {
+    const l = this.um('SELECT * FROM scim_tokens WHERE workspace_id = ?', workspaceId)
+    return l ? { hash: s(l.hash), criadoEm: n(l.criado_em), usadoEm: ou<number>(l.usado_em) } : null
+  }
+
+  usouTokenScim(workspaceId: Id) {
+    this.roda('UPDATE scim_tokens SET usado_em = ? WHERE workspace_id = ?', Date.now(), workspaceId)
+  }
+
   apagaWorkspace(id: Id) {
     this.roda('DELETE FROM workspaces WHERE id = ?', id)
   }

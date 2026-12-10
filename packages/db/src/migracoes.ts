@@ -456,4 +456,12 @@ export const MIGRACOES: string[] = [
   ALTER TABLE tarefas ADD COLUMN continuar INTEGER NOT NULL DEFAULT 1;
   ALTER TABLE tarefas ADD COLUMN voltas INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  CREATE TABLE scim_tokens (
+    workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+    hash TEXT NOT NULL,
+    criado_em INTEGER NOT NULL,
+    usado_em INTEGER
+  );
+  `,
 ]
