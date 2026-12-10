@@ -7,7 +7,7 @@ import type { Aviso } from '@broto/tipos'
 import { descreve, proxima, valida } from './cron'
 import { dentro, ferramenta } from './ferramentas'
 import type { Provedor } from './historico'
-import { Motor } from './motor'
+import { Motor, resumoDe } from './motor'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -649,5 +649,23 @@ describe('memória de conversa', () => {
     expect(primeiro?.texto.split('Conversa recente')[1]).not.toContain('mensagem 2\n')
     expect(primeiro?.texto).toContain('buscar_na_conversa')
     expect(x.db.buscaNaConversa(x.conversa.id, 'prazo estúdio')).toHaveLength(1)
+  })
+})
+
+describe('resumo do cartão de aprovação', () => {
+  test('dados de criar_agente viram campos legíveis, sem [object Object]', () => {
+    const r = resumoDe({
+      id: '1',
+      nome: 'criar_agente',
+      argumentos: {
+        dados: { nome: 'Rita', funcao: 'Suporte', acessos: { gestao: true }, ferramentas: ['a', 'b'] },
+        motivo: 'pedido',
+      },
+    } as never)
+    expect(r).not.toContain('[object Object]')
+    expect(r).toContain('Rita')
+    expect(r).toContain('Suporte')
+    expect(r).toContain('sim')
+    expect(r).toContain('a, b')
   })
 })
