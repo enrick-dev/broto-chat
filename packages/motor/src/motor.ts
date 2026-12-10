@@ -20,6 +20,8 @@ import {
   MAX_BLOQUEIOS,
   MAX_BLOQUEIOS_SEGUIDOS,
   MAX_VOLTAS_TAREFA,
+  type Memoria,
+  mesmaLembranca,
   type Ordem,
   type Parte,
   type Passo,
@@ -39,6 +41,15 @@ const IDIOMA_RESPOSTA: Record<Idioma, string> = {
 
 import type { Apps } from './apps'
 import { proxima } from './cron'
+import {
+  CURAR_A_CADA_MS,
+  CURAR_A_PARTIR,
+  leAvaliacao,
+  leCuradoria,
+  pedidoAvaliacao,
+  SISTEMA_AVALIADOR,
+  SISTEMA_CURADORIA,
+} from './curadoria'
 import {
   acaoDe,
   type Contexto,
@@ -744,6 +755,17 @@ export class Motor {
       }
       passo(f.titulo(c.argumentos), 'rodando')
       this.estado(ws.id, agente.id, 'trabalhando', f.titulo(c.argumentos))
+      // o que escreve fica anotado antes de rodar: numa retomada, não se repete (ver efeito)
+      const ef =
+        f.nivel === 'escrever' && f.nome !== 'chamar_agente'
+          ? db.comecaEfeito({
+              workspaceId: ws.id,
+              execucaoId: e.id,
+              chamadaId: c.id,
+              ferramenta: c.nome,
+              argumentos: c.argumentos,
+            })
+          : null
       try {
         ctx.chamadaId = c.id
         const r = await f.executa(ctx, c.argumentos)
@@ -752,11 +774,14 @@ export class Motor {
           return { chamadaId: c.id, nome: c.nome, conteudo: '', aguarda: r.aguarda }
         }
         marcaUltimo('feito')
+        const conteudo = typeof r === 'string' ? r : r.texto
+        if (ef) db.fechaEfeito(ef.id, 'feito', conteudo)
         return typeof r === 'string'
           ? { chamadaId: c.id, nome: c.nome, conteudo: r }
           : { chamadaId: c.id, nome: c.nome, conteudo: r.texto, ...(r.imagem ? { imagem: r.imagem } : {}) }
       } catch (erro) {
         marcaUltimo('falhou')
+        if (ef) db.fechaEfeito(ef.id, 'falhou', (erro as Error).message)
         return { chamadaId: c.id, nome: c.nome, conteudo: `Erro: ${(erro as Error).message}`, erro: true }
       }
     }
@@ -801,13 +826,31 @@ export class Motor {
               erro: true,
             })
           } else {
-            ultimo.resultados.push({
-              chamadaId: c.id,
-              nome: c.nome,
-              conteudo:
-                'Esta ação foi interrompida por um reinício antes de terminar. Confira se ela já teve efeito antes de repetir.',
-              erro: true,
-            })
+            // caiu antes do resultado: o registro de efeitos diz se a ação chegou a rodar
+            const ef = db.efeito(e.id, c.id)
+            if (ef?.estado === 'feito')
+              ultimo.resultados.push({ chamadaId: c.id, nome: c.nome, conteudo: ef.resultado })
+            else if (ef?.estado === 'falhou')
+              ultimo.resultados.push({
+                chamadaId: c.id,
+                nome: c.nome,
+                conteudo: `Erro: ${ef.resultado}`,
+                erro: true,
+              })
+            else if (ef)
+              ultimo.resultados.push({
+                chamadaId: c.id,
+                nome: c.nome,
+                conteudo:
+                  'Esta ação foi interrompida por um reinício no meio. Ela pode ter tido efeito: confira antes de repetir.',
+                erro: true,
+              })
+            else {
+              // nunca começou (ou só lia): roda agora, sem risco de repetir efeito
+              const r = await executa(c)
+              if (r.aguarda) esperando.push(r.aguarda)
+              else ultimo.resultados.push(r)
+            }
           }
         }
         if (esperando.length) {
@@ -1090,7 +1133,7 @@ export class Motor {
     this.estado(e.workspaceId, agente.id, 'respondeu')
     this.fechaDelegacao(e, 'concluida', texto)
     this.talvezResuma(e, agente).catch((erro) => console.error('[motor] resumo', erro))
-    if (e.tarefaId) this.segueTarefa(e, agente)
+    if (e.tarefaId) this.segueTarefa(e, agente, texto)
     if (e.rotinaId) {
       const r = this.db.atualizaRotina(e.rotinaId, { ultimoEstado: 'pronta' })
       if (r) this.avisa(e.workspaceId, { tipo: 'rotina', rotina: r })
@@ -1102,10 +1145,18 @@ export class Motor {
    * na caixa dele), até o limite de voltas; a verba do mês segue barrando como sempre. Sem item
    * aberto, ou no limite, a tarefa vai para revisão de uma pessoa.
    */
-  private segueTarefa(e: Execucao, agente: Agente) {
+  private segueTarefa(e: Execucao, agente: Agente, resposta = '') {
     const t = this.db.tarefa(e.tarefaId as Id)
     if (!t) return
     const abertos = t.plano.filter((i) => !i.feito)
+    // plano todo feito: antes da pessoa, um avaliador separado confere
+    if (!abertos.length && t.plano.length >= 2) {
+      this.avaliaTarefa(e, agente, resposta).catch((erro) => {
+        console.error('[motor] avaliação', erro)
+        this.paraRevisao(e.workspaceId, t.id)
+      })
+      return
+    }
     if (t.continuar && abertos.length && t.voltas < MAX_VOLTAS_TAREFA && !agente.pausado) {
       const x = this.db.atualizaTarefa(t.id, { voltas: t.voltas + 1, estado: 'fazendo' })
       if (x) this.avisa(e.workspaceId, { tipo: 'tarefa', tarefa: x })
@@ -1123,8 +1174,172 @@ export class Motor {
       })
       return
     }
-    const x = this.db.atualizaTarefa(t.id, { estado: 'revisao' })
+    this.paraRevisao(e.workspaceId, t.id)
+  }
+
+  private paraRevisao(ws: Id, tarefaId: Id) {
+    const x = this.db.atualizaTarefa(tarefaId, { estado: 'revisao' })
+    if (x) this.avisa(ws, { tipo: 'tarefa', tarefa: x })
+  }
+
+  /** O agente continua a tarefa sozinho num item aberto (um evento na caixa dele). */
+  private continuaTarefa(e: Execucao, agente: Agente, tarefaId: Id, extra = '') {
+    const t = this.db.tarefa(tarefaId)
+    const proximo = t?.plano.find((i) => !i.feito)
+    if (!t || !proximo) return
+    const x = this.db.atualizaTarefa(t.id, { voltas: t.voltas + 1, estado: 'fazendo' })
     if (x) this.avisa(e.workspaceId, { tipo: 'tarefa', tarefa: x })
+    this.recebe({
+      workspaceId: e.workspaceId,
+      agenteId: agente.id,
+      tipo: 'continuar',
+      chave: `continuar:${t.id}:${t.voltas + 1}`,
+      conversaId: e.conversaId,
+      tarefaId: t.id,
+      pessoaId: e.pessoaId,
+      texto: `Tarefa #${t.numero}: ${t.titulo}\n\n${extra}Continue do ponto em que parou. Próximo item: ${proximo.id}. ${proximo.texto}`,
+      titulo: t.titulo,
+    })
+  }
+
+  /**
+   * Avaliação separada de uma tarefa longa: o modelo do agente, numa chamada sem ferramentas e
+   * sem a conversa da sessão, olha plano, conferências, diário e resposta. Pedindo para refazer,
+   * os itens voltam a abertos e o agente continua (dentro do limite de voltas); senão, a tarefa
+   * vai para revisão com a avaliação nos comentários. Sem modelo (demonstração), aprova.
+   */
+  private async avaliaTarefa(e: Execucao, agente: Agente, resposta: string) {
+    const t = this.db.tarefa(e.tarefaId as Id)
+    if (!t) return
+    let texto = 'APROVADO: sem modelo para avaliar'
+    if (agente.provedor !== 'demo') {
+      const r = await this.provedor(agente).responde({
+        sistema: SISTEMA_AVALIADOR,
+        turnos: [{ papel: 'usuario', texto: pedidoAvaliacao({ ...t, resposta }) }],
+        ferramentas: [],
+        modelo: agente.modelo,
+        esforco: 'medio',
+        pasta: pastaDoAgente(this.o.dataDir, agente.id),
+      })
+      this.db.atualizaExecucao(e.id, { tokens: r.uso })
+      texto = r.texto
+    }
+    const a = leAvaliacao(
+      texto,
+      t.plano.map((i) => i.id),
+    )
+    const comenta = (msg: string) => {
+      const x = this.db.comentaTarefa(t.id, { autorTipo: 'agente', autorId: agente.id, texto: msg })
+      if (x) this.avisa(e.workspaceId, { tipo: 'tarefa', tarefa: x })
+    }
+    if (!a.aprovado && t.continuar && t.voltas < MAX_VOLTAS_TAREFA && !agente.pausado) {
+      const plano = t.plano.map((i) =>
+        a.refazer.includes(i.id) ? { ...i, feito: false, verificacao: '' } : i,
+      )
+      this.db.atualizaTarefa(t.id, { plano })
+      comenta(`Avaliação: refazer ${a.refazer.join(', ')} — ${a.motivo}`)
+      this.continuaTarefa(e, agente, t.id, `A avaliação pediu para refazer: ${a.motivo}\n\n`)
+      return
+    }
+    comenta(a.aprovado ? `Avaliação: aprovado — ${a.motivo || 'tudo conferido'}` : `Avaliação: ${a.motivo}`)
+    this.paraRevisao(e.workspaceId, t.id)
+  }
+
+  // ---- curadoria da memória ("sonhar")
+
+  private curando = false
+
+  /**
+   * Organiza a memória de um agente: junta o que se repete e tira o que uma lembrança mais nova
+   * substituiu. Primeiro sem modelo (iguais sem acento e pontuação); depois, se houver modelo,
+   * com ele. Só mexe no que o próprio agente aprendeu; o que uma pessoa escreveu fica como está.
+   */
+  async curaMemoria(agenteId: Id, forcar = false) {
+    const agente = this.db.agente(agenteId)
+    if (!agente || (agente.acessos.memoria ?? 'nenhum') === 'nenhum') return null
+    const todas = this.db.memorias(agente.id, 'ativa')
+    const ultima = this.db.memoriaCuradaEm(agente.id)
+    if (!forcar && (todas.length < CURAR_A_PARTIR || (ultima && agora() - ultima < CURAR_A_CADA_MS)))
+      return null
+    this.db.marcaMemoriaCurada(agente.id)
+    let juntadas = 0
+    let removidas = 0
+    // 1. repetidas: fica a mais completa (a de uma pessoa nunca sai por uma do agente)
+    const vivas: Memoria[] = []
+    for (const m of todas) {
+      const igual = vivas.findIndex((v) => mesmaLembranca(v.texto, m.texto))
+      const v = vivas[igual]
+      if (!v) {
+        vivas.push(m)
+        continue
+      }
+      const trocar =
+        (m.origem === 'pessoa' && v.origem !== 'pessoa') ||
+        (m.origem === v.origem && m.texto.length > v.texto.length)
+      const [fica, sai] = trocar ? [m, v] : [v, m]
+      if (sai.origem === 'pessoa') {
+        vivas.push(m)
+        continue
+      }
+      this.db.apagaMemoria(sai.id)
+      vivas[igual] = fica
+      removidas++
+    }
+    // 2. com modelo: junta e substitui, só entre as que o agente aprendeu
+    const doAgente = vivas.filter((m) => m.origem === 'agente')
+    if (agente.provedor !== 'demo' && doAgente.length >= 2) {
+      try {
+        const r = await this.provedor(agente).responde({
+          sistema: SISTEMA_CURADORIA,
+          turnos: [{ papel: 'usuario', texto: doAgente.map((m, i) => `${i + 1}. ${m.texto}`).join('\n') }],
+          ferramentas: [],
+          modelo: agente.modelo,
+          esforco: 'baixo',
+          pasta: pastaDoAgente(this.o.dataDir, agente.id),
+        })
+        const c = leCuradoria(r.texto, doAgente.length)
+        for (const j of c.juntar) {
+          const [primeira, ...resto] = j.de
+            .map((n) => doAgente[n - 1])
+            .filter((m): m is Memoria => Boolean(m))
+          if (!primeira) continue
+          this.db.atualizaMemoria(primeira.id, { texto: j.texto })
+          for (const m of resto) this.db.apagaMemoria(m.id)
+          juntadas += resto.length + 1
+        }
+        for (const n of c.remover) {
+          const m = doAgente[n - 1]
+          if (m) {
+            this.db.apagaMemoria(m.id)
+            removidas++
+          }
+        }
+      } catch (erro) {
+        console.error('[motor] curadoria', erro)
+      }
+    }
+    if (juntadas || removidas)
+      this.db.registra({
+        workspaceId: agente.workspaceId,
+        tipo: 'memoria.organizada',
+        atorTipo: 'agente',
+        atorId: agente.id,
+        resumo: `${agente.nome} organizou a memória: ${juntadas} juntadas, ${removidas} removidas`,
+        dados: { agenteId: agente.id, antes: todas.length },
+      })
+    this.avisa(agente.workspaceId, { tipo: 'agente', agente })
+    return { antes: todas.length, depois: this.db.memorias(agente.id, 'ativa').length, juntadas, removidas }
+  }
+
+  /** Na volta do relógio: no máximo um agente por vez, os que passaram do tamanho. */
+  private async curaMemorias() {
+    if (this.curando) return
+    this.curando = true
+    try {
+      for (const id of this.db.agentesComMemoria(CURAR_A_PARTIR)) await this.curaMemoria(id)
+    } finally {
+      this.curando = false
+    }
   }
 
   // ---- conversas diretas e rotinas
@@ -1238,6 +1453,7 @@ export class Motor {
       this.verificaPrazos()
       // acorda quem esperava uma nova tentativa e as mensagens que juntavam
       this.enfileira()
+      this.curaMemorias().catch((erro) => console.error('[motor] curadoria', erro))
     }, intervaloMs)
     this.verificaRotinas()
     this.verificaPrazos()

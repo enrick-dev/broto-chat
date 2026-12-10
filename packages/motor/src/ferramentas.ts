@@ -16,6 +16,7 @@ import {
   type Execucao,
   type Id,
   linksDe,
+  mesmaLembranca,
   type PaginaWiki,
   type Parte,
   type RespostaExec,
@@ -1286,14 +1287,6 @@ const normaliza = (t: string) =>
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
-
-/** Duas lembranças dizem a mesma coisa: iguais sem acento e pontuação, ou uma contém a outra. */
-export function mesmaLembranca(a: string, b: string) {
-  const x = normaliza(a)
-  const y = normaliza(b)
-  if (!x || !y) return false
-  return x === y || (Math.min(x.length, y.length) >= 12 && (x.includes(y) || y.includes(x)))
-}
 
 /** A tarefa da execução atual; as ferramentas de plano só valem dentro de uma tarefa. */
 function tarefaDa(ctx: Contexto) {

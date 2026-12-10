@@ -526,7 +526,7 @@ describe('resiliência', () => {
     expect(x.db.execucao(e.id)?.estado).toBe('falhou')
   })
 
-  test('reinício no meio de uma ferramenta: retoma sem fingir que a pessoa recusou', async () => {
+  test('reinício antes de uma ferramenta que só lê: roda de novo, sem fingir que a pessoa recusou', async () => {
     let n = 0
     const x = prepara({
       async responde(p) {
@@ -565,7 +565,63 @@ describe('resiliência', () => {
     x.motor.enfileira()
     await x.motor.ocioso()
     expect(x.db.execucao(e.id)?.estado).toBe('pronta')
-    expect(x.db.mensagens(x.conversa.id).at(-1)?.texto).toContain('interrompida por um reinício')
+    expect(x.db.mensagens(x.conversa.id).at(-1)?.texto).not.toContain('reinício')
+  })
+
+  test('reinício e efeitos: o que já foi feito não se repete; o que caiu no meio fica incerto', async () => {
+    const criar = (id: string, titulo: string) => ({ id, nome: 'criar_tarefa', argumentos: { titulo } })
+    let n = 0
+    const x = prepara({
+      async responde(p) {
+        n++
+        const ult = p.turnos.at(-1)
+        return {
+          texto: ult?.papel === 'ferramenta' ? ult.resultados.map((r) => r.conteudo).join(' | ') : '?',
+          chamadas: [],
+          uso: { entrada: 0, saida: 0 },
+        }
+      },
+    })
+    x.db.atualizaAgente(x.agente.id, { acessos: { ...x.agente.acessos, tarefas: 'escrever' } })
+    const e = x.db.criaExecucao({
+      workspaceId: x.w.id,
+      agenteId: x.agente.id,
+      conversaId: x.conversa.id,
+      pedido: 'x',
+    })
+    // a 1ª chamada rodou e terminou; a 2ª começou e caiu no meio; a 3ª nem começou
+    const feito = x.db.comecaEfeito({
+      workspaceId: x.w.id,
+      execucaoId: e.id,
+      chamadaId: 'a',
+      ferramenta: 'criar_tarefa',
+      argumentos: {},
+    })
+    x.db.fechaEfeito(feito.id, 'feito', 'Tarefa #1 criada.')
+    x.db.comecaEfeito({
+      workspaceId: x.w.id,
+      execucaoId: e.id,
+      chamadaId: 'b',
+      ferramenta: 'criar_tarefa',
+      argumentos: {},
+    })
+    x.db.atualizaExecucao(e.id, {
+      estado: 'rodando',
+      historico: [
+        { papel: 'usuario', texto: 'Pedido: x' },
+        { papel: 'assistente', texto: '', chamadas: [criar('a', 'A'), criar('b', 'B'), criar('c', 'C')] },
+      ],
+    })
+    x.db.recuperaExecucoes()
+    x.motor.enfileira()
+    await x.motor.ocioso()
+    expect(x.db.execucao(e.id)?.estado).toBe('pronta')
+    const resposta = x.db.mensagens(x.conversa.id).at(-1)?.texto ?? ''
+    expect(resposta).toContain('Tarefa #1 criada.')
+    expect(resposta).toContain('pode ter tido efeito')
+    // só a C rodou agora: A não se repetiu, B ficou para a pessoa conferir
+    expect(x.db.tarefas(x.w.id).map((t) => t.titulo)).toEqual(['C'])
+    expect(n).toBe(1)
   })
 })
 
