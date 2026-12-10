@@ -97,21 +97,21 @@ describe('MCP', () => {
     )
     expect(nomes).toContain('conversar')
     const time = await mcp(`/api/mcp/pessoa/${token}`, 'tools/call', { name: 'ver_time', arguments: {} })
-    expect(time.dados.result.content[0].text).toContain('Lia')
+    expect(time.dados.result.content[0].text).toContain('Seiva')
     const conversa = await mcp(`/api/mcp/pessoa/${token}`, 'tools/call', {
       name: 'conversar',
-      arguments: { agente: 'Lia', mensagem: 'oi', esperar_segundos: 20 },
+      arguments: { agente: 'Seiva', mensagem: 'oi', esperar_segundos: 20 },
     })
     expect(conversa.dados.result.isError).toBe(false)
-    expect(conversa.dados.result.content[0].text).toContain('Lia:')
+    expect(conversa.dados.result.content[0].text).toContain('Seiva:')
   }, 30_000)
 
   test('a ponte: o Claude Code de um agente usa as ferramentas do broto, sem as de arquivo', async () => {
-    const lia = (await pede('GET', `/api/w/${ws}`)).dados.agentes[0]
-    await pede('PATCH', `/api/w/${ws}/agentes/${lia.id}`, { provedor: 'claude-code', modelo: 'padrão' })
+    const seiva = (await pede('GET', `/api/w/${ws}`)).dados.agentes[0]
+    await pede('PATCH', `/api/w/${ws}/agentes/${seiva.id}`, { provedor: 'claude-code', modelo: 'padrão' })
     await mcp(`/api/mcp/pessoa/${token}`, 'tools/call', {
       name: 'conversar',
-      arguments: { agente: 'Lia', mensagem: 'como está o time?', esperar_segundos: 20 },
+      arguments: { agente: 'Seiva', mensagem: 'como está o time?', esperar_segundos: 20 },
     })
     expect(vistoPelaPonte).toContain('ver_time')
     expect(vistoPelaPonte).toContain('criar_agente')

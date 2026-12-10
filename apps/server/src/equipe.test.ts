@@ -47,7 +47,7 @@ const dona = navegador()
 const caio = navegador()
 let ws = ''
 let caioId = ''
-let lia: Json
+let seiva: Json
 let bia: Json
 let teo: Json
 
@@ -68,7 +68,7 @@ describe('equipe e governança', () => {
       convite: token,
     })
     caioId = c.dados.pessoa.id
-    lia = (await dona('GET', `/api/w/${ws}`)).dados.agentes[0]
+    seiva = (await dona('GET', `/api/w/${ws}`)).dados.agentes[0]
     bia = (await dona('POST', `/api/w/${ws}/agentes`, { nome: 'Bia', funcao: 'QA' })).dados.agente
     teo = (await caio('POST', `/api/w/${ws}/agentes`, { nome: 'Teo', funcao: 'Dev' })).dados.agente
     expect(teo.responsavelId).toBe(caioId)
@@ -105,9 +105,11 @@ describe('equipe e governança', () => {
   })
 
   test('a quem responde não fecha ciclo', async () => {
-    expect((await dona('PATCH', `/api/w/${ws}/agentes/${bia.id}`, { respondeA: lia.id })).status).toBe(200)
-    expect((await dona('PATCH', `/api/w/${ws}/agentes/${lia.id}`, { respondeA: bia.id })).status).toBe(409)
-    expect((await dona('PATCH', `/api/w/${ws}/agentes/${lia.id}`, { respondeA: lia.id })).status).toBe(409)
+    expect((await dona('PATCH', `/api/w/${ws}/agentes/${bia.id}`, { respondeA: seiva.id })).status).toBe(200)
+    expect((await dona('PATCH', `/api/w/${ws}/agentes/${seiva.id}`, { respondeA: bia.id })).status).toBe(409)
+    expect((await dona('PATCH', `/api/w/${ws}/agentes/${seiva.id}`, { respondeA: seiva.id })).status).toBe(
+      409,
+    )
   })
 
   test('em lote: muda o que pode e devolve quem ficou como estava', async () => {

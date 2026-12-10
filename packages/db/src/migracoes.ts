@@ -519,4 +519,14 @@ export const MIGRACOES: string[] = [
   );
   CREATE INDEX propostas_ws ON propostas(workspace_id, estado);
   `,
+  // 25: renome do agente principal do produto, de "Lia" para "Seiva" (#41); só quem ainda usa o nome antigo
+  `
+  UPDATE agentes SET nome = 'Seiva'
+    WHERE nome = 'Lia'
+      AND id IN (SELECT json_extract(ajustes, '$.principalId') FROM workspaces)
+      AND NOT EXISTS (SELECT 1 FROM agentes x WHERE x.workspace_id = agentes.workspace_id AND x.nome = 'Seiva');
+  UPDATE conversas SET nome = 'Seiva'
+    WHERE tipo = 'direta' AND nome = 'Lia'
+      AND agente_id IN (SELECT id FROM agentes WHERE nome = 'Seiva');
+  `,
 ]

@@ -289,11 +289,11 @@ export function limpaDadosAgente(d: Record<string, unknown>): DadosAgente {
 }
 
 /**
- * Nomes de agente são curtos e de gente, fáceis de chamar com @ e de lembrar (Lia, Tutu, Max).
+ * Nomes de agente são curtos e de gente, fáceis de chamar com @ e de lembrar (Seiva, Tutu, Max).
  * O que o agente faz vai na função, nunca no nome: "Dev SIM 1" é uma função com número.
  */
 export const NOMES_DE_AGENTE = [
-  'Lia',
+  'Seiva',
   'Tutu',
   'Max',
   'Nina',

@@ -553,8 +553,8 @@ export function criaApp(d: Dependencias) {
         modelo = primeiro
       }
     }
-    const lia = db.criaAgente(w.id, {
-      nome: 'Lia',
+    const seiva = db.criaAgente(w.id, {
+      nome: 'Seiva',
       funcao: 'Braço direito',
       cor: 'ouro',
       instrucoes: 'Ajude no que for preciso. Quando um pedido for de outra área, chame o colega certo.',
@@ -562,14 +562,14 @@ export function criaApp(d: Dependencias) {
       modelo,
       responsavelId: p.id,
     })
-    db.atualizaWorkspace(w.id, { ajustes: { principalId: lia.id } })
+    db.atualizaWorkspace(w.id, { ajustes: { principalId: seiva.id } })
     for (const h of HABILIDADES_PRONTAS.slice(0, 3)) db.criaHabilidade({ workspaceId: w.id, ...h })
-    const dm = motor.direta(w.id, p.id, lia)
+    const dm = motor.direta(w.id, p.id, seiva)
     db.criaMensagem({
       conversaId: dm.id,
       autorTipo: 'agente',
-      autorId: lia.id,
-      texto: `Oi, ${p.nome.split(' ')[0]}! Eu sou a Lia. Posso escrever documentos, organizar tarefas, marcar retornos e chamar outros agentes. ${provedor === 'demo' ? 'Estou no modo demonstração: ligue um provedor de IA em Configurações › Provedores para eu pensar de verdade.' : 'Por onde começamos?'}`,
+      autorId: seiva.id,
+      texto: `Oi, ${p.nome.split(' ')[0]}! Eu sou a Seiva. Posso escrever documentos, organizar tarefas, marcar retornos e chamar outros agentes. ${provedor === 'demo' ? 'Estou no modo demonstração: ligue um provedor de IA em Configurações › Provedores para eu pensar de verdade.' : 'Por onde começamos?'}`,
     })
   }
 
