@@ -79,6 +79,8 @@ export interface OpcoesMaquinas {
   dataDir: string
   /** o programa da máquina já compilado (app de computador, VPS); sem ele, o código do repositório */
   programaMaquina?: string | undefined
+  /** o Origin de quem abre a tela pelo navegador é do próprio broto? (sem ele, tudo passa) */
+  origemPermitida?: (origem: string, host: string | null) => boolean
 }
 
 /**
@@ -198,6 +200,10 @@ export class CentralMaquinas {
     }
     const p = url.pathname.match(/^\/api\/w\/([^/]+)\/maquinas\/([^/]+)\/tela\/([^/]+)$/)
     if (p) {
+      // o navegador manda o cookie para qualquer site: sem conferir o Origin, uma página de fora assistiria a tela
+      const origem = req.headers.get('origin')
+      if (origem && this.o.origemPermitida && !this.o.origemPermitida(origem, req.headers.get('host')))
+        return false
       const [, ws = '', maquinaId = '', agenteId = ''] = p
       const token = (req.headers.get('cookie') ?? '')
         .split(/;\s*/)

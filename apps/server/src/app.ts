@@ -77,7 +77,9 @@ import {
   type Workspace,
 } from '@broto/tipos'
 import { type Context, Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { serveStatic } from 'hono/bun'
+import { secureHeaders } from 'hono/secure-headers'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import {
@@ -116,6 +118,11 @@ export interface Dependencias {
   /** troca os provedores de nuvem (testes) */
   nuvens?: ProvedorNuvem[]
 }
+
+const laco = (h: string) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]'
+
+/** o maior corpo que a API aceita (10 MB); mais que isso volta 413 */
+const LIMITE_CORPO = 10 * 1024 * 1024
 
 const SEGREDOS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OLLAMA_URL'] as const
 
@@ -310,6 +317,18 @@ export function criaApp(d: Dependencias) {
     enderecoInterno: () => cfg.ENDERECO_INTERNO ?? `http://localhost:${cfg.PORT}`,
     dataDir: cfg.DATA_DIR,
     programaMaquina: cfg.MAQUINA_BIN,
+    origemPermitida: (origem, host) => {
+      try {
+        const o = new URL(origem)
+        return (
+          o.origin === new URL(cfg.PUBLIC_URL).origin ||
+          (host !== null && o.host === host) ||
+          (laco(new URL(cfg.PUBLIC_URL).hostname) && laco(o.hostname))
+        )
+      } catch {
+        return false
+      }
+    },
   })
   // o que a gestão faz fora do banco; preenchido mais abaixo (o e-mail nasce depois do motor)
   const ganchosGestao: GanchosGestao = {}
@@ -423,6 +442,30 @@ export function criaApp(d: Dependencias) {
   avisaDoMotor = avisa
 
   const app = new Hono<{ Variables: Vars }>()
+
+  // cabeçalhos de segurança em toda resposta; HSTS só quando o endereço é https
+  app.use(
+    '*',
+    secureHeaders({
+      xContentTypeOptions: true,
+      xFrameOptions: 'DENY',
+      contentSecurityPolicy: { frameAncestors: ["'none'"] },
+      referrerPolicy: 'same-origin',
+      strictTransportSecurity: cfg.PUBLIC_URL.startsWith('https:')
+        ? 'max-age=15552000; includeSubDomains'
+        : false,
+      crossOriginResourcePolicy: false,
+      crossOriginOpenerPolicy: false,
+    }),
+  )
+  // corpo grande demais é recusado antes de ser lido (413)
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: LIMITE_CORPO,
+      onError: (c) => c.json({ erro: 'O pedido é grande demais.' }, 413),
+    }),
+  )
 
   app.onError((erro, c) => {
     if (erro instanceof ErroPedido) return c.json({ erro: erro.message }, erro.status)

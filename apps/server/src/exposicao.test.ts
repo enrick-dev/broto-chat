@@ -148,7 +148,23 @@ describe('lacunas da revisão #29 (viram teste quando a correção entrar)', () 
   test.todo('muitas senhas erradas seguidas para o mesmo e-mail/IP → 429 com Retry-After', () => {})
   test.todo('código TOTP errado várias vezes bloqueia a conta por um tempo', () => {})
   test.todo('cadastro sem convite pode ser desligado (CADASTRO_ABERTO=false) quando exposto à internet', () => {})
-  test.todo('respostas levam X-Content-Type-Options, X-Frame-Options/CSP frame-ancestors e HSTS', () => {})
-  test.todo('corpo maior que o limite é recusado com 413 (gatilho, API)', () => {})
-  test.todo('WebSocket das telas confere o Origin', () => {})
+})
+
+describe('cabeçalhos, corpo e Origin (#38)', () => {
+  test('respostas levam nosniff, frame-ancestors, X-Frame-Options e HSTS (https)', async () => {
+    const r = await pede('GET', '/api/health')
+    expect(r.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(r.headers.get('x-frame-options')).toBe('DENY')
+    expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
+    expect(r.headers.get('strict-transport-security')).toContain('max-age=')
+  })
+
+  test('corpo maior que 10 MB é recusado com 413', async () => {
+    const r = await app.app.request('/api/conta/entrar', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(11 * 1024 * 1024) },
+      body: 'x'.repeat(11 * 1024 * 1024),
+    })
+    expect(r.status).toBe(413)
+  })
 })
