@@ -18,9 +18,12 @@ import {
 import {
   type AcaoCanal,
   type Agente,
+  type AjustesSso,
   type Aviso,
+  agentesVisiveis,
   CATALOGO_APPS,
   type CargoTime,
+  type CategoriaAcao,
   CORES_BROTO,
   type Conexao,
   type ContextoPermissao,
@@ -29,9 +32,11 @@ import {
   confereSensivel,
   criaCiclo,
   custo,
+  DELEGACAO_ABERTA,
   deMarkdown,
   destinoDoPedido,
   EXPRESSOES_BROTO,
+  escopoDe,
   GRUPOS_FERRAMENTAS,
   gerenciaAgente,
   HABILIDADES_PRONTAS,
@@ -52,7 +57,9 @@ import {
   podeNoCanal,
   type RespostaSaude,
   type Setor,
+  SSO_PADRAO,
   saudeDo,
+  setoresVisiveis,
   somaUsoPorPessoa,
   TODAS_PERMISSOES,
   type Workspace,
@@ -79,6 +86,8 @@ import { criaEnviador } from './email'
 import { Central } from './eventos'
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
 import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
+import { rotasSso, SEGREDO_SSO, workspacesDoDominio } from './rotasSso'
+import { descobre } from './sso'
 
 type Vars = { pessoa: Pessoa; workspace: Workspace; cargo: string }
 
@@ -130,6 +139,68 @@ const comDescricao = <T extends { quando: string; gatilho?: string }>(r: T) => (
 
 /** Segredo do endereço de um webhook: 24 bytes aleatórios em base64url. */
 const tokenDeGatilho = () => Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('base64url')
+const MODO = z.enum(['tudo', 'escrita', 'arriscado', 'autonomo'])
+const esquemaPolitica = z.object({
+  modo: MODO.nullable(),
+  regras: z
+    .array(
+      z.object({
+        alvo: z
+          .string()
+          .max(140)
+          .regex(/^(cat:[a-z]+|ferramenta:[\w.:-]+)$/) as z.ZodType<
+          `cat:${CategoriaAcao}` | `ferramenta:${string}`
+        >,
+        decisao: z.enum(['permitir', 'perguntar', 'negar']),
+      }),
+    )
+    .max(100),
+  temporario: z.object({ modo: MODO, ate: z.number().int().positive() }).nullable(),
+})
+const esquemaPoliticaWs = esquemaPolitica.extend({
+  modo: MODO,
+  teto: MODO,
+  expiraEm: z
+    .number()
+    .int()
+    .min(5)
+    .max(60 * 24 * 30)
+    .nullable(),
+})
+
+const esquemaSso = z.object({
+  ativo: z.boolean(),
+  emissor: z.union([z.literal(''), z.url().max(300)]),
+  clienteId: z.string().trim().max(300),
+  dominios: z
+    .array(
+      z
+        .string()
+        .trim()
+        .toLowerCase()
+        .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/),
+    )
+    .max(20),
+  exigir: z.boolean(),
+  provisionar: z.boolean(),
+  cargoPadrao: z.enum(['admin', 'membro']),
+  grupos: z
+    .array(
+      z.object({
+        grupo: z.string().trim().min(1).max(200),
+        cargoTimeId: z.string().nullable(),
+        setorId: z.string().nullable(),
+      }),
+    )
+    .max(100),
+})
+
+/** O que de SSO aparece no painel: quem não cuida dos ajustes vê só se está ligado. */
+function ssoPublico(s: AjustesSso, perms: Set<Permissao>): AjustesSso {
+  if (perms.has('workspace.ajustes')) return s
+  return { ...SSO_PADRAO, ativo: s.ativo, dominios: s.dominios, exigir: s.exigir }
+}
+
 const esquemaAgente = z.object({
   nome,
   funcao: z.string().trim().max(120).default(''),
@@ -428,6 +499,8 @@ export function criaApp(d: Dependencias) {
       c,
       z.object({ email: z.string(), senha: z.string(), codigo: z.string().optional() }),
     )
+    if (workspacesDoDominio(db, b.email).some((w) => w.ajustes.sso.exigir))
+      throw new ErroPedido(403, 'Este e-mail entra pelo login da empresa. Use “Entrar com SSO”.')
     const p = db.pessoaPorEmail(b.email)
     if (!p || !(await confereSenha(b.senha, p.senhaHash)))
       throw new ErroPedido(401, 'E-mail ou senha não conferem.')
@@ -442,6 +515,8 @@ export function criaApp(d: Dependencias) {
     abreSessao(c, db, pessoa, seguro)
     return c.json({ pessoa, workspaces: db.workspacesDe(p.id) })
   })
+
+  rotasSso({ app, db, cifra, publico: cfg.PUBLIC_URL, seguro, avisa: (ws, a) => avisa(ws, a) })
 
   /** A pessoa do pedido, ou 401. */
   const eu = (c: Parameters<typeof pessoaDoPedido>[0]) => {
@@ -717,6 +792,34 @@ export function criaApp(d: Dependencias) {
     }
   }
   const permissoes = (c: Context<{ Variables: Vars }>) => permissoesDe(contexto(c))
+
+  /** O que esta pessoa vê: escopo, setores e agentes (os da conversa dela sempre entram). */
+  const visao = (c: Context<{ Variables: Vars }>) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
+    const m = db.membro(ws.id, p.id)
+    const q = {
+      pessoaId: p.id,
+      escopo: m?.escopo ?? null,
+      setores: m?.setores ?? [],
+      permissoes: permissoes(c),
+    }
+    const escopo = escopoDe(q, ws.ajustes.visibilidade)
+    const setores = db.setores(ws.id)
+    if (escopo === 'tudo') return { escopo, setores, agentes: db.agentes(ws.id), ve: (_id: Id) => true }
+    const nasConversas = db.agentesDasConversasDe(ws.id, p.id)
+    const agentes = agentesVisiveis(q, ws.ajustes.visibilidade, db.agentes(ws.id), setores, {
+      principalId: ws.ajustes.principalId,
+      nasConversas,
+    })
+    const ids = new Set(agentes.map((a) => a.id))
+    return {
+      escopo,
+      setores: setoresVisiveis(q, ws.ajustes.visibilidade, setores),
+      agentes,
+      ve: (id: Id) => ids.has(id),
+    }
+  }
   const exige = (c: Context<{ Variables: Vars }>, p: Permissao) => {
     if (!permissoes(c).has(p)) {
       const nome = PERMISSOES.find((x) => x.id === p)?.titulo.toLowerCase() ?? p
@@ -748,17 +851,19 @@ export function criaApp(d: Dependencias) {
   w.get('/', (c) => {
     const ws = c.get('workspace')
     const p = c.get('pessoa')
+    const v = visao(c)
     return c.json({
-      workspace: ws,
+      workspace: { ...ws, ajustes: { ...ws.ajustes, sso: ssoPublico(ws.ajustes.sso, permissoes(c)) } },
       cargo: c.get('cargo'),
       permissoes: [...permissoes(c)],
+      escopo: v.escopo,
       membros: db.membros(ws.id),
-      setores: db.setores(ws.id),
+      setores: v.setores,
       cargosTime: db.cargosTime(ws.id),
       meuUso: usoDaPessoa(ws, p.id),
-      agentes: db.agentes(ws.id),
+      agentes: v.agentes,
       conversas: db.conversasDe(ws.id, p.id),
-      aprovacoes: db.aprovacoes(ws.id, 'pendente'),
+      aprovacoes: db.aprovacoes(ws.id, 'pendente').filter((a) => v.ve(a.agenteId)),
       habilidades: db.habilidades(ws.id),
       conexoes: db.conexoes(ws.id),
       maquinas: db.maquinas(ws.id),
@@ -775,7 +880,9 @@ export function criaApp(d: Dependencias) {
         nome: z.string().trim().min(1).max(80).optional(),
         ajustes: z
           .object({
-            aprovacoes: z.enum(['arriscado', 'escrita', 'nada']),
+            autonomia: esquemaPoliticaWs,
+            visibilidade: z.enum(['tudo', 'setores', 'proprio']),
+            sso: esquemaSso,
             linguagem: z.enum(['simples', 'tecnica']),
             comoFizAberto: z.boolean(),
             principalId: z.string().nullable(),
@@ -919,11 +1026,32 @@ export function criaApp(d: Dependencias) {
       z.object({
         cargo: z.enum(['dono', 'admin', 'membro']).optional(),
         cargos: z.array(z.string().max(60)).max(50).optional(),
+        setores: z.array(z.string().max(60)).max(200).optional(),
+        escopo: z.enum(['tudo', 'setores', 'proprio']).nullable().optional(),
       }),
     )
     const alvo = c.req.param('id')
     const atual = db.cargo(ws.id, alvo)
     if (!atual) throw new ErroPedido(404, 'Essa pessoa não está no time.')
+    if (b.setores !== undefined || b.escopo !== undefined) {
+      exige(c, 'pessoas.gerenciar')
+      const daqui = new Set(db.setores(ws.id).map((s) => s.id))
+      if (b.setores?.some((id) => !daqui.has(id))) throw new ErroPedido(404, 'Setor não encontrado.')
+      const antes = db.membro(ws.id, alvo)
+      db.mudaVisaoDoMembro(ws.id, alvo, {
+        ...(b.setores !== undefined ? { setores: b.setores } : {}),
+        ...(b.escopo !== undefined ? { escopo: b.escopo } : {}),
+      })
+      db.registra({
+        workspaceId: ws.id,
+        tipo: 'pessoa.visao',
+        atorTipo: 'pessoa',
+        atorId: p.id,
+        resumo: `Mudou o que ${db.pessoa(alvo)?.nome ?? 'alguém'} vê`,
+        dados: { pessoaId: alvo, antes: { setores: antes?.setores, escopo: antes?.escopo } },
+      })
+      avisa(ws.id, { tipo: 'membros' })
+    }
     if (b.cargos) {
       exige(c, 'pessoas.gerenciar')
       const meus = permissoes(c)
@@ -1152,6 +1280,7 @@ export function criaApp(d: Dependencias) {
   w.get('/agentes/:id', (c) => {
     const ws = c.get('workspace')
     const a = doWs(db.agente(c.req.param('id')), ws)
+    if (!visao(c).ve(a.id)) throw new ErroPedido(404, 'Não encontrado.')
     const semana = Date.now() - 7 * 86_400_000
     return c.json({
       agente: a,
@@ -1166,11 +1295,15 @@ export function criaApp(d: Dependencias) {
     const antes = doWs(db.agente(c.req.param('id')), ws)
     const b = await corpo(
       c,
-      esquemaAgente.partial().extend({ sempreAprovado: z.array(z.string()).optional() }),
+      esquemaAgente
+        .partial()
+        .extend({ sempreAprovado: z.array(z.string()).optional(), autonomia: esquemaPolitica.optional() }),
     )
     // os defaults do esquema completo não podem sobrescrever o que não veio
     const enviado = (await c.req.json().catch(() => ({}))) as Record<string, unknown>
     const mudancas = Object.fromEntries(Object.entries(b).filter(([k]) => k in enviado)) as Partial<Agente>
+    // autonomia é governança: quem cuida do agente não basta, precisa da permissão própria
+    if (mudancas.autonomia) exige(c, 'autonomia.gerenciar')
     if (
       mudancas.nome &&
       mudancas.nome.toLowerCase() !== antes.nome.toLowerCase() &&
@@ -1582,6 +1715,73 @@ export function criaApp(d: Dependencias) {
     return c.json(motor.para(e.id))
   })
 
+  // ---- SSO: o segredo do cliente fica cifrado; o teste confere a descoberta do emissor
+
+  w.get('/sso', (c) => {
+    exige(c, 'workspace.ajustes')
+    const ws = c.get('workspace')
+    return c.json({
+      segredoGuardado: Boolean(db.segredo(ws.id, SEGREDO_SSO)),
+      volta: `${cfg.PUBLIC_URL}/api/sso/${ws.id}/volta`,
+      entrar: `${cfg.PUBLIC_URL}/api/sso/${ws.id}/inicio`,
+    })
+  })
+
+  w.put('/sso/segredo', async (c) => {
+    exige(c, 'workspace.ajustes')
+    const ws = c.get('workspace')
+    const b = await corpo(c, z.object({ valor: z.string().max(2000) }))
+    if (b.valor) db.guardaSegredo(ws.id, SEGREDO_SSO, await cifra.cifra(b.valor))
+    else db.apagaSegredo(ws.id, SEGREDO_SSO)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'sso.segredo',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: b.valor ? 'Guardou o segredo do SSO' : 'Apagou o segredo do SSO',
+      dados: {},
+    })
+    return c.json({ segredoGuardado: Boolean(b.valor) })
+  })
+
+  w.post('/sso/testar', async (c) => {
+    exige(c, 'workspace.ajustes')
+    const b = await corpo(c, z.object({ emissor: z.url() }))
+    try {
+      const d = await descobre(b.emissor)
+      return c.json({ ok: true, emissor: d.issuer, autorizacao: d.authorization_endpoint })
+    } catch (e) {
+      return c.json({ ok: false, erro: (e as Error).message })
+    }
+  })
+
+  // ---- pedidos entre agentes
+
+  w.get('/delegacoes', (c) => {
+    const ws = c.get('workspace')
+    const abertas = c.req.query('abertas') === '1'
+    const v = visao(c)
+    return c.json(
+      db
+        .delegacoes(ws.id, { abertas, limite: 300 })
+        .filter((d) => v.ve(d.deAgenteId) || v.ve(d.paraAgenteId)),
+    )
+  })
+
+  w.post('/delegacoes/:id/cancelar', (c) => {
+    const ws = c.get('workspace')
+    const d = doWs(db.delegacao(c.req.param('id')), ws)
+    exige(c, 'agentes.editar')
+    if (!DELEGACAO_ABERTA.includes(d.estado)) throw new ErroPedido(409, 'Esse pedido já terminou.')
+    if (d.execucaoId) motor.para(d.execucaoId)
+    const x = db.delegacao(d.id)
+    if (x && DELEGACAO_ABERTA.includes(x.estado)) {
+      const cancelada = db.atualizaDelegacao(d.id, { estado: 'cancelada', erro: 'cancelado por uma pessoa' })
+      if (cancelada) avisa(ws.id, { tipo: 'delegacao', delegacao: cancelada })
+    }
+    return c.json(db.delegacao(d.id))
+  })
+
   w.get('/aprovacoes', (c) => {
     const estado = c.req.query('estado') as 'pendente' | 'aprovada' | 'recusada' | undefined
     return c.json(db.aprovacoes(c.get('workspace').id, estado))
@@ -1648,7 +1848,7 @@ export function criaApp(d: Dependencias) {
     }
     const feita = motor.decide(ap.id, b.decisao, c.get('pessoa').id)
     if (!feita) throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
-    if (b.sempre && b.decisao === 'aprovada') {
+    if (b.sempre && b.decisao === 'aprovada' && ap.liberavel) {
       const a = db.agente(ap.agenteId)
       if (a && !a.sempreAprovado.includes(ap.ferramenta)) {
         const novo = db.atualizaAgente(a.id, { sempreAprovado: [...a.sempreAprovado, ap.ferramenta] })
@@ -2719,6 +2919,7 @@ export function criaApp(d: Dependencias) {
     responsavelId: z.string().nullable().optional(),
     substitutoId: z.string().nullable().optional(),
     supervisorId: z.string().nullable().optional(),
+    autonomia: esquemaPolitica.optional(),
   })
 
   const exigeSetor = (c: Context<{ Variables: Vars }>, s: Setor | null) => {
@@ -2776,6 +2977,7 @@ export function criaApp(d: Dependencias) {
     const s = doWs(db.setor(c.req.param('id')), ws)
     exigeSetor(c, s)
     const b = await corpo(c, esquemaSetor.partial())
+    if (b.autonomia) exige(c, 'autonomia.gerenciar')
     if (
       b.nome &&
       b.nome.toLowerCase() !== s.nome.toLowerCase() &&

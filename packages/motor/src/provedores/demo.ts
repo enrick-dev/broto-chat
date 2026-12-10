@@ -53,6 +53,7 @@ export function demo(): Provedor {
         if (nomes.includes('escrever_nota')) return r(`Pronto, está no cérebro do time. ${res[0]?.conteudo}`)
         if (nomes.includes('buscar_cerebro') || nomes.includes('ler_nota'))
           return r(`Isto é o que o cérebro do time diz:\n\n${res[0]?.conteudo.slice(0, 1200)}`)
+        if (nomes.includes('chamar_agente')) return r(`Pronto. ${res[0]?.conteudo.slice(0, 1200)}`)
         if (nomes.includes('salvar_habilidade')) return r(`Pronto. ${res[0]?.conteudo}`)
         if (nomes.includes('listar_arquivos'))
           return r(`Isto é o que tenho na minha pasta:\n\n${res[0]?.conteudo}`)
@@ -77,6 +78,18 @@ export function demo(): Provedor {
         )
         return r('', [chamada('memorizar', { texto: fato.charAt(0).toUpperCase() + fato.slice(1) })])
       }
+      // "peça ao Teo para ...", "pergunte à Lia se ...": delega e espera a resposta
+      const delegar = (pedido.split('\n')[0] ?? '').match(
+        /^(?:.*?\bpediu: )?(?:peça|pede|pedir|pergunte|pergunta)\s+(?:ao|à|a|para o|para a)\s+([A-ZÀ-Ú][\wÀ-ú]+)\s+(?:para |que |se )?(.+)$/is,
+      )
+      if (delegar?.[1] && delegar[2] && tem('chamar_agente') && !/\b(chave|senha|login|token)\b/.test(baixo))
+        return r('', [
+          chamada('chamar_agente', {
+            agente: delegar[1],
+            pedido: delegar[2].trim(),
+            contexto: `A pessoa pediu: ${pedido.slice(0, 300)}`,
+          }),
+        ])
       const endereco = pedido.match(/https?:\/\/[^\s)]+/)?.[0]
       if (endereco && /\b(abra|abre|abrir|entre|acesse|navegue)\b/.test(baixo) && tem('navegador_abrir'))
         return r('', [chamada('navegador_abrir', { url: endereco })])

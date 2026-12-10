@@ -376,4 +376,53 @@ export const MIGRACOES: string[] = [
   INSERT INTO paginas_busca (id, workspace_id, titulo, resumo, tags, corpo)
     SELECT id, workspace_id, titulo, '', '', corpo FROM paginas;
   `,
+  `
+  ALTER TABLE agentes ADD COLUMN autonomia TEXT NOT NULL DEFAULT '{}';
+  ALTER TABLE setores ADD COLUMN autonomia TEXT NOT NULL DEFAULT '{}';
+  ALTER TABLE aprovacoes ADD COLUMN motivo TEXT NOT NULL DEFAULT '';
+  ALTER TABLE aprovacoes ADD COLUMN liberavel INTEGER NOT NULL DEFAULT 1;
+  `,
+  `
+  ALTER TABLE execucoes ADD COLUMN delegacao_id TEXT;
+  ALTER TABLE execucoes ADD COLUMN tentativas INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE execucoes ADD COLUMN tentar_em INTEGER;
+  CREATE TABLE delegacoes (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    de_agente_id TEXT NOT NULL,
+    para_agente_id TEXT NOT NULL,
+    origem_execucao_id TEXT NOT NULL,
+    chamada_id TEXT NOT NULL,
+    execucao_id TEXT,
+    conversa_id TEXT,
+    pedido TEXT NOT NULL,
+    contexto TEXT NOT NULL DEFAULT '',
+    espera INTEGER NOT NULL DEFAULT 1,
+    estado TEXT NOT NULL,
+    resultado TEXT NOT NULL DEFAULT '',
+    erro TEXT,
+    profundidade INTEGER NOT NULL DEFAULT 0,
+    cadeia TEXT NOT NULL DEFAULT '[]',
+    prazo_em INTEGER NOT NULL,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL
+  );
+  CREATE INDEX delegacoes_origem ON delegacoes(origem_execucao_id);
+  CREATE INDEX delegacoes_estado ON delegacoes(workspace_id, estado);
+  CREATE TABLE resumos_conversa (
+    conversa_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL DEFAULT '',
+    texto TEXT NOT NULL,
+    ate_em INTEGER NOT NULL,
+    ate_id TEXT NOT NULL DEFAULT '',
+    mensagens INTEGER NOT NULL DEFAULT 0,
+    atualizado_em INTEGER NOT NULL,
+    PRIMARY KEY (conversa_id, thread_id)
+  );
+  `,
+  `
+  ALTER TABLE membros ADD COLUMN setores TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE membros ADD COLUMN escopo TEXT;
+  ALTER TABLE pessoas ADD COLUMN sso_sub TEXT;
+  `,
 ]

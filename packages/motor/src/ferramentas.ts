@@ -2,11 +2,14 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, extname, join, relative, resolve } from 'node:path'
 import type { Banco } from '@broto/db'
 import {
+  type Acao,
   type Acesso,
   type Agente,
-  type AjustesWorkspace,
   type Aviso,
   achaSecao,
+  type CamadasAutonomia,
+  type CategoriaAcao,
+  categoriaDe,
   completaSecoes,
   confereSensivel,
   cortaNoOrcamento,
@@ -19,8 +22,10 @@ import {
   type RespostaPagina,
   type RespostaTela,
   type Risco,
+  type Setor,
   secoesDe,
   tipoDe,
+  type Workspace,
 } from '@broto/tipos'
 import type { DefinicaoFerramenta } from './historico'
 import type { MaquinasDoMotor } from './motor'
@@ -39,10 +44,22 @@ export interface Contexto {
   maquina?: { id: Id; central: MaquinasDoMotor }
   /** o valor de um item do cofre */
   cofre?: (itemId: Id) => Promise<string | null>
+  /** a chamada de ferramenta em curso (para ligar uma delegação à resposta que ela espera) */
+  chamadaId?: string
+  /** pede trabalho a outro agente, com ciclo de vida e retorno (o motor cuida) */
+  delega?: (p: PedidoDelegacao) => Saida
+}
+
+export interface PedidoDelegacao {
+  agente: string
+  pedido: string
+  contexto: string
+  esperar: boolean
+  prazoMin: number
 }
 
 /** O que uma ferramenta devolve: texto, ou texto e uma foto da tela. */
-export type Saida = string | { texto: string; imagem?: string }
+export type Saida = string | { texto: string; imagem?: string; aguarda?: Id }
 
 export interface Ferramenta extends DefinicaoFerramenta {
   grupo: string
@@ -55,6 +72,8 @@ export interface Ferramenta extends DefinicaoFerramenta {
   executa: (ctx: Contexto, args: Record<string, unknown>) => Promise<Saida>
   /** sempre para e pede algo a uma pessoa (não basta aprovar: ela responde no cartão) */
   pedePessoa?: boolean
+  /** categoria para a política de autonomia; sem ela, sai do nome e do grupo */
+  categoria?: CategoriaAcao
 }
 
 const texto = (v: unknown, padrao = '') => (typeof v === 'string' ? v : padrao)
@@ -354,40 +373,59 @@ export const FERRAMENTAS: Ferramenta[] = [
     },
   },
   {
+    nome: 'buscar_na_conversa',
+    grupo: 'conversas',
+    nivel: 'ler',
+    categoria: 'conhecimento',
+    descricao:
+      'Procura nesta conversa mensagens antigas que contêm as palavras dadas: o que alguém disse, decidiu ou pediu antes.',
+    parametros: obj({ palavras: str('palavras que a mensagem deve conter') }, ['palavras']),
+    risco: () => 'baixo',
+    titulo: (a) => `Procurar "${texto(a.palavras)}" na conversa`,
+    async executa(ctx, a) {
+      if (!ctx.execucao.conversaId) return 'Este trabalho não está numa conversa.'
+      const achadas = ctx.db.buscaNaConversa(ctx.execucao.conversaId, texto(a.palavras))
+      if (!achadas.length) return 'Nenhuma mensagem com essas palavras nesta conversa.'
+      const nome = (tipo: string, id: Id | null) =>
+        (id && (tipo === 'agente' ? ctx.db.agente(id)?.nome : ctx.db.pessoa(id)?.nome)) || '?'
+      return achadas
+        .map(
+          (m) =>
+            `${new Date(m.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} — ${nome(m.autorTipo, m.autorId)}: ${m.texto.slice(0, 600)}`,
+        )
+        .join('\n')
+    },
+  },
+  {
     nome: 'chamar_agente',
     grupo: 'conversas',
     nivel: 'escrever',
-    descricao: 'Pede algo a outro agente do time. Ele responde nesta mesma conversa.',
-    parametros: obj({ agente: str('nome do agente'), pedido: str('o que ele deve fazer') }, [
-      'agente',
-      'pedido',
-    ]),
+    categoria: 'agentes',
+    descricao:
+      'Pede trabalho a outro agente do time. Por padrão você espera a resposta dele e continua daqui com ela. ' +
+      'Ele não vê o que você viu: ponha em contexto os dados, decisões e restrições que importam, e diga o que ' +
+      'espera receber. Use esperar=false só para avisos que não precisam de retorno.',
+    parametros: obj(
+      {
+        agente: str('nome do agente'),
+        pedido: str('o que ele deve fazer e o que você espera receber de volta'),
+        contexto: str('o que ele precisa saber para fazer sem perguntar'),
+        esperar: { type: 'boolean', description: 'esperar a resposta para continuar (padrão: sim)' },
+        prazo_minutos: { type: 'number', description: 'quanto esperar antes de desistir (padrão 30)' },
+      },
+      ['agente', 'pedido'],
+    ),
     risco: () => 'baixo',
-    titulo: (a) => `Chamar ${texto(a.agente)}`,
+    titulo: (a) => `Pedir a ${texto(a.agente)}`,
     async executa(ctx, a) {
-      const alvo = ctx.db.agentePorNome(ctx.agente.workspaceId, texto(a.agente))
-      if (!alvo) throw new Error(`não existe agente chamado ${texto(a.agente)}`)
-      if (alvo.id === ctx.agente.id) throw new Error('você não pode chamar a si mesmo')
-      if (ctx.execucao.conversaId)
-        ctx.db.adicionaParticipante(ctx.execucao.conversaId, { tipo: 'agente', id: alvo.id })
-      const e = ctx.db.criaExecucao({
-        workspaceId: ctx.agente.workspaceId,
-        agenteId: alvo.id,
-        conversaId: ctx.execucao.conversaId,
-        threadId: ctx.execucao.threadId,
-        pessoaId: ctx.execucao.pessoaId,
-        pedido: `${ctx.agente.nome} pediu: ${texto(a.pedido)}`,
+      if (!ctx.delega) throw new Error('não dá para chamar outro agente daqui')
+      return ctx.delega({
+        agente: texto(a.agente),
+        pedido: texto(a.pedido),
+        contexto: texto(a.contexto),
+        esperar: a.esperar !== false,
+        prazoMin: typeof a.prazo_minutos === 'number' ? a.prazo_minutos : 30,
       })
-      ctx.db.registra({
-        workspaceId: ctx.agente.workspaceId,
-        tipo: 'agente.chamou',
-        atorTipo: 'agente',
-        atorId: ctx.agente.id,
-        resumo: `${ctx.agente.nome} pediu ajuda a ${alvo.nome}`,
-        dados: { para: alvo.id, execucaoId: e.id },
-      })
-      ctx.enfileira(e)
-      return `${alvo.nome} vai cuidar disso e responder aqui.`
     },
   },
 ]
@@ -1079,18 +1117,22 @@ export function disponiveis(acessos: Record<string, Acesso>): Ferramenta[] {
   })
 }
 
-/** Esta chamada precisa do ok de uma pessoa? */
-export function precisaAprovacao(
-  f: Ferramenta,
-  args: Record<string, unknown>,
-  agente: Agente,
-  regra: AjustesWorkspace['aprovacoes'],
-): boolean {
-  if (f.pedePessoa) return true
-  if (agente.sempreAprovado.includes(f.nome)) return false
-  if (regra === 'nada') return false
-  if (regra === 'escrita') return f.nivel === 'escrever'
-  return f.risco(args) !== 'baixo'
+/** A ação como a política de autonomia enxerga. */
+export const acaoDe = (f: Ferramenta, args: Record<string, unknown>): Acao => ({
+  ferramenta: f.nome,
+  categoria: f.categoria ?? categoriaDe({ nome: f.nome, grupo: f.grupo, doApp: f.grupo.startsWith('app') }),
+  risco: f.risco(args),
+  nivel: f.nivel,
+  ...(f.pedePessoa ? { pedePessoa: true } : {}),
+})
+
+/** As camadas de autonomia de um agente: workspace, setor dele e o próprio agente. */
+export function camadasDe(agente: Agente, ws: Workspace, setor: Setor | null): CamadasAutonomia {
+  return {
+    workspace: ws.ajustes.autonomia,
+    setor: setor ? { nome: setor.nome, politica: setor.autonomia } : null,
+    agente: { nome: agente.nome, politica: agente.autonomia, sempreAprovado: agente.sempreAprovado },
+  }
 }
 
 export const pastaDoAgente = (dataDir: string, agenteId: string) => join(dataDir, 'agentes', agenteId)
