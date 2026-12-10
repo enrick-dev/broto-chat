@@ -14,7 +14,7 @@ import { Icone } from './Icone'
 const cache = new Map<string, Delegacao>()
 let carregado = ''
 const ouvintes = new Set<() => void>()
-let desliga: (() => void) | null = null
+let ouvindo = false
 
 function liga(ws: string) {
   if (carregado !== ws) {
@@ -28,7 +28,9 @@ function liga(ws: string) {
       })
       .catch(() => {})
   }
-  desliga ??= ouveAvisos((a) => {
+  if (ouvindo) return
+  ouvindo = true
+  ouveAvisos((a) => {
     if (a.tipo !== 'delegacao') return
     cache.set(a.delegacao.id, a.delegacao)
     for (const f of ouvintes) f()
