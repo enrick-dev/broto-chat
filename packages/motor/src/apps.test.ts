@@ -1,0 +1,214 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Banco } from '@broto/db'
+import { type Aviso, chaveApp } from '@broto/tipos'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
+import { Apps } from './apps'
+import type { Provedor } from './historico'
+import { Motor } from './motor'
+
+const pastas: string[] = []
+afterEach(() => {
+  for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
+})
+
+/** Um app de mentira: buscar (só lê) e apagar (destrutiva). */
+function servidorDeTeste() {
+  const s = new McpServer({ name: 'teste', version: '1.0.0' })
+  const apagados: string[] = []
+  s.registerTool(
+    'buscar',
+    {
+      title: 'Buscar issues',
+      description: 'Busca issues pelo texto',
+      inputSchema: { texto: z.string() },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ texto }) => ({ content: [{ type: 'text', text: `achei 2 issues sobre ${texto}` }] }),
+  )
+  s.registerTool(
+    'apagar',
+    {
+      title: 'Apagar issue',
+      description: 'Apaga uma issue',
+      inputSchema: { id: z.string() },
+      annotations: { destructiveHint: true },
+    },
+    async ({ id }) => {
+      apagados.push(id)
+      return { content: [{ type: 'text', text: `apaguei ${id}` }] }
+    },
+  )
+  return { s, apagados }
+}
+
+function prepara(roteiro: Provedor) {
+  const dataDir = mkdtempSync(join(tmpdir(), 'broto-apps-'))
+  pastas.push(dataDir)
+  const db = new Banco()
+  const p = db.criaPessoa('a@b.c', 'Ana', 'x')
+  const w = db.criaWorkspace('Time', p.id)
+  const avisos: Aviso[] = []
+  const { s, apagados } = servidorDeTeste()
+  const cofre = new Map<string, string>()
+  const apps = new Apps({
+    db,
+    avisa: (_w, a) => avisos.push(a),
+    publicUrl: 'http://localhost:3000',
+    cofre: {
+      le: async (_w, n) => cofre.get(n),
+      grava: async (_w, n, v) => {
+        cofre.set(n, v)
+      },
+    },
+    transporteDe: () => {
+      const [cliente, servidor] = InMemoryTransport.createLinkedPair()
+      s.connect(servidor)
+      return cliente
+    },
+  })
+  const motor = new Motor({
+    db,
+    dataDir,
+    avisa: (_w, a) => avisos.push(a),
+    chave: () => undefined,
+    ollamaUrl: 'http://localhost:11434',
+    claudeBin: 'claude',
+    provedorDe: () => roteiro,
+    apps,
+  })
+  const conexao = db.criaConexao({
+    workspaceId: w.id,
+    app: 'mcp',
+    nome: 'Issues',
+    slug: 'issues',
+    transporte: 'http',
+    url: 'http://localhost:1/mcp',
+    args: [],
+    autenticacao: 'nenhuma',
+  })
+  const agente = db.criaAgente(w.id, {
+    nome: 'Teo',
+    funcao: 'Dev',
+    cor: 'bleu',
+    instrucoes: '',
+    provedor: 'demo',
+    modelo: 'demo',
+    responsavelId: p.id,
+    acessos: { [chaveApp(conexao.id)]: 'escrever' },
+  })
+  const conversa = motor.direta(w.id, p.id, agente)
+  const pede = (texto: string) => {
+    const e = db.criaExecucao({
+      workspaceId: w.id,
+      agenteId: agente.id,
+      conversaId: conversa.id,
+      pedido: texto,
+    })
+    motor.enfileira(e)
+    return e
+  }
+  return { db, apps, motor, conexao, agente, conversa, pede, apagados, avisos }
+}
+
+/** Roteiro: chama a ferramenta dada uma vez e depois responde com o resultado. */
+const chamaUmaVez = (nome: string, args: Record<string, unknown>): Provedor => ({
+  async responde(p) {
+    const ultimo = p.turnos.at(-1)
+    if (ultimo?.papel === 'ferramenta') {
+      return {
+        texto: `Resultado: ${ultimo.resultados[0]?.conteudo}`,
+        chamadas: [],
+        uso: { entrada: 1, saida: 1 },
+      }
+    }
+    if (!p.ferramentas.some((f) => f.nome === nome))
+      return { texto: 'sem a ferramenta', chamadas: [], uso: { entrada: 1, saida: 1 } }
+    return { texto: '', chamadas: [{ id: 'c1', nome, argumentos: args }], uso: { entrada: 1, saida: 1 } }
+  },
+})
+
+describe('apps (MCP)', () => {
+  test('testa liga a conexão e guarda as ferramentas', async () => {
+    const { apps, conexao } = prepara(chamaUmaVez('issues__buscar', {}))
+    const c = await apps.testa(conexao)
+    expect(c.estado).toBe('ligada')
+    expect(c.ferramentas.map((f) => [f.nome, f.soLeitura, f.destrutiva])).toEqual([
+      ['buscar', true, false],
+      ['apagar', false, true],
+    ])
+    await apps.encerra()
+  })
+
+  test('agente usa ferramenta de leitura do app sem pedir ok', async () => {
+    const { db, apps, motor, conexao, conversa, pede } = prepara(
+      chamaUmaVez('issues__buscar', { texto: 'login' }),
+    )
+    await apps.testa(conexao)
+    pede('procure issues de login')
+    await motor.ocioso()
+    const ultima = db.mensagens(conversa.id).at(-1)
+    expect(ultima?.texto).toBe('Resultado: achei 2 issues sobre login')
+    expect(JSON.stringify(ultima?.partes)).toContain('Issues: Buscar issues')
+    await apps.encerra()
+  })
+
+  test('ferramenta destrutiva pede aprovação e só roda depois do ok', async () => {
+    const { db, apps, motor, conexao, conversa, pede, apagados } = prepara(
+      chamaUmaVez('issues__apagar', { id: '42' }),
+    )
+    await apps.testa(conexao)
+    const e = pede('apague a issue 42')
+    await motor.ocioso()
+    expect(apagados).toEqual([])
+    const ap = db.aprovacoes(db.execucao(e.id)?.workspaceId ?? '', 'pendente')[0]
+    expect(ap?.risco).toBe('alto')
+    motor.decide(ap?.id ?? '', 'aprovada', 'x')
+    await motor.ocioso()
+    expect(apagados).toEqual(['42'])
+    expect(db.mensagens(conversa.id).at(-1)?.texto).toBe('Resultado: apaguei 42')
+    await apps.encerra()
+  })
+
+  test('sem acesso ao app, o agente não vê as ferramentas; com "ler", só as de leitura', async () => {
+    const { db, apps, conexao, agente } = prepara(chamaUmaVez('x', {}))
+    await apps.testa(conexao)
+    const nomes = () => apps.ferramentasPara(db.agente(agente.id) as never).map((f) => f.nome)
+    expect(nomes()).toEqual(['issues__buscar', 'issues__apagar'])
+    db.atualizaAgente(agente.id, { acessos: { ...agente.acessos, [chaveApp(conexao.id)]: 'ler' } })
+    expect(nomes()).toEqual(['issues__buscar'])
+    db.atualizaAgente(agente.id, { acessos: { ...agente.acessos, [chaveApp(conexao.id)]: 'nenhum' } })
+    expect(nomes()).toEqual([])
+    await apps.encerra()
+  })
+
+  test('conecta a um servidor local por stdio de verdade', async () => {
+    const db = new Banco()
+    const p = db.criaPessoa('a@b.c', 'Ana', 'x')
+    const w = db.criaWorkspace('Time', p.id)
+    const apps = new Apps({
+      db,
+      avisa: () => {},
+      publicUrl: 'http://localhost:3000',
+      cofre: { le: async () => undefined, grava: async () => {} },
+    })
+    const c = db.criaConexao({
+      workspaceId: w.id,
+      app: 'mcp',
+      nome: 'Eco',
+      slug: 'eco',
+      transporte: 'stdio',
+      url: process.execPath,
+      args: [join(import.meta.dir, 'teste', 'servidor-stdio.ts')],
+      autenticacao: 'nenhuma',
+    })
+    const ligada = await apps.testa(c)
+    expect(ligada.estado).toBe('ligada')
+    expect(await apps.chama(ligada, 'eco', { texto: 'oi' })).toBe('eco: oi')
+    await apps.encerra()
+  }, 20_000)
+})

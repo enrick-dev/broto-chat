@@ -212,4 +212,25 @@ export const MIGRACOES: string[] = [
     UNIQUE (workspace_id, nome)
   );
   `,
+  `
+  CREATE TABLE conexoes (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    app TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    transporte TEXT NOT NULL,
+    url TEXT NOT NULL,
+    args TEXT NOT NULL DEFAULT '[]',
+    autenticacao TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'nova',
+    erro TEXT,
+    ferramentas TEXT NOT NULL DEFAULT '[]',
+    oauth_estado TEXT,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL,
+    UNIQUE (workspace_id, slug)
+  );
+  CREATE INDEX conexoes_oauth ON conexoes(oauth_estado) WHERE oauth_estado IS NOT NULL;
+  `,
 ]

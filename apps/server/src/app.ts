@@ -1,11 +1,24 @@
 import { readFile } from 'node:fs/promises'
 import type { Config } from '@broto/config'
 import type { Banco } from '@broto/db'
-import { dentro, descreve, Motor, nomeDeHabilidade, pastaDoAgente, proxima, valida } from '@broto/motor'
+import {
+  Apps,
+  dentro,
+  descreve,
+  Motor,
+  nomeDeHabilidade,
+  pastaDoAgente,
+  proxima,
+  segredosDaConexao,
+  valida,
+} from '@broto/motor'
 import {
   type Agente,
   type Aviso,
+  CATALOGO_APPS,
   CORES_BROTO,
+  type Conexao,
+  chaveApp,
   GRUPOS_FERRAMENTAS,
   HABILIDADES_PRONTAS,
   type Id,
@@ -30,6 +43,8 @@ export interface Dependencias {
   cifra: Cifra
   /** troca o motor (testes) */
   motor?: Motor
+  /** troca as conexões com apps (testes) */
+  apps?: Apps
 }
 
 const SEGREDOS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OLLAMA_URL'] as const
@@ -107,9 +122,24 @@ export function criaApp(d: Dependencias) {
     OPENAI_API_KEY: cfg.OPENAI_API_KEY,
     OPENAI_BASE_URL: cfg.OPENAI_BASE_URL,
   }
+  const apps =
+    d.apps ??
+    new Apps({
+      db,
+      publicUrl: cfg.PUBLIC_URL,
+      avisa: (ws, a) => central.avisa(ws, a),
+      cofre: {
+        le: async (ws, n) => {
+          const v = db.segredo(ws, n)
+          return v ? await cifra.decifra(v).catch(() => undefined) : undefined
+        },
+        grava: async (ws, n, v) => db.guardaSegredo(ws, n, await cifra.cifra(v)),
+      },
+    })
   const motor =
     d.motor ??
     new Motor({
+      apps,
       db,
       dataDir: cfg.DATA_DIR,
       avisa: (ws, a) => central.avisa(ws, a),
@@ -238,6 +268,37 @@ export function criaApp(d: Dependencias) {
       dados: { rotinaId: r.id },
     })
     return c.json({ ok: true, execucaoId: e.id }, 202)
+  })
+
+  // ---- volta da entrada por OAuth de uma conexão (pública: quem volta é o navegador)
+
+  app.get('/api/oauth/retorno', async (c) => {
+    const estado = c.req.query('state') ?? ''
+    const codigo = c.req.query('code')
+    const antes = db.conexaoPorEstadoOAuth(estado)
+    const destino = (ws: string, q: string) => c.redirect(`/w/${ws}/ajustes/apps?${q}`)
+    if (!antes) return c.text('Entrada expirada. Volte ao broto.chat e tente conectar de novo.', 400)
+    if (!codigo) {
+      const msg = c.req.query('error_description') ?? c.req.query('error') ?? 'entrada cancelada'
+      db.atualizaConexao(antes.id, { estado: 'precisa-entrar', erro: msg.slice(0, 300), oauthEstado: null })
+      return destino(antes.workspaceId, `erro=${encodeURIComponent(msg)}`)
+    }
+    try {
+      const ligada = await apps.terminaEntrada(estado, codigo)
+      db.registra({
+        workspaceId: ligada.workspaceId,
+        tipo: 'conexao.ligada',
+        atorTipo: 'sistema',
+        atorId: null,
+        resumo: `Conectou ${ligada.nome}`,
+        dados: { conexaoId: ligada.id },
+      })
+      return destino(ligada.workspaceId, `conectado=${ligada.id}`)
+    } catch (erro) {
+      const msg = (erro as Error).message.slice(0, 300)
+      db.atualizaConexao(antes.id, { estado: 'erro', erro: msg })
+      return destino(antes.workspaceId, `erro=${encodeURIComponent(msg)}`)
+    }
   })
 
   // ---- tudo dentro de um workspace
@@ -898,6 +959,175 @@ export function criaApp(d: Dependencias) {
     return new Response(conteudo, { headers: { 'content-type': tipoDe(alvo) } })
   })
 
+  // ---- conexões com apps (MCP)
+
+  w.get('/conexoes', (c) => c.json(db.conexoes(c.get('workspace').id)))
+
+  const guardaCredenciais = async (
+    conexao: Conexao,
+    b: { token?: string | undefined; clienteId?: string | undefined; clienteSegredo?: string | undefined },
+  ) => {
+    if (b.token)
+      db.guardaSegredo(conexao.workspaceId, segredosDaConexao.token(conexao.id), await cifra.cifra(b.token))
+    if (b.clienteId)
+      db.guardaSegredo(
+        conexao.workspaceId,
+        segredosDaConexao.cliente(conexao.id),
+        await cifra.cifra(
+          JSON.stringify({
+            client_id: b.clienteId,
+            ...(b.clienteSegredo ? { client_secret: b.clienteSegredo } : {}),
+          }),
+        ),
+      )
+  }
+
+  /** Liga a conexão: OAuth devolve o endereço de entrada; o resto testa e lista as ferramentas. */
+  const liga = async (conexao: Conexao) => {
+    if (conexao.autenticacao === 'oauth') {
+      try {
+        const url = await apps.comecaEntrada(conexao)
+        return { conexao: db.conexao(conexao.id) ?? conexao, entrar: url }
+      } catch (erro) {
+        const nova = db.atualizaConexao(conexao.id, {
+          estado: 'erro',
+          erro: (erro as Error).message.slice(0, 300),
+        })
+        if (nova) avisa(nova.workspaceId, { tipo: 'conexao', conexao: nova })
+        return { conexao: nova ?? conexao, entrar: null }
+      }
+    }
+    return { conexao: await apps.testa(conexao), entrar: null }
+  }
+
+  w.post('/conexoes', async (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const b = await corpo(
+      c,
+      z.object({
+        app: z.string().min(1).max(40),
+        nome: z.string().trim().min(1).max(60).optional(),
+        transporte: z.enum(['http', 'stdio']).optional(),
+        url: z.string().trim().min(1).max(2000).optional(),
+        args: z.array(z.string().max(500)).max(40).optional(),
+        autenticacao: z.enum(['nenhuma', 'token', 'oauth']).optional(),
+        token: z.string().trim().min(1).max(4000).optional(),
+        clienteId: z.string().trim().min(1).max(500).optional(),
+        clienteSegredo: z.string().trim().min(1).max(500).optional(),
+        agentes: z.array(z.string()).optional(),
+      }),
+    )
+    const modelo = CATALOGO_APPS.find((x) => x.id === b.app)
+    if (!modelo && b.app !== 'mcp') throw new ErroPedido(400, 'App desconhecido.')
+    const transporte = b.transporte ?? modelo?.transporte ?? 'http'
+    const url = b.url ?? modelo?.url
+    if (!url) throw new ErroPedido(400, 'Informe o endereço do servidor ou o comando.')
+    if (transporte === 'http') {
+      try {
+        const u = new URL(url)
+        if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname))
+          throw new Error('https')
+      } catch {
+        throw new ErroPedido(400, 'O endereço precisa ser https:// (ou localhost).')
+      }
+    }
+    const autenticacao = b.autenticacao ?? modelo?.autenticacao ?? 'nenhuma'
+    if (autenticacao === 'token' && !b.token) throw new ErroPedido(400, 'Cole o token deste app.')
+    const nome = b.nome ?? modelo?.nome ?? 'App'
+    const conexao = db.criaConexao({
+      workspaceId: ws.id,
+      app: b.app,
+      nome,
+      slug: db.slugLivre(
+        ws.id,
+        nomeDeHabilidade(b.app === 'mcp' ? nome : b.app)
+          .replace(/-/g, '_')
+          .slice(0, 24),
+      ),
+      transporte,
+      url,
+      args: b.args ?? modelo?.args ?? [],
+      autenticacao,
+    })
+    await guardaCredenciais(conexao, b)
+    // quem pode usar: os agentes escolhidos (ou todos), com leitura e escrita; escrita pede ok
+    for (const a of db.agentes(ws.id)) {
+      if (b.agentes && !b.agentes.includes(a.id)) continue
+      const novo = db.atualizaAgente(a.id, { acessos: { ...a.acessos, [chaveApp(conexao.id)]: 'escrever' } })
+      if (novo) avisa(ws.id, { tipo: 'agente', agente: novo })
+    }
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'conexao.criada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Adicionou a conexão ${nome}`,
+      dados: { conexaoId: conexao.id, app: b.app },
+    })
+    avisa(ws.id, { tipo: 'conexao', conexao })
+    return c.json(await liga(conexao), 201)
+  })
+
+  w.patch('/conexoes/:id', async (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const conexao = doWs(db.conexao(c.req.param('id')), ws)
+    const b = await corpo(
+      c,
+      z.object({
+        nome: z.string().trim().min(1).max(60).optional(),
+        url: z.string().trim().min(1).max(2000).optional(),
+        args: z.array(z.string().max(500)).max(40).optional(),
+        ligada: z.boolean().optional(),
+        token: z.string().trim().min(1).max(4000).optional(),
+        clienteId: z.string().trim().min(1).max(500).optional(),
+        clienteSegredo: z.string().trim().min(1).max(500).optional(),
+      }),
+    )
+    await guardaCredenciais(conexao, b)
+    await apps.fecha(conexao.id)
+    let nova = db.atualizaConexao(conexao.id, {
+      ...(b.nome ? { nome: b.nome } : {}),
+      ...(b.url ? { url: b.url } : {}),
+      ...(b.args ? { args: b.args } : {}),
+      ...(b.ligada === false ? { estado: 'desligada' as const } : {}),
+    })
+    if (nova && (b.ligada === true || b.token || b.url || b.args) && nova.autenticacao !== 'oauth')
+      nova = await apps.testa(nova)
+    if (nova) avisa(ws.id, { tipo: 'conexao', conexao: nova })
+    return c.json(nova)
+  })
+
+  w.post('/conexoes/:id/testar', async (c) => {
+    const conexao = doWs(db.conexao(c.req.param('id')), c.get('workspace'))
+    return c.json(await liga(conexao))
+  })
+
+  w.delete('/conexoes/:id', async (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const conexao = doWs(db.conexao(c.req.param('id')), ws)
+    await apps.fecha(conexao.id)
+    db.apagaConexao(conexao.id)
+    for (const a of db.agentes(ws.id, true)) {
+      if (!(chaveApp(conexao.id) in a.acessos)) continue
+      const { [chaveApp(conexao.id)]: _, ...resto } = a.acessos
+      const novo = db.atualizaAgente(a.id, { acessos: resto })
+      if (novo) avisa(ws.id, { tipo: 'agente', agente: novo })
+    }
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'conexao.apagada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Removeu a conexão ${conexao.nome}`,
+      dados: { conexaoId: conexao.id },
+    })
+    avisa(ws.id, { tipo: 'conexao', conexao, removida: true })
+    return c.json({ ok: true })
+  })
+
   // ---- provedores e segredos
 
   w.get('/provedores', async (c) => {
@@ -1004,7 +1234,7 @@ export function criaApp(d: Dependencias) {
     app.get('*', serveStatic({ path: `${cfg.WEB_DIR}/index.html` }))
   }
 
-  return { app, motor, central }
+  return { app, motor, central, apps }
 }
 
 function tipoDe(caminho: string) {

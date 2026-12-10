@@ -9,14 +9,15 @@ const c = config()
 mkdirSync(c.DATA_DIR, { recursive: true })
 const db = new Banco(join(c.DATA_DIR, 'broto.db'))
 const cifra = await criaCifra(segredoMestre(c.DATA_DIR, c.BROTO_SECRET))
-const { app, motor } = criaApp({ config: c, db, cifra })
+const { app, motor, apps } = criaApp({ config: c, db, cifra })
 motor.inicia(c.AGENDADOR_MS)
 
 const servidor = Bun.serve({ port: c.PORT, fetch: app.fetch, idleTimeout: 0 })
 console.log(`broto.chat em http://localhost:${servidor.port} · dados em ${c.DATA_DIR}`)
 
-const encerra = () => {
+const encerra = async () => {
   motor.encerra()
+  await apps.encerra()
   db.fecha()
   process.exit(0)
 }
