@@ -1,0 +1,121 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { config } from '@broto/config'
+import { Banco } from '@broto/db'
+import { demo, Motor, type Provedor } from '@broto/motor'
+import { criaApp } from './app'
+import { criaCifra } from './cifra'
+
+const dir = mkdtempSync(join(tmpdir(), 'broto-mcp-'))
+const cfg = config({ DATA_DIR: dir, OLLAMA_URL: 'http://127.0.0.1:1' })
+const banco = new Banco()
+let app: ReturnType<typeof criaApp>
+// biome-ignore lint/suspicious/noExplicitAny: respostas de teste, conferidas com expect
+type Json = any
+const vistoPelaPonte: string[] = []
+
+/** Um "Claude Code" de mentira: usa as ferramentas do broto pela ponte MCP, como o de verdade. */
+const claudeFalso: Provedor = {
+  async responde(p) {
+    const chama = async (method: string, params: Record<string, unknown>) => {
+      const r = await app.app.request(new URL(p.ponte?.url ?? '').pathname, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${p.ponte?.token}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      })
+      return ((await r.json()) as Json).result
+    }
+    const lista = await chama('tools/list', {})
+    vistoPelaPonte.push(...lista.tools.map((t: { name: string }) => t.name))
+    const r = await chama('tools/call', { name: 'ver_time', arguments: {} })
+    vistoPelaPonte.push(r.content[0].text)
+    return { texto: 'vi o time', chamadas: [], uso: { entrada: 1, saida: 1 } }
+  },
+}
+
+beforeAll(async () => {
+  const motor = new Motor({
+    db: banco,
+    dataDir: dir,
+    avisa: () => {},
+    chave: () => undefined,
+    ollamaUrl: cfg.OLLAMA_URL,
+    claudeBin: 'claude',
+    provedorDe: (a) => (a.provedor === 'claude-code' ? claudeFalso : demo()),
+    juntaMs: 0,
+    enderecoPonte: () => 'http://localhost:3000',
+  })
+  app = criaApp({ config: cfg, db: banco, cifra: await criaCifra('z'.repeat(32)), motor })
+})
+afterAll(() => {
+  app.motor.encerra()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+let cookie = ''
+const pede = async (metodo: string, caminho: string, corpo?: unknown) => {
+  const r = await app.app.request(caminho, {
+    method: metodo,
+    headers: { 'content-type': 'application/json', cookie },
+    ...(corpo ? { body: JSON.stringify(corpo) } : {}),
+  })
+  const sc = r.headers.get('set-cookie')
+  if (sc) cookie = sc.split(';')[0] ?? ''
+  return { status: r.status, dados: (await r.json().catch(() => null)) as Json }
+}
+const mcp = async (caminho: string, method: string, params: Record<string, unknown> = {}) => {
+  const r = await app.app.request(caminho, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 7, method, params }),
+  })
+  return { status: r.status, dados: (await r.json()) as Json }
+}
+
+describe('MCP', () => {
+  let token = ''
+  let ws = ''
+  test('o conector da pessoa: entra com o token, vê o time e conversa com um agente', async () => {
+    ws = (await pede('POST', '/api/conta/cadastro', { nome: 'Rita', email: 'rita@m.com', senha: '12345678' }))
+      .dados.workspaces[0].id
+    token = (await pede('POST', '/api/conta/tokens', { nome: 'Claude' })).dados.token
+    expect((await mcp('/api/mcp/pessoa/brt_falso', 'initialize')).status).toBe(401)
+    const ini = await mcp(`/api/mcp/pessoa/${token}`, 'initialize', { protocolVersion: '2025-06-18' })
+    expect(ini.dados.result.serverInfo.name).toBe('broto.chat')
+    const nomes = (await mcp(`/api/mcp/pessoa/${token}`, 'tools/list')).dados.result.tools.map(
+      (t: { name: string }) => t.name,
+    )
+    expect(nomes).toContain('conversar')
+    const time = await mcp(`/api/mcp/pessoa/${token}`, 'tools/call', { name: 'ver_time', arguments: {} })
+    expect(time.dados.result.content[0].text).toContain('Lia')
+    const conversa = await mcp(`/api/mcp/pessoa/${token}`, 'tools/call', {
+      name: 'conversar',
+      arguments: { agente: 'Lia', mensagem: 'oi', esperar_segundos: 20 },
+    })
+    expect(conversa.dados.result.isError).toBe(false)
+    expect(conversa.dados.result.content[0].text).toContain('Lia:')
+  }, 30_000)
+
+  test('a ponte: o Claude Code de um agente usa as ferramentas do broto, sem as de arquivo', async () => {
+    const lia = (await pede('GET', `/api/w/${ws}`)).dados.agentes[0]
+    await pede('PATCH', `/api/w/${ws}/agentes/${lia.id}`, { provedor: 'claude-code', modelo: 'padrão' })
+    await mcp(`/api/mcp/pessoa/${token}`, 'tools/call', {
+      name: 'conversar',
+      arguments: { agente: 'Lia', mensagem: 'como está o time?', esperar_segundos: 20 },
+    })
+    expect(vistoPelaPonte).toContain('ver_time')
+    expect(vistoPelaPonte).toContain('criar_agente')
+    expect(vistoPelaPonte).not.toContain('ler_arquivo')
+    expect(vistoPelaPonte.some((t) => t.includes('Agentes'))).toBe(true)
+    // acabou a execução: o token da ponte não vale mais
+    const depois = await mcp('/api/mcp/ponte', 'tools/list')
+    expect(depois.status).toBe(401)
+  }, 30_000)
+})
+
+test('quem procura OAuth recebe 404 em JSON (o conector é sem OAuth)', async () => {
+  const r = await app.app.request('/.well-known/oauth-protected-resource')
+  expect(r.status).toBe(404)
+})

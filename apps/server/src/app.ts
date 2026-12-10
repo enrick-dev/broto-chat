@@ -97,6 +97,7 @@ import type { Cifra } from './cifra'
 import { criaEnviador } from './email'
 import { Central } from './eventos'
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
+import { catalogoDaPessoa, respondeMcp } from './mcp'
 import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
 import { rotasSso, SEGREDO_SSO, workspacesDoDominio } from './rotasSso'
 import { hashTokenScim, novoTokenScim, rotasScim } from './scim'
@@ -331,6 +332,7 @@ export function criaApp(d: Dependencias) {
         return v ? await cifra.decifra(v) : null
       },
       ganchos: ganchosGestao,
+      enderecoPonte: () => cfg.ENDERECO_INTERNO ?? `http://localhost:${cfg.PORT}`,
     })
   const enviador = criaEnviador(cfg.SMTP_URL, cfg.SMTP_DE)
   ganchosGestao.convidou = (cv, ws, quem) => {
@@ -429,8 +431,55 @@ export function criaApp(d: Dependencias) {
   })
 
   app.get('/api/health', (c) =>
-    c.json({ ok: true, app: 'broto.chat', versao: process.env.npm_package_version ?? 'dev' }),
+    c.json({
+      ok: true,
+      app: 'broto.chat',
+      versao: process.env.npm_package_version ?? 'dev',
+      publico: cfg.PUBLIC_URL,
+    }),
   )
+
+  // ---- MCP: a ponte das ferramentas para o Claude Code dos agentes, e o conector de cada pessoa
+
+  app.all('/api/mcp/ponte', (c) => {
+    const token = c.req.header('authorization')?.match(/^Bearer (.+)$/)?.[1] ?? ''
+    const p = token ? motor.ponte(token) : null
+    return respondeMcp(
+      c,
+      p
+        ? {
+            nome: 'broto',
+            instrucoes:
+              'Ferramentas do broto.chat para esta execução: criar e mudar agentes, tarefas, memória, cofre, mandar trabalho a colegas. Ações sensíveis podem esperar o ok de uma pessoa: a chamada só volta quando ela decidir.',
+            ferramentas: p.ferramentas,
+            chama: p.chama,
+          }
+        : null,
+    )
+  })
+
+  /**
+   * O conector de uma pessoa: um token pessoal (brt_…) no cabeçalho ou no fim do endereço (o
+   * claude.ai não deixa pôr cabeçalho num conector). Cada ferramenta chama a própria API com o
+   * token, então vale exatamente o que a pessoa pode.
+   */
+  const conectorDaPessoa = (c: Context, token: string) => {
+    const pessoa = /^brt_[\w-]+$/.test(token) ? db.pessoaDaSessao(hashDoToken(token), 'token') : null
+    const api = async (metodo: string, caminho: string, dados?: unknown) => {
+      const r = await app.request(caminho, {
+        method: metodo,
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        ...(dados ? { body: JSON.stringify(dados) } : {}),
+      })
+      const tipo = r.headers.get('content-type') ?? ''
+      return { status: r.status, dados: tipo.includes('json') ? await r.json() : await r.text() }
+    }
+    return respondeMcp(c, pessoa ? catalogoDaPessoa(api, pessoa.nome) : null)
+  }
+  app.all('/api/mcp/pessoa', (c) =>
+    conectorDaPessoa(c, c.req.header('authorization')?.match(/^Bearer (.+)$/)?.[1] ?? ''),
+  )
+  app.all('/api/mcp/pessoa/:token', (c) => conectorDaPessoa(c, c.req.param('token')))
 
   // ---- o app de computador que ligou este servidor (rotas que só ele abre, pelo APP_TOKEN)
   const doApp = (c: Context) => {
@@ -3938,6 +3987,9 @@ export function criaApp(d: Dependencias) {
   })
 
   app.route('/api/w/:ws', w)
+
+  // o conector MCP é sem OAuth (a chave vai no endereço): quem procura OAuth recebe 404, não a página
+  app.all('/.well-known/*', (c) => c.json({ erro: 'Não encontrado.' }, 404))
 
   if (cfg.WEB_DIR) {
     app.use('/*', serveStatic({ root: cfg.WEB_DIR }))
