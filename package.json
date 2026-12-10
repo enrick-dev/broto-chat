@@ -15,7 +15,8 @@
     "test": "bun test",
     "typecheck": "bun run --filter '*' typecheck",
     "lint": "biome check .",
-    "format": "biome check --write ."
+    "format": "biome check --write .",
+    "app:mac": "bun run --filter '@broto/desktop' build"
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.8",

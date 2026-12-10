@@ -23,3 +23,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0017](0017-caixa-de-entrada-lease-e-temporizadores.md) | Caixa de entrada por agente, lease entre servidores e temporizadores |
 | [0018](0018-contexto-modo-automatico-e-trabalho-longo.md) | Contexto barato, modo automático, trabalho longo e skills abertas |
 | [0019](0019-scim-saml-e-escopo-completo.md) | SCIM, SAML e escopo de visão em todo lugar |
+| [0020](0020-app-para-mac.md) | App para Mac: Electron em volta do servidor compilado |

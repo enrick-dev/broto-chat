@@ -5214,3 +5214,12 @@ details[open] > summary::before {
 .tarefa-plano .discreto.pequeno {
   white-space: normal;
 }
+
+/* app de Mac: a barra de cima arrasta a janela e abre espaço para os botões do sistema */
+html[data-app="mac"] .app-topo {
+  -webkit-app-region: drag;
+  padding-left: 84px;
+}
+html[data-app="mac"] .app-topo :is(button, a, input, nav, [role="button"], .topo-busca) {
+  -webkit-app-region: no-drag;
+}
