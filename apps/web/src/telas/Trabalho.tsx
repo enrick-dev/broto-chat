@@ -1,12 +1,13 @@
 import type { EstadoTarefa, Execucao, Tarefa } from '@broto/tipos'
 import { type FormEvent, useEffect, useState } from 'react'
+import { proxima } from '../../../../packages/motor/src/cron'
 import { api, type RotinaD } from '../api'
 import { vai } from '../rota'
 import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
-import { Botao, Campo, duracao, Etiqueta, Interruptor, quando, Segmentado, Vazio } from '../ui/base'
+import { Botao, Campo, duracao, Etiqueta, hora, Interruptor, quando, Segmentado, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
-import { PaginaComNav, TopoSecao } from '../ui/Pagina'
+import { PaginaComAbas } from '../ui/Pagina'
 
 const ABAS: [string, string][] = [
   ['agora', 'Agora'],
@@ -21,28 +22,24 @@ export function Trabalho({ aba }: { aba: string }) {
     tarefas: ['Tarefas', 'O quadro do time. Arraste, ou peça a um agente para começar uma tarefa.'],
     rotinas: ['Rotinas', 'O que roda sozinho: por horário ou quando alguém chama o endereço da rotina.'],
   }
-  const [t, texto] = titulos[aba] ?? titulos.agora ?? ['', '']
+  const [, texto] = titulos[aba] ?? titulos.agora ?? ['', '']
   return (
-    <PaginaComNav
+    <PaginaComAbas
       titulo="Trabalho"
+      texto={texto}
       atual={aba}
       ir={(k) => vai(`/w/${ws}/trabalho/${k}`)}
       largura={aba === 'tarefas' ? 'larga' : 'media'}
-      grupos={[
-        {
-          itens: ABAS.map(([k, r]) => ({
-            chave: k,
-            rotulo: r,
-            icone: k === 'agora' ? 'tarefas' : k === 'tarefas' ? 'trabalho' : 'relogio',
-          })),
-        },
-      ]}
+      abas={ABAS.map(([k, r]) => ({
+        chave: k,
+        rotulo: r,
+        icone: k === 'agora' ? 'tarefas' : k === 'tarefas' ? 'trabalho' : 'relogio',
+      }))}
     >
-      {aba !== 'agora' && <TopoSecao titulo={t} texto={texto} />}
       {aba === 'agora' && <Agora />}
       {aba === 'tarefas' && <Tarefas />}
       {aba === 'rotinas' && <Rotinas />}
-    </PaginaComNav>
+    </PaginaComAbas>
   )
 }
 
@@ -53,7 +50,7 @@ const ESTADO_EXEC: Record<
   na_fila: { papel: 'neutro', texto: 'Na fila' },
   rodando: { papel: 'ao-vivo', texto: 'Trabalhando' },
   esperando: { papel: 'atencao', texto: 'Esperando você' },
-  pronta: { papel: 'pronto', texto: 'Pronta' },
+  pronta: { papel: 'neutro', texto: 'Pronta' },
   falhou: { papel: 'erro', texto: 'Falhou' },
   parada: { papel: 'erro', texto: 'Parada' },
 }
@@ -67,9 +64,6 @@ function Agora() {
   const painel = useEstado((e) => e.painel)
   const [lista, setLista] = useState<Execucao[]>([])
   const [todas, setTodas] = useState(false)
-  const [para, setPara] = useState('')
-  const [pedido, setPedido] = useState('')
-  const [enviando, setEnviando] = useState(false)
   useEffect(() => {
     api
       .execucoes(ws)
@@ -86,10 +80,6 @@ function Agora() {
   }, [ws])
   if (!painel) return null
   const agentes = painel.agentes
-  const alvo =
-    agentes.find((a) => a.id === para) ??
-    agentes.find((a) => a.id === painel.workspace.ajustes.principalId) ??
-    agentes[0]
   const recente = Date.now() - 3 * 86_400_000
   const pede = lista.filter(
     (e) => e.estado === 'esperando' || (e.estado === 'falhou' && e.atualizadoEm > recente),
@@ -99,21 +89,6 @@ function Agora() {
     (e) =>
       e.estado === 'pronta' || e.estado === 'parada' || (e.estado === 'falhou' && e.atualizadoEm <= recente),
   )
-
-  const manda = async (ev: FormEvent) => {
-    ev.preventDefault()
-    if (!alvo || !pedido.trim()) return
-    setEnviando(true)
-    try {
-      const c =
-        painel.conversas.find((x) => x.tipo === 'direta' && x.agenteId === alvo.id) ??
-        (await api.conversaCom(ws, alvo.id))
-      await api.envia(ws, c.id, pedido.trim())
-      setPedido('')
-    } finally {
-      setEnviando(false)
-    }
-  }
 
   const linha = (e: Execucao) => {
     const a = agentes.find((x) => x.id === e.agenteId)
@@ -127,23 +102,34 @@ function Agora() {
           className={`fio ${e.estado === 'pronta' || e.estado === 'parada' ? 'apagado' : ''}`}
           onClick={() => e.conversaId && vai(`/w/${ws}/c/${e.conversaId}`)}
         >
-          {viva ? (
-            <span className="girando" />
-          ) : e.estado === 'esperando' ? (
-            <span className="fio-espera" />
-          ) : (
-            <Icone
-              nome={e.estado === 'pronta' ? 'feito' : 'falhou'}
-              tamanho={17}
-              className={e.estado === 'pronta' ? 'fio-ok' : 'fio-erro'}
-            />
-          )}
-          <span className="fio-titulo">{e.titulo}</span>
-          <span className={`fio-estado papel-texto-${viva && passo ? 'neutro' : est.papel}`}>
-            {viva && passo ? passo : est.texto}
+          <span className="fio-quem">
+            {a ? (
+              <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={32} />
+            ) : (
+              <Icone nome="bot" tamanho={18} />
+            )}
+            <span className="fio-marca">
+              {viva ? (
+                <span className="girando pequeno" />
+              ) : e.estado === 'esperando' ? (
+                <span className="fio-espera" />
+              ) : (
+                <Icone
+                  nome={e.estado === 'pronta' ? 'ok' : 'x'}
+                  tamanho={10}
+                  className={e.estado === 'pronta' ? 'fio-ok' : 'fio-erro'}
+                />
+              )}
+            </span>
+          </span>
+          <span className="fio-textos">
+            <span className="fio-titulo">{e.titulo}</span>
+            <span className={`fio-estado papel-texto-${viva && passo ? 'neutro' : est.papel}`}>
+              {a?.nome}
+              {viva && passo ? ` · ${passo}` : e.estado === 'pronta' ? '' : ` · ${est.texto.toLowerCase()}`}
+            </span>
           </span>
           <span className="fio-quando">{viva ? duracao(e.criadoEm) : quando(e.atualizadoEm)}</span>
-          {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={22} />}
         </button>
       </li>
     )
@@ -166,38 +152,6 @@ function Agora() {
 
   return (
     <div className="trabalho-agora">
-      <h1 className="fios-cabeca">Trabalho</h1>
-      <form className="pedido-rapido" onSubmit={manda}>
-        <label className="pedido-agente-pilula">
-          {alvo && <Broto cor={alvo.cor} expressao={alvo.expressao} tamanho={20} />}
-          <select
-            value={alvo?.id ?? ''}
-            onChange={(e) => setPara(e.target.value)}
-            aria-label="Para qual agente"
-          >
-            {agentes.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.nome}
-              </option>
-            ))}
-          </select>
-          <Icone nome="baixo" tamanho={12} />
-        </label>
-        <input
-          value={pedido}
-          onChange={(e) => setPedido(e.target.value)}
-          placeholder="O que você quer que seja feito?"
-          aria-label="Pedido"
-        />
-        <button
-          type="submit"
-          className="campo-enviar"
-          aria-label="Pedir"
-          disabled={!pedido.trim() || enviando}
-        >
-          <Icone nome="enviar" tamanho={15} />
-        </button>
-      </form>
       {lista.length === 0 ? (
         <Vazio
           titulo="Nada por aqui ainda"
@@ -494,6 +448,9 @@ function Rotinas() {
   const agentes = useEstado((e) => e.painel?.agentes) ?? []
   const [rotinas, setRotinas] = useState<RotinaD[]>([])
   const [nova, setNova] = useState(false)
+  const [apagar, setApagar] = useState<string | null>(null)
+  const [vista, setVista] = useState<'lista' | 'semana'>('lista')
+  const fuso = useEstado((e) => e.painel?.workspace.ajustes.fuso) ?? 'America/Sao_Paulo'
   useEffect(() => {
     const carrega = () =>
       api
@@ -521,27 +478,37 @@ function Rotinas() {
           </span>
           {r.gatilho === 'webhook' && r.token && <EnderecoWebhook token={r.token} />}
         </span>
-        {r.ultimoEstado === 'falhou' && <Etiqueta papel="erro">falhou</Etiqueta>}
-        {r.ultimoEstado === 'pronta' && (
-          <Etiqueta papel="pronto" icone="ok">
-            última ok
-          </Etiqueta>
-        )}
+        {/* só o que precisa de atenção ganha selo: a última vez que falhou */}
+        <span className="rotina-selo">
+          {r.ultimoEstado === 'falhou' && (
+            <Etiqueta papel="erro" icone="aviso">
+              falhou
+            </Etiqueta>
+          )}
+        </span>
         <Botao pequeno tipo="fantasma" icone="play" onClick={() => api.rodaRotina(ws, r.id)}>
           Rodar agora
         </Botao>
-        {r.quando !== 'uma vez' && r.gatilho !== 'webhook' && (
-          <Interruptor
-            rotulo={`Rotina ${r.nome} ligada`}
-            ligado={r.ativa}
-            muda={(v) => api.mudaRotina(ws, r.id, { ativa: v })}
-          />
-        )}
+        <span className="rotina-interruptor">
+          {r.quando !== 'uma vez' && r.gatilho !== 'webhook' && (
+            <Interruptor
+              rotulo={`Rotina ${r.nome} ligada`}
+              ligado={r.ativa}
+              muda={(v) => api.mudaRotina(ws, r.id, { ativa: v })}
+            />
+          )}
+        </span>
         <button
           type="button"
-          className="botao-icone"
-          aria-label={`Apagar ${r.nome}`}
+          className={`botao-icone ${apagar === r.id ? 'perigo' : ''}`}
+          aria-label={apagar === r.id ? `Confirmar: apagar ${r.nome}` : `Apagar ${r.nome}`}
+          title={apagar === r.id ? 'Clique de novo para apagar' : 'Apagar'}
           onClick={async () => {
+            if (apagar !== r.id) {
+              setApagar(r.id)
+              setTimeout(() => setApagar((x) => (x === r.id ? null : x)), 3000)
+              return
+            }
             await api.apagaRotina(ws, r.id)
             setRotinas((l) => l.filter((x) => x.id !== r.id))
           }}
@@ -554,10 +521,15 @@ function Rotinas() {
   return (
     <section>
       <div className="linha margem-baixo">
-        <p className="discreto">
-          Rotinas fazem um agente trabalhar sozinho: num horário ou quando alguém chama o endereço da rotina.
-          Ele responde na conversa direta com você.
-        </p>
+        <Segmentado
+          rotulo="Ver as rotinas"
+          valor={vista}
+          muda={setVista}
+          opcoes={[
+            { valor: 'lista', texto: 'Lista' },
+            { valor: 'semana', texto: 'Semana' },
+          ]}
+        />
         <span className="espaco" />
         <Botao tipo="principal" pequeno icone="mais" onClick={() => setNova(true)}>
           Nova rotina
@@ -577,6 +549,8 @@ function Rotinas() {
             Nova rotina
           </Botao>
         </Vazio>
+      ) : vista === 'semana' ? (
+        <SemanaRotinas rotinas={rotinas} fuso={fuso} />
       ) : (
         <>
           {ativas.length > 0 && <ul className="lista-rotinas-grande">{ativas.map(linha)}</ul>}
@@ -589,6 +563,71 @@ function Rotinas() {
         </>
       )}
     </section>
+  )
+}
+
+/** Os próximos sete dias, com cada vez que uma rotina vai rodar (e o que já rodou hoje). */
+function SemanaRotinas({ rotinas, fuso }: { rotinas: RotinaD[]; fuso: string }) {
+  const agentes = useEstado((e) => e.painel?.agentes) ?? []
+  const hoje = new Date()
+  hoje.setHours(0, 0, 0, 0)
+  const ini = hoje.getTime()
+  const fim = ini + 7 * 86_400_000
+  type Vez = { r: RotinaD; em: number; feita: boolean }
+  const vezes: Vez[] = []
+  for (const r of rotinas) {
+    if (r.ultimaEm && r.ultimaEm >= ini) vezes.push({ r, em: r.ultimaEm, feita: true })
+    if (!r.ativa || r.gatilho === 'webhook') continue
+    if (r.quando === 'uma vez') {
+      if (r.proximaEm && r.proximaEm < fim) vezes.push({ r, em: r.proximaEm, feita: false })
+      continue
+    }
+    let t = Date.now()
+    for (let i = 0; i < 40; i++) {
+      try {
+        t = proxima(r.quando, t, fuso)
+      } catch {
+        break
+      }
+      if (t >= fim) break
+      vezes.push({ r, em: t, feita: false })
+    }
+  }
+  const dias = Array.from({ length: 7 }, (_, i) => ini + i * 86_400_000)
+  return (
+    <div className="semana-rotinas">
+      {dias.map((d, i) => {
+        const doDia = vezes.filter((v) => v.em >= d && v.em < d + 86_400_000).sort((a, b) => a.em - b.em)
+        const data = new Date(d)
+        return (
+          <section key={d} className={`semana-dia ${i === 0 ? 'hoje' : ''}`}>
+            <header>
+              <span>{i === 0 ? 'Hoje' : data.toLocaleDateString('pt-BR', { weekday: 'short' })}</span>
+              <strong>{data.getDate()}</strong>
+            </header>
+            {doDia.length === 0 ? (
+              <p className="discreto pequeno">nada</p>
+            ) : (
+              doDia.map((v) => {
+                const a = agentes.find((x) => x.id === v.r.agenteId)
+                const falhou = v.feita && v.r.ultimoEstado === 'falhou'
+                return (
+                  <div
+                    key={`${v.r.id}-${v.em}`}
+                    className={`semana-vez ${v.feita ? 'feita' : ''} ${falhou ? 'falhou' : ''}`}
+                    title={`${v.r.nome} · ${a?.nome ?? ''}`}
+                  >
+                    <span className="semana-hora">{hora(v.em)}</span>
+                    {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={20} />}
+                    <span className="semana-nome">{v.r.nome}</span>
+                  </div>
+                )
+              })
+            )}
+          </section>
+        )
+      })}
+    </div>
   )
 }
 

@@ -38,9 +38,15 @@ O molde segue o Gerenciador Local (layout e jeito de usar, com código nosso; ve
 - **Moldura**: fundo mais escuro em volta de tudo. Em cima, a **barra de abas**: recolher a
   lista (⌘B), uma aba por conversa aberta (Broto, nome · função), + para abrir outra (⌘K); à
   direita, o **cérebro do agente** (modelo e esforço, trocados ali) e o painel (⌘.).
-- **Trilho de páginas** (esquerda): Conversas, Início, Caixa de entrada, Trabalho, Agentes,
-  Biblioteca, Uso; embaixo, Loja, Atalhos, Configurações e o Broto do time (estado do time e a
-  conta).
+- **Trilho de páginas** (esquerda), cada ícone com o nome embaixo: Conversas, Início, Caixa,
+  Trabalho, Agentes, Biblioteca, Uso; embaixo, Loja, Ajuda, Ajustes e o Broto do time (estado do
+  time e a conta). As abas de cima são só de conversas.
+- **Um número só** para "precisa de você" (aprovações e revisões abertas): o mesmo no selo da
+  Caixa, no Início, no menu do time e no filtro da Caixa. O resto é só um ponto de novidade.
+- **Uma página, um cabeçalho**: título, a frase da página e as ações à direita; abas logo abaixo
+  (Trabalho, Biblioteca, Loja, perfil do agente). A mesma coluna em todas as páginas.
+- **Cartões neutros**: o estado vai num selo com ícone; o âmbar é só do que espera você, e o verde
+  some do que só deu certo.
 - **Cartão** com cantos arredondados, e dentro dele:
   - **Lista de conversas**: busca, + (novo agente, novo canal, agentes prontos), Todas / Não
     lidas, "Precisa de você" no topo e o resto por atividade. Cada item: Broto, nome, função em

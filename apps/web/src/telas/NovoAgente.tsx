@@ -1,9 +1,9 @@
-import { CORES_BROTO, EXPRESSOES_BROTO, NOME_EXPRESSAO, type Provedor } from '@broto/tipos'
+import { CORES_BROTO, type Provedor } from '@broto/tipos'
 import { type FormEvent, useEffect, useState } from 'react'
 import { api, type Provedores } from '../api'
 import { vai } from '../rota'
 import { useEstado } from '../store'
-import { Broto, reage } from '../ui/Broto'
+import { Broto, EscolheExpressao, reage } from '../ui/Broto'
 import { Icone } from '../ui/Icone'
 import { nomeDoModelo } from '../ui/Modelo'
 import { MODELOS } from './modelos'
@@ -63,6 +63,7 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
   const usados = new Set(painel?.agentes.map((a) => a.nome.toLowerCase()))
   const inicial = modeloInicial ? MODELOS.find((m) => m.id === modeloInicial) : undefined
   const [modelo, setModelo] = useState(inicial?.id ?? 'zero')
+  const [previaExpr, setPreviaExpr] = useState<string | null>(null)
   const [pista, setPista] = useState('')
   const [nome, setNome] = useState(
     inicial?.nome && !usados.has(inicial.nome.toLowerCase()) ? inicial.nome : '',
@@ -85,12 +86,13 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
       const temAnthropic = p.segredos.some(
         (s) => s.nome === 'ANTHROPIC_API_KEY' && (s.guardado || s.noAmbiente),
       )
-      if (p.ollama.ligado && p.ollama.modelos[0]) {
-        setProvedor('ollama')
-        setModeloIa(p.ollama.modelos[0])
-      } else if (temAnthropic) {
+      // o padrão é o cérebro mais capaz que o time já tem; o local fica para quem não tem chave
+      if (temAnthropic) {
         setProvedor('anthropic')
         setModeloIa('claude-sonnet-5-5')
+      } else if (p.ollama.ligado && p.ollama.modelos[0]) {
+        setProvedor('ollama')
+        setModeloIa(p.ollama.modelos[0])
       }
     })
   }, [ws])
@@ -141,10 +143,31 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
 
   return (
     <div className="novo-pagina">
+      <section className="novo-sugestoes" aria-label="Sugestões">
+        <p className="novo-sugestoes-titulo">
+          Comece por um pronto <span className="discreto">ou crie do zero aqui embaixo</span>
+        </p>
+        <div className="sugestoes-trilha">
+          {MODELOS.filter((m) => m.id !== 'zero').map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`cartao-sugestao ${modelo === m.id ? 'sel' : ''}`}
+              onClick={() => escolhe(m.id)}
+            >
+              <Broto cor={m.cor} tamanho={48} />
+              <span className="cartao-sugestao-textos">
+                <strong>{m.funcao}</strong>
+                <span>{m.instrucoes.split('.')[0]}.</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
       <form className="novo-centro" onSubmit={cria}>
         <Broto
           cor={cor}
-          expressao={expressao}
+          expressao={previaExpr ?? expressao}
           agenteId="previa-novo"
           tamanho={120}
           seguir
@@ -168,24 +191,16 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
             </button>
           ))}
         </fieldset>
-        <fieldset className="expressoes-linha" aria-label="Personalidade">
-          {EXPRESSOES_BROTO.map((x) => (
-            <button
-              key={x}
-              type="button"
-              aria-label={NOME_EXPRESSAO[x]}
-              title={NOME_EXPRESSAO[x]}
-              aria-pressed={expressao === x}
-              className={expressao === x ? 'sel' : ''}
-              onClick={() => {
-                setExpressao(x)
-                reage('previa-novo', x)
-              }}
-            >
-              <Broto cor={cor} expressao={x} tamanho={40} />
-            </button>
-          ))}
-        </fieldset>
+        <EscolheExpressao
+          cor={cor}
+          valor={expressao}
+          colunas={5}
+          previa={setPreviaExpr}
+          muda={(x) => {
+            setExpressao(x)
+            reage('previa-novo', x)
+          }}
+        />
         <div className="novo-campos">
           <div className="grade-novo">
             <label className="campo-novo">
@@ -275,28 +290,9 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
           <button type="submit" className="botao botao-claro novo-criar" disabled={ocupado || !nome.trim()}>
             {ocupado ? 'Criando…' : 'Criar agente'}
           </button>
+          {!nome.trim() && <p className="discreto pequeno centro">Dê um nome para criar.</p>}
         </div>
       </form>
-
-      <section className="novo-sugestoes" aria-label="Sugestões">
-        <p className="discreto">Sugestões</p>
-        <div className="sugestoes-trilha">
-          {MODELOS.filter((m) => m.id !== 'zero').map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`cartao-sugestao ${modelo === m.id ? 'sel' : ''}`}
-              onClick={() => escolhe(m.id)}
-            >
-              <Broto cor={m.cor} tamanho={48} />
-              <span className="cartao-sugestao-textos">
-                <strong>{m.funcao}</strong>
-                <span>{m.instrucoes.split('.')[0]}.</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </section>
     </div>
   )
 }

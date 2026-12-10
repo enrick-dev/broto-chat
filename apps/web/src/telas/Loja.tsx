@@ -5,11 +5,17 @@ import { vai } from '../rota'
 import { useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Icone } from '../ui/Icone'
-import { PaginaComNav, TopoSecao } from '../ui/Pagina'
-import { CatalogoApps, ConectarApp, IconeApp } from './Apps'
+import { PaginaComAbas } from '../ui/Pagina'
+import { CatalogoApps, ConectarApp } from './Apps'
 import { MODELOS } from './modelos'
 
-/** A Loja: agentes, habilidades e apps prontos, com o que o time já tem à esquerda. */
+const TEXTO: Record<string, string> = {
+  agentes: 'Agentes prontos, com instruções e acessos certos para o trabalho.',
+  habilidades: 'Passos salvos que qualquer agente segue. Chame com /nome numa conversa ou numa rotina.',
+  apps: 'Conecte as ferramentas do time. Os agentes passam a buscar, ler e (com o seu ok) mudar coisas nelas.',
+}
+
+/** A Loja: agentes, habilidades e apps prontos para adicionar. */
 export function Loja({ aba, novoAgente }: { aba: string; novoAgente: (modelo: string) => void }) {
   const painel = useEstado((e) => e.painel)
   const [erro, setErro] = useState('')
@@ -21,12 +27,6 @@ export function Loja({ aba, novoAgente }: { aba: string; novoAgente: (modelo: st
   const funcoes = new Set(painel.agentes.map((a) => a.funcao.toLowerCase()))
   const t = busca.trim().toLowerCase()
   const ir = (k: string) => (k.startsWith('app:') ? setConectar(k.slice(4)) : vai(`/w/${ws}/loja/${k}`))
-  const abreConversa = async (agenteId: string) => {
-    const c =
-      painel.conversas.find((x) => x.tipo === 'direta' && x.agenteId === agenteId) ??
-      (await api.conversaCom(ws, agenteId))
-    vai(`/w/${ws}/c/${c.id}`)
-  }
 
   const modelos = MODELOS.filter((m) => m.id !== 'zero').filter(
     (m) => !t || `${m.funcao} ${m.instrucoes}`.toLowerCase().includes(t),
@@ -38,38 +38,19 @@ export function Loja({ aba, novoAgente }: { aba: string; novoAgente: (modelo: st
   )
 
   return (
-    <PaginaComNav
+    <PaginaComAbas
       titulo="Loja"
+      texto={TEXTO[aba] ?? TEXTO.agentes}
       atual={aba}
       ir={ir}
-      grupos={[
-        {
-          itens: [
-            { chave: 'apps', rotulo: 'Apps', icone: 'tomada' },
-            { chave: 'agentes', rotulo: 'Agentes', icone: 'bot' },
-            { chave: 'habilidades', rotulo: 'Habilidades', icone: 'raio' },
-          ],
-        },
-        ...(painel.conexoes.length
-          ? [
-              {
-                titulo: 'Seus apps',
-                itens: painel.conexoes.map((c) => ({
-                  chave: `app:${c.app}`,
-                  rotulo: c.nome,
-                  marca: <IconeApp app={c.app} nome={c.nome} tamanho={18} />,
-                })),
-              },
-            ]
-          : []),
+      abas={[
+        { chave: 'agentes', rotulo: 'Agentes', icone: 'bot' },
+        { chave: 'habilidades', rotulo: 'Habilidades', icone: 'raio' },
+        { chave: 'apps', rotulo: 'Apps', icone: 'tomada' },
       ]}
     >
       {aba === 'agentes' && (
         <>
-          <TopoSecao
-            titulo="Agentes"
-            texto="Agentes prontos, com instruções e acessos certos para o trabalho."
-          />
           <label className="campo-busca largo">
             <Icone nome="busca" tamanho={15} />
             <input
@@ -79,39 +60,6 @@ export function Loja({ aba, novoAgente }: { aba: string; novoAgente: (modelo: st
               aria-label="Buscar agentes"
             />
           </label>
-          {!t && painel.agentes.length > 0 && (
-            <section className="loja-bloco">
-              <h2>
-                Seus agentes <span className="discreto">{painel.agentes.length}</span>
-              </h2>
-              <ul className="loja-lista">
-                {painel.agentes.map((a) => (
-                  <li key={a.id} className="loja-linha">
-                    <Broto
-                      cor={a.cor}
-                      estado={a.estado}
-                      expressao={a.expressao}
-                      agenteId={a.id}
-                      tamanho={40}
-                    />
-                    <span className="loja-linha-textos">
-                      <span>
-                        <strong>{a.nome}</strong> <span className="discreto">· {a.funcao || 'Agente'}</span>
-                      </span>
-                      <span className="discreto">{a.instrucoes.split('.')[0] || 'Sem instruções ainda'}</span>
-                    </span>
-                    <button
-                      type="button"
-                      className="botao botao-secundario botao-p"
-                      onClick={() => abreConversa(a.id)}
-                    >
-                      Abrir conversa
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
           <section className="loja-bloco">
             <h2>{t ? 'Encontrados' : 'Em destaque'}</h2>
             <div className="loja-destaques">
@@ -126,7 +74,7 @@ export function Loja({ aba, novoAgente }: { aba: string; novoAgente: (modelo: st
                       onClick={() => novoAgente(m.id)}
                     >
                       <Icone nome="mais" tamanho={14} />{' '}
-                      {funcoes.has(m.funcao.toLowerCase()) ? 'Outro' : 'Adicionar'}
+                      {funcoes.has(m.funcao.toLowerCase()) ? 'Adicionar outro' : 'Adicionar'}
                     </button>
                   </div>
                   <strong>{m.funcao}</strong>
@@ -169,10 +117,6 @@ export function Loja({ aba, novoAgente }: { aba: string; novoAgente: (modelo: st
 
       {aba === 'habilidades' && (
         <>
-          <TopoSecao
-            titulo="Habilidades"
-            texto="Passos salvos que qualquer agente segue. Chame com /nome numa conversa ou numa rotina."
-          />
           <label className="campo-busca largo">
             <Icone nome="busca" tamanho={15} />
             <input
@@ -228,16 +172,8 @@ export function Loja({ aba, novoAgente }: { aba: string; novoAgente: (modelo: st
         </>
       )}
 
-      {aba === 'apps' && (
-        <>
-          <TopoSecao
-            titulo="Apps"
-            texto="Conecte as ferramentas do time. Os agentes passam a buscar, ler e (com o seu ok) mudar coisas nelas."
-          />
-          <CatalogoApps conectar={setConectar} />
-        </>
-      )}
+      {aba === 'apps' && <CatalogoApps conectar={setConectar} />}
       {conectar && <ConectarApp app={conectar} fecha={() => setConectar(null)} />}
-    </PaginaComNav>
+    </PaginaComAbas>
   )
 }

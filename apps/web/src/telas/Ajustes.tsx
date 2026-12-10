@@ -4,8 +4,9 @@ import { api, type Provedores, type UsoDia } from '../api'
 import { vai } from '../rota'
 import { recarrega, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
-import { Botao, Etiqueta, Interruptor, quando, Segmentado } from '../ui/base'
+import { Botao, Etiqueta, Interruptor, iniciais, quando, Segmentado } from '../ui/base'
 import { Icone } from '../ui/Icone'
+import { nomeDoModelo } from '../ui/Modelo'
 import { PaginaComNav } from '../ui/Pagina'
 import { AppsSecao } from './Apps'
 import { CofreSecao, MaquinasSecao } from './Maquinas'
@@ -13,12 +14,11 @@ import { CofreSecao, MaquinasSecao } from './Maquinas'
 const SECOES: [string, string, string][] = [
   ['geral', 'Geral', 'ajustes'],
   ['provedores', 'Provedores de IA', 'ia'],
-  ['apps', 'Apps', 'tomada'],
+  ['apps', 'Apps conectados', 'tomada'],
   ['maquinas', 'Máquinas', 'computador'],
   ['cofre', 'Cofre', 'cadeado'],
-  ['pessoas', 'Pessoas', 'agente'],
-  ['uso', 'Uso e custo', 'grafico'],
-  ['auditoria', 'Auditoria', 'cadeado'],
+  ['pessoas', 'Pessoas', 'pessoas'],
+  ['auditoria', 'Auditoria', 'historico'],
 ]
 
 export type Tema = 'sistema' | 'escuro' | 'claro'
@@ -53,11 +53,23 @@ export function Ajustes({ secao }: { secao: string }) {
         {secao === 'maquinas' && <MaquinasSecao />}
         {secao === 'cofre' && <CofreSecao />}
         {secao === 'pessoas' && <Pessoas />}
-        {secao === 'uso' && <Uso />}
         {secao === 'auditoria' && <Auditoria />}
       </div>
     </PaginaComNav>
   )
+}
+
+const NOME_FUSO: Record<string, string> = {
+  'America/Sao_Paulo': 'São Paulo, Brasília',
+  'America/Maceio': 'Maceió',
+  'America/Manaus': 'Manaus',
+  'America/Fortaleza': 'Fortaleza',
+  'America/Belem': 'Belém',
+  'America/Cuiaba': 'Cuiabá',
+  'America/Rio_Branco': 'Rio Branco',
+  'America/Noronha': 'Fernando de Noronha',
+  'Europe/Lisbon': 'Lisboa',
+  UTC: 'UTC',
 }
 
 function Linha({ titulo, texto, children }: { titulo: string; texto: string; children: React.ReactNode }) {
@@ -160,7 +172,7 @@ function Geral() {
                 'UTC',
               ].map((f) => (
                 <option key={f} value={f}>
-                  {f.replace('America/', '').replace('_', ' ')}
+                  {NOME_FUSO[f] ?? f}
                 </option>
               ))}
             </select>
@@ -384,7 +396,7 @@ function Pessoas() {
   )
 }
 
-function Uso() {
+export function Uso() {
   const ws = useEstado((e) => e.ws) as string
   const agentes = useEstado((e) => e.painel?.agentes) ?? []
   const [dias, setDias] = useState(7)
@@ -434,7 +446,7 @@ function Uso() {
   }, [diario, dias])
   const maior = Math.max(1, ...pontos.map((p) => p.valor))
   const dinheiro = (v: number) =>
-    v.toLocaleString('en-US', {
+    v.toLocaleString('pt-BR', {
       style: 'currency',
       currency: 'USD',
       minimumFractionDigits: 2,
@@ -459,7 +471,7 @@ function Uso() {
       <div className="grade-numeros tres">
         <div className="cartao">
           <p className="numero-grande">{dinheiro(custoTotal)}</p>
-          <p className="discreto">custo estimado{semPreco ? ' (sem os modelos sem preço)' : ''}</p>
+          <p className="discreto">custo estimado{semPreco ? ' (fora os modelos sem preço conhecido)' : ''}</p>
         </div>
         <div className="cartao">
           <p className="numero-grande">{execucoes}</p>
@@ -480,13 +492,24 @@ function Uso() {
                 className="barra-dia"
                 title={`${p.dia}: ${p.valor.toLocaleString('pt-BR')} tokens`}
               >
+                {pontos.length <= 14 && p.valor > 0 && <em className="barra-valor">{curto(p.valor)}</em>}
                 <span style={{ height: `${Math.max(p.valor ? 4 : 0, (p.valor / maior) * 100)}%` }} />
               </div>
             ))}
           </div>
-          <div className="barras-eixo discreto pequeno">
-            <span>{rotuloDia(pontos[0]?.dia)}</span>
-            <span>hoje</span>
+          <div
+            className="barras-eixo discreto pequeno"
+            style={{ gridTemplateColumns: `repeat(${pontos.length}, minmax(0, 1fr))` }}
+          >
+            {pontos.map((p, i) => (
+              <span key={p.dia}>
+                {i === pontos.length - 1
+                  ? 'hoje'
+                  : pontos.length <= 14 || i % 5 === 0
+                    ? rotuloDia(p.dia)
+                    : ''}
+              </span>
+            ))}
           </div>
         </section>
       )}
@@ -501,12 +524,10 @@ function Uso() {
             return (
               <div key={u.agenteId} className="linha-ajuste">
                 <div className="linha">
-                  {a && <Broto cor={a.cor} expressao={a.expressao} tamanho={24} />}
+                  {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={36} />}
                   <span className="item-textos">
                     <span className="item-nome">{a?.nome ?? 'Arquivado'}</span>
-                    <span className="item-sub">
-                      {a ? (a.provedor === 'demo' ? 'demonstração' : a.modelo) : ''}
-                    </span>
+                    <span className="item-sub">{a ? nomeDoModelo(a.provedor, a.modelo) : ''}</span>
                   </span>
                 </div>
                 <div className="barra-uso" aria-hidden="true">
@@ -514,7 +535,9 @@ function Uso() {
                 </div>
                 <span className="discreto uso-numeros">
                   {u.execucoes} execuções · {(u.entrada + u.saida).toLocaleString('pt-BR')} tokens ·{' '}
-                  <strong>{c === null ? 'sem preço' : c === 0 ? 'grátis' : dinheiro(c)}</strong>
+                  <strong>
+                    {c === null ? 'preço desconhecido' : c === 0 ? 'grátis, local' : dinheiro(c)}
+                  </strong>
                 </span>
               </div>
             )
@@ -528,25 +551,65 @@ function Uso() {
   )
 }
 
+/** 98.400 → "98 mil"; 1.250.000 → "1,3 mi" */
+const curto = (n: number) =>
+  n >= 1_000_000
+    ? `${(n / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mi`
+    : n >= 1000
+      ? `${Math.round(n / 1000)} mil`
+      : String(n)
+
 const rotuloDia = (d?: string) => {
   if (!d) return ''
   const [a, m, dia] = d.split('-').map(Number)
-  return new Date(a ?? 0, (m ?? 1) - 1, dia ?? 1).toLocaleDateString('pt-BR', {
-    day: 'numeric',
-    month: 'short',
-  })
+  return new Date(a ?? 0, (m ?? 1) - 1, dia ?? 1)
+    .toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })
+    .replace(' de ', ' ')
+    .replace('.', '')
 }
+
+const GRUPOS_AUDITORIA: { chave: string; rotulo: string; icone: string; prefixos: string[] }[] = [
+  { chave: 'tudo', rotulo: 'Tudo', icone: 'historico', prefixos: [] },
+  { chave: 'aprovacoes', rotulo: 'Aprovações', icone: 'cadeado', prefixos: ['aprovacao.'] },
+  { chave: 'agentes', rotulo: 'Agentes', icone: 'bot', prefixos: ['agente.', 'memoria.', 'habilidade.'] },
+  { chave: 'trabalho', rotulo: 'Trabalho', icone: 'tarefas', prefixos: ['tarefa.', 'rotina.', 'entrega.'] },
+  {
+    chave: 'seguranca',
+    rotulo: 'Acesso e segredos',
+    icone: 'escudo',
+    prefixos: ['segredo.', 'cofre.', 'pessoa.', 'conexao.', 'maquina.'],
+  },
+]
+
+/** O ícone de um tipo de evento, para a linha se ler sem o código. */
+const iconeDoEvento = (tipo: string) =>
+  GRUPOS_AUDITORIA.find((g) => g.prefixos.some((p) => tipo.startsWith(p)))?.icone ?? 'historico'
 
 function Auditoria() {
   const ws = useEstado((e) => e.ws) as string
   const painel = useEstado((e) => e.painel)
   const [eventos, setEventos] = useState<Evento[]>([])
+  const [grupo, setGrupo] = useState('tudo')
   useEffect(() => {
     api
       .auditoria(ws)
       .then(setEventos)
       .catch(() => {})
   }, [ws])
+  const g = GRUPOS_AUDITORIA.find((x) => x.chave === grupo)
+  const lista = eventos.filter((e) => !g?.prefixos.length || g.prefixos.some((p) => e.tipo.startsWith(p)))
+  const autor = (e: Evento) => {
+    if (e.atorTipo === 'agente') {
+      const a = painel?.agentes.find((x) => x.id === e.atorId)
+      return a ? (
+        <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={28} />
+      ) : (
+        <span className="avatar-pessoa pequeno">?</span>
+      )
+    }
+    const m = painel?.membros.find((x) => x.id === e.atorId)
+    return <span className="avatar-pessoa pequeno">{m ? iniciais(m.nome) : '·'}</span>
+  }
   const nome = (e: Evento) =>
     e.atorTipo === 'agente'
       ? painel?.agentes.find((a) => a.id === e.atorId)?.nome
@@ -555,19 +618,34 @@ function Auditoria() {
     <>
       <header className="ajustes-topo">
         <h2>Auditoria</h2>
-        <p className="discreto">O que mudou no workspace e quem mudou.</p>
+        <p>O que mudou no workspace e quem mudou.</p>
       </header>
+      <div className="filtros">
+        {GRUPOS_AUDITORIA.map((x) => (
+          <button
+            key={x.chave}
+            type="button"
+            className={`pilula ${grupo === x.chave ? 'sel' : ''}`}
+            onClick={() => setGrupo(x.chave)}
+          >
+            {x.rotulo}
+          </button>
+        ))}
+      </div>
       <div className="cartao lista-ajustes">
-        {eventos.length === 0 && <p className="discreto">Nada registrado ainda.</p>}
-        {eventos.map((e) => (
-          <div key={e.id} className="linha-ajuste">
+        {lista.length === 0 && <p className="discreto">Nada registrado aqui.</p>}
+        {lista.map((e) => (
+          <div key={e.id} className="linha-ajuste linha-auditoria">
+            {autor(e)}
             <div className="item-textos">
               <span className="item-nome">{e.resumo}</span>
               <span className="item-sub">
                 {nome(e) ?? 'Sistema'} · {quando(e.criadoEm)}
               </span>
             </div>
-            <code className="discreto pequeno">{e.tipo}</code>
+            <span className="auditoria-tipo" title={e.tipo}>
+              <Icone nome={iconeDoEvento(e.tipo)} tamanho={15} />
+            </span>
           </div>
         ))}
       </div>

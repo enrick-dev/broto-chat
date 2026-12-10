@@ -34,7 +34,7 @@ const ESTADO_EXEC: Record<
   na_fila: { papel: 'neutro', texto: 'na fila' },
   rodando: { papel: 'ao-vivo', texto: 'trabalhando' },
   esperando: { papel: 'atencao', texto: 'esperando você' },
-  pronta: { papel: 'pronto', texto: 'pronta' },
+  pronta: { papel: 'neutro', texto: 'pronta' },
   falhou: { papel: 'erro', texto: 'falhou' },
   parada: { papel: 'neutro', texto: 'parada' },
 }
@@ -108,7 +108,7 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
         <div className="menu-ancora">
           <button
             type="button"
-            className="botao-icone"
+            className="botao-icone botao-icone-borda"
             aria-label="Mais ações"
             onClick={() => {
               setMenu((v) => !v)
@@ -160,20 +160,17 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
           )}
         </div>
       </header>
-      <nav className="abas" aria-label="Seções do agente">
+      <nav className="abas-pagina" aria-label="Seções do agente">
         {ABAS.map(([k, t]) => (
-          <a
+          <button
             key={k}
-            href={`/w/${ws}/a/${id}/${k}`}
+            type="button"
             className={aba === k ? 'sel' : ''}
             aria-current={aba === k ? 'page' : undefined}
-            onClick={(e) => {
-              e.preventDefault()
-              vai(`/w/${ws}/a/${id}/${k}`)
-            }}
+            onClick={() => vai(`/w/${ws}/a/${id}/${k}`)}
           >
             {t}
-          </a>
+          </button>
         ))}
       </nav>
       {aba === 'visao' && <Visao agente={agente} execucoes={execucoes} uso={uso} />}
@@ -197,6 +194,8 @@ function Visao({
   uso: { execucoes: number; entrada: number; saida: number }
 }) {
   const ws = useEstado((e) => e.ws) as string
+  const painel = useEstado((e) => e.painel)
+  if (!painel) return null
   return (
     <div className="perfil-grade">
       <div className="coluna">
@@ -230,7 +229,9 @@ function Visao({
                     <span className="item-nome">{e.titulo}</span>
                     <span className="item-sub">
                       {quando(e.criadoEm)}
-                      {e.passos.length ? ` · ${e.passos.length} passos` : ''}
+                      {e.passos.length
+                        ? ` · ${e.passos.length} ${e.passos.length === 1 ? 'passo' : 'passos'}`
+                        : ''}
                       {e.erro ? ` · ${e.erro}` : ''}
                     </span>
                   </span>
@@ -260,10 +261,18 @@ function Visao({
           <ul className="lista-simples">
             {Object.entries(agente.acessos)
               .filter(([, v]) => v !== 'nenhum')
-              .map(([g, v]) => (
+              .map(([g, v]) => {
+                const app = g.startsWith('app:')
+                  ? painel.conexoes.find((c) => c.id === g.slice(4))
+                  : undefined
+                const grupo = painel.grupos.find((x) => x.id === g)
+                return [g, v, app ? app.nome : (grupo?.nome ?? g), app ? 'tomada' : 'ok'] as const
+              })
+              .filter(([g, , nome]) => !(g.startsWith('app:') && nome === g))
+              .map(([g, v, nome, icone]) => (
                 <li key={g}>
-                  <Icone nome="tomada" tamanho={15} />
-                  <span className="item-nome">{g}</span>
+                  <Icone nome={icone} tamanho={15} />
+                  <span className="item-nome">{nome}</span>
                   <span className="espaco" />
                   <Etiqueta papel={v === 'escrever' ? 'pronto' : 'neutro'}>
                     {v === 'escrever' ? 'ler e escrever' : 'ler'}

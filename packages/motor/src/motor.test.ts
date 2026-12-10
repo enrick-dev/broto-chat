@@ -189,6 +189,8 @@ describe('cron', () => {
     expect(valida('99 * * * *')).not.toBeNull()
     expect(descreve('0 9 * * 1-5')).toBe('de segunda a sexta às 09:00')
     expect(descreve('*/15 * * * *')).toBe('a cada 15 min')
+    expect(descreve('0 14 * * 2,4')).toBe('terças e quintas, às 14:00')
+    expect(descreve('5 4 1 2 *')).toBe('num horário personalizado')
   })
 
   test('memorizar guarda e entra no sistema da próxima vez', async () => {
@@ -288,10 +290,11 @@ describe('cron', () => {
   })
 
   test('o agente principal recebe as novidades do time', async () => {
-    let sistema = ''
+    // a execução da Lia também roda; guarda todos os sistemas e olha o do agente principal
+    const sistemas: string[] = []
     const espia: Provedor = {
       async responde(p) {
-        sistema = p.sistema
+        sistemas.push(p.sistema)
         return { texto: 'ok', chamadas: [], uso: { entrada: 1, saida: 1 } }
       },
     }
@@ -309,7 +312,7 @@ describe('cron', () => {
     db.criaExecucao({ workspaceId: w.id, agenteId: lia.id, pedido: 'x', titulo: 'Fechar custos' })
     pede('o que há de novo?')
     await motor.ocioso()
-    expect(sistema).toContain('agente principal')
+    const sistema = sistemas.find((x) => x.includes('agente principal')) ?? ''
     expect(sistema).toContain('Lia: Fechar custos')
   })
 })

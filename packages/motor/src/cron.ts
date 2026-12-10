@@ -109,11 +109,23 @@ export function descreve(expr: string): string {
     /^\d+$/.test(h ?? '') && /^\d+$/.test(m ?? '') ? `${h?.padStart(2, '0')}:${m?.padStart(2, '0')}` : null
   if (m?.startsWith('*/') && h === '*') return `a cada ${m.slice(2)} min`
   if (m === '0' && h === '*') return 'a cada hora'
-  if (!hora) return expr
+  if (!hora) return 'num horário personalizado'
   if (d === '*' && mes === '*' && s === '*') return `todo dia às ${hora}`
   if (d === '*' && mes === '*' && s === '1-5') return `de segunda a sexta às ${hora}`
   const nomes = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
   if (d === '*' && mes === '*' && /^\d$/.test(s ?? '')) return `toda ${nomes[Number(s) % 7]} às ${hora}`
   if (/^\d+$/.test(d ?? '') && mes === '*' && s === '*') return `todo dia ${d} às ${hora}`
-  return expr
+  if (d === '*' && mes === '*' && s === '0,6') return `nos fins de semana às ${hora}`
+  // listas e faixas de dias da semana: "1,3,5", "2-4"
+  if (d === '*' && mes === '*' && /^[0-7](?:[,-][0-7])+$/.test(s ?? '')) {
+    const dias = new Set<number>()
+    for (const parte of (s ?? '').split(',')) {
+      const [a, b] = parte.split('-').map(Number)
+      for (let i = a ?? 0; i <= (b ?? a ?? 0); i++) dias.add(i % 7)
+    }
+    const lista = [...dias].sort((x, y) => ((x + 6) % 7) - ((y + 6) % 7)).map((i) => `${nomes[i]}s`)
+    const juntos = lista.length > 1 ? `${lista.slice(0, -1).join(', ')} e ${lista.at(-1)}` : (lista[0] ?? '')
+    return `${juntos}, às ${hora}`
+  }
+  return 'num horário personalizado'
 }

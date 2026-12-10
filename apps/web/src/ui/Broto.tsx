@@ -96,13 +96,23 @@ export function EscolheExpressao({
   cor,
   valor,
   muda,
+  previa,
+  colunas = 3,
 }: {
   cor: string
   valor: string
   muda: (e: string) => void
+  /** ao passar o mouse, o Broto grande mostra a personalidade antes de escolher */
+  previa?: (e: string | null) => void
+  colunas?: number
 }) {
   return (
-    <fieldset className="expressoes" aria-label="Personalidade do Broto">
+    <fieldset
+      className="expressoes"
+      aria-label="Personalidade do Broto"
+      style={{ gridTemplateColumns: `repeat(${colunas}, minmax(0, 1fr))` }}
+      onMouseLeave={() => previa?.(null)}
+    >
       {EXPRESSOES_BROTO.map((e) => (
         <button
           key={e}
@@ -110,8 +120,11 @@ export function EscolheExpressao({
           aria-pressed={valor === e}
           className={valor === e ? 'sel' : ''}
           onClick={() => muda(e)}
+          onMouseEnter={() => previa?.(e)}
+          onFocus={() => previa?.(e)}
+          onBlur={() => previa?.(null)}
         >
-          <Broto cor={cor} expressao={e} tamanho={36} />
+          <Broto cor={cor} expressao={e} tamanho={44} />
           <span>{NOME_EXPRESSAO[e]}</span>
         </button>
       ))}

@@ -6,6 +6,7 @@ import { useEstado } from '../store'
 import { Broto } from './Broto'
 import { Botao, Etiqueta, hora, horaMensagem, iniciais } from './base'
 import { Icone } from './Icone'
+import { nomeDoModelo } from './Modelo'
 import { Texto } from './Texto'
 
 const RISCO: Record<Aprovacao['risco'], string> = {
@@ -95,7 +96,16 @@ export function FormSegredo({ aprovacao, compacto }: { aprovacao: Aprovacao; com
   )
 }
 
-export function CartaoAprovacao({ aprovacao, compacto }: { aprovacao: Aprovacao; compacto?: boolean }) {
+export function CartaoAprovacao({
+  aprovacao,
+  compacto,
+  abrir,
+}: {
+  aprovacao: Aprovacao
+  compacto?: boolean
+  /** abre a conversa onde o pedido foi feito */
+  abrir?: (() => void) | undefined
+}) {
   const ws = useEstado((e) => e.ws) as string
   const agente = useEstado((e) => e.painel?.agentes.find((a) => a.id === aprovacao.agenteId))
   const [ocupado, setOcupado] = useState(false)
@@ -130,6 +140,14 @@ export function CartaoAprovacao({ aprovacao, compacto }: { aprovacao: Aprovacao;
         <span className="discreto">
           {agente?.nome ?? 'Agente'} · {hora(aprovacao.criadoEm)}
         </span>
+        {abrir && (
+          <>
+            <span className="espaco" />
+            <button type="button" className="link-botao pequeno" onClick={abrir}>
+              Ver na conversa
+            </button>
+          </>
+        )}
       </div>
       <p className="aprovacao-titulo">
         <Texto texto={aprovacao.titulo} />
@@ -531,7 +549,7 @@ export function Composer({
         {agente && (
           <span className="chip-modelo" title="Modelo deste agente">
             <Icone nome="ia" tamanho={13} />
-            {agente.provedor === 'demo' ? 'demonstração' : agente.modelo}
+            {nomeDoModelo(agente.provedor, agente.modelo)}
           </span>
         )}
         <span className="espaco" />
