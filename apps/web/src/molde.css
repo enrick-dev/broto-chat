@@ -2600,41 +2600,88 @@ button.painel-linha {
  * Padronização (dez/2026): trilho com nomes, uma página só, um cabeçalho só.
  * ===================================================================== */
 
-/* trilho: ícone e nome embaixo, como a barra do celular */
+/* trilho: só ícones, como no Gerenciador Local; o nome aparece numa dica ao lado (e no celular, embaixo) */
 @media (min-width: 64rem) {
-  .app {
-    grid-template-columns: 68px minmax(0, 1fr);
-  }
-  .app-topo {
-    padding-left: 76px;
-  }
-  .app-trilho {
-    gap: 2px;
-  }
-  .trilho-item {
-    width: 60px;
-    height: 48px;
-    flex-direction: column;
-    gap: 3px;
-    border-radius: 12px;
-  }
-  .trilho-rotulo {
-    display: block;
-    max-width: 56px;
-    overflow: hidden;
-    font-size: 10.5px;
+  .trilho-item[data-dica]::after {
+    content: attr(data-dica);
+    position: absolute;
+    left: calc(100% + 10px);
+    top: 50%;
+    z-index: 70;
+    padding: 5px 9px;
+    border-radius: 8px;
+    background: var(--elevada);
+    border: 1px solid var(--linha);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+    color: var(--texto);
+    font-size: 12.5px;
     font-weight: 500;
-    line-height: 1.1;
-    text-overflow: ellipsis;
     white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-4px, -50%);
+    transition:
+      opacity 0.12s,
+      transform 0.12s;
   }
-  .trilho-item .contador {
-    top: 2px;
-    right: 9px;
+  .trilho-item[data-dica]:hover::after,
+  .trilho-item[data-dica]:focus-visible::after {
+    opacity: 1;
+    transform: translate(0, -50%);
+    transition-delay: 0.25s;
   }
-  .trilho-vivo {
-    top: 5px;
-    right: 15px;
+}
+
+/* os agentes que estão trabalhando ou esperando você, no trilho, com o anel do estado */
+.trilho-agentes {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--texto) 8%, transparent);
+}
+.trilho-agente {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.trilho-agente::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--ao-vivo);
+  border-right-color: transparent;
+  animation: anel-girando 1.4s linear infinite;
+}
+.trilho-agente.esperando::before {
+  border-color: var(--atencao);
+  animation: none;
+}
+@keyframes anel-girando {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trilho-agente::before {
+    animation: none;
+    border-right-color: var(--ao-vivo);
+  }
+}
+@media (max-width: 64rem) {
+  .trilho-agentes {
+    display: none;
   }
 }
 
@@ -3613,5 +3660,33 @@ button.painel-linha {
 @container conteudo (max-width: 520px) {
   .grade-numeros.tres {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (min-width: 64rem) {
+  .trilho-agente[data-dica]::after {
+    content: attr(data-dica);
+    position: absolute;
+    left: calc(100% + 10px);
+    top: 50%;
+    z-index: 70;
+    padding: 5px 9px;
+    border-radius: 8px;
+    background: var(--elevada);
+    border: 1px solid var(--linha);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+    color: var(--texto);
+    font-size: 12.5px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-4px, -50%);
+    transition:
+      opacity 0.12s,
+      transform 0.12s;
+  }
+  .trilho-agente[data-dica]:hover::after {
+    opacity: 1;
+    transform: translate(0, -50%);
+    transition-delay: 0.25s;
   }
 }
