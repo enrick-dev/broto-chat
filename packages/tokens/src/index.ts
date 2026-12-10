@@ -51,6 +51,37 @@ export const claro = {
 /** cor do mascote e do logo, igual nos dois temas */
 export const broto = '#f2c94c'
 
+/** texto sobre o fundo dourado do Broto */
+export const sobreBroto = '#1b1405'
+
+/** cor de cada agente (nome do motor do mascote), igual nos dois temas */
+export const corDoAgente = {
+  ouro: '#f2c94c',
+  orange: '#ff8a3d',
+  rose: '#ff6fa8',
+  violet: '#9b7bff',
+  bleu: '#4a95ff',
+  turquoise: '#2ec4b6',
+  vert: '#34c77b',
+  ambre: '#ffb547',
+} as const
+
+/** tela de mentira da demonstração, igual nos dois temas */
+export const telaDemo = {
+  fundoA: '#2b3446',
+  fundoB: '#1c2230',
+  janela: '#f6f6f6',
+  barra: '#e3e3e3',
+  barraTexto: '#555555',
+  ponto: '#c9c9c9',
+  campo: '#ffffff',
+  lado: '#ececec',
+  ladoItem: '#d4d4d4',
+  listaTexto: '#333333',
+  listaLinha: '#e6e6e6',
+  cursor: '#111111',
+} as const
+
 /** cores do Broto que um agente pode ter (nomes do motor do mascote) */
 export const coresDoBroto = [
   'ouro',

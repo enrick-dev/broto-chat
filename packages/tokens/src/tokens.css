@@ -76,6 +76,27 @@
 
 :root {
   --broto: #f2c94c;
+  --sobre-broto: #1b1405;
+  --cor-ouro: #f2c94c;
+  --cor-orange: #ff8a3d;
+  --cor-rose: #ff6fa8;
+  --cor-violet: #9b7bff;
+  --cor-bleu: #4a95ff;
+  --cor-turquoise: #2ec4b6;
+  --cor-vert: #34c77b;
+  --cor-ambre: #ffb547;
+  --demo-fundo-a: #2b3446;
+  --demo-fundo-b: #1c2230;
+  --demo-janela: #f6f6f6;
+  --demo-barra: #e3e3e3;
+  --demo-barra-texto: #555555;
+  --demo-ponto: #c9c9c9;
+  --demo-campo: #ffffff;
+  --demo-lado: #ececec;
+  --demo-lado-item: #d4d4d4;
+  --demo-lista-texto: #333333;
+  --demo-lista-linha: #e6e6e6;
+  --demo-cursor: #111111;
   --fonte-texto: "Inter", system-ui, sans-serif;
   --fonte-codigo: "JetBrains Mono", ui-monospace, monospace;
   --raio-chip: 6px;

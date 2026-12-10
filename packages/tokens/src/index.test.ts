@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { claro, escuro, variavel } from './index'
+import { claro, corDoAgente, escuro, sobreBroto, telaDemo, variavel } from './index'
 
 const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8')
 
@@ -58,3 +58,10 @@ for (const [tema, cores] of [
     }
   })
 }
+
+test('o CSS tem as cores do agente, do texto sobre o Broto e da tela de demonstração', () => {
+  expect(css).toContain(`--sobre-broto: ${sobreBroto};`)
+  for (const [nome, hex] of Object.entries(corDoAgente)) expect(css).toContain(`--cor-${nome}: ${hex};`)
+  for (const [nome, hex] of Object.entries(telaDemo))
+    expect(css).toContain(`${variavel(`demo-${nome}`)}: ${hex};`)
+})

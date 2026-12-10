@@ -357,7 +357,7 @@ broto-pet {
 }
 .interruptor.ligado span {
   left: 19px;
-  background: #fff;
+  background: var(--sobre-acento);
 }
 .campo {
   display: flex;
@@ -514,7 +514,7 @@ button.avatar-pessoa {
   padding: 0 5px;
   border-radius: 999px;
   background: var(--broto);
-  color: #131110;
+  color: var(--sobre-broto);
   font-size: 11px;
   font-weight: 700;
   display: flex;

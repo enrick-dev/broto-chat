@@ -925,7 +925,7 @@ label.linha-marcavel:hover {
   height: 30px;
   border-radius: 9px;
   background: var(--broto, var(--atencao));
-  color: #1b1405;
+  color: var(--sobre-broto);
   font-weight: 750;
   display: inline-grid;
   place-content: center;
