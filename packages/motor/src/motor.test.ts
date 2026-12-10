@@ -190,4 +190,89 @@ describe('cron', () => {
     expect(descreve('0 9 * * 1-5')).toBe('de segunda a sexta às 09:00')
     expect(descreve('*/15 * * * *')).toBe('a cada 15 min')
   })
+
+  test('memorizar guarda e entra no sistema da próxima vez', async () => {
+    const { db, motor, agente, conversa, pede } = prepara()
+    pede('lembre que o relatório sai toda sexta')
+    await motor.ocioso()
+    const ms = db.memorias(agente.id)
+    expect(ms.map((m) => m.texto)).toEqual(['O relatório sai toda sexta'])
+    const ultima = db.mensagens(conversa.id).at(-1)
+    expect(ultima?.partes.some((p) => p.tipo === 'memoria')).toBe(true)
+    let sistema = ''
+    const espia: Provedor = {
+      async responde(p) {
+        sistema = p.sistema
+        return { texto: 'ok', chamadas: [], uso: { entrada: 1, saida: 1 } }
+      },
+    }
+    const m2 = prepara(espia)
+    m2.db.criaMemoria({
+      workspaceId: m2.w.id,
+      agenteId: m2.agente.id,
+      texto: 'Prefere tabelas',
+      origem: 'pessoa',
+    })
+    m2.pede('oi')
+    await m2.motor.ocioso()
+    expect(sistema).toContain('Prefere tabelas')
+  })
+
+  test('cérebro de reserva entra quando o principal falha', async () => {
+    const quebrado: Provedor = {
+      async responde() {
+        throw new Error('fora do ar')
+      },
+    }
+    const { db, motor, agente, conversa, pede } = prepara()
+    // o principal é anthropic sem chave: falha ao montar; a reserva é a demonstração
+    db.atualizaAgente(agente.id, {
+      provedor: 'anthropic',
+      modelo: 'claude-sonnet-5-5',
+      reserva: { provedor: 'demo', modelo: 'demo' },
+    })
+    pede('oi')
+    await motor.ocioso()
+    const ultima = db.mensagens(conversa.id).at(-1)
+    expect(ultima?.autorTipo).toBe('agente')
+    expect(ultima?.partes.some((p) => p.tipo === 'erro')).toBe(false)
+    const passos = ultima?.partes.find((p) => p.tipo === 'passos')
+    expect(JSON.stringify(passos)).toContain('reserva')
+    // sem reserva, a falha vira erro na conversa
+    const m2 = prepara(quebrado)
+    m2.pede('oi')
+    await m2.motor.ocioso()
+    expect(
+      m2.db
+        .mensagens(m2.conversa.id)
+        .at(-1)
+        ?.partes.some((p) => p.tipo === 'erro'),
+    ).toBe(true)
+  })
+
+  test('o agente principal recebe as novidades do time', async () => {
+    let sistema = ''
+    const espia: Provedor = {
+      async responde(p) {
+        sistema = p.sistema
+        return { texto: 'ok', chamadas: [], uso: { entrada: 1, saida: 1 } }
+      },
+    }
+    const { db, w, motor, agente, pede, p } = prepara(espia)
+    const lia = db.criaAgente(w.id, {
+      nome: 'Lia',
+      funcao: '',
+      cor: 'ouro',
+      instrucoes: '',
+      provedor: 'demo',
+      modelo: 'demo',
+      responsavelId: p.id,
+    })
+    db.atualizaWorkspace(w.id, { ajustes: { principalId: agente.id } })
+    db.criaExecucao({ workspaceId: w.id, agenteId: lia.id, pedido: 'x', titulo: 'Fechar custos' })
+    pede('o que há de novo?')
+    await motor.ocioso()
+    expect(sistema).toContain('agente principal')
+    expect(sistema).toContain('Lia: Fechar custos')
+  })
 })

@@ -13,7 +13,9 @@ import {
   type EstadoTarefa,
   type Evento,
   type Execucao,
+  type Habilidade,
   type Id,
+  type Memoria,
   type Mensagem,
   type Parte,
   type Participante,
@@ -63,6 +65,7 @@ const paraAgente = (l: Linha): Agente => ({
   provedor: s(l.provedor) as Agente['provedor'],
   modelo: s(l.modelo),
   esforco: s(l.esforco) as Agente['esforco'],
+  reserva: json<Agente['reserva']>(l.reserva, null),
   acessos: { ...ACESSOS_PADRAO, ...json(l.acessos, {}) },
   sempreAprovado: json(l.sempre_aprovado, []),
   estado: s(l.estado) as EstadoAgente,
@@ -161,6 +164,8 @@ const paraRotina = (l: Linha): Rotina => ({
   proximaEm: ou(l.proxima_em),
   ultimaEm: ou(l.ultima_em),
   ultimoEstado: ou(l.ultimo_estado),
+  gatilho: (s(l.gatilho) || 'agenda') as Rotina['gatilho'],
+  token: ou(l.token),
   criadoEm: n(l.criado_em),
 })
 
@@ -173,7 +178,31 @@ const paraEntrega = (l: Linha): Entrega => ({
   formato: s(l.formato),
   caminho: s(l.caminho),
   tamanho: n(l.tamanho),
+  fixada: Boolean(l.fixada),
   criadoEm: n(l.criado_em),
+})
+
+const paraMemoria = (l: Linha): Memoria => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  agenteId: s(l.agente_id),
+  texto: s(l.texto),
+  origem: s(l.origem) as Memoria['origem'],
+  estado: s(l.estado) as Memoria['estado'],
+  criadoEm: n(l.criado_em),
+})
+
+const paraHabilidade = (l: Linha): Habilidade => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  agenteId: ou(l.agente_id),
+  nome: s(l.nome),
+  titulo: s(l.titulo),
+  descricao: s(l.descricao),
+  instrucao: s(l.instrucao),
+  usos: n(l.usos),
+  criadoEm: n(l.criado_em),
+  atualizadoEm: n(l.atualizado_em),
 })
 
 const paraEvento = (l: Linha): Evento => ({
@@ -340,13 +369,13 @@ export class Banco {
   criaAgente(
     workspaceId: Id,
     d: Pick<Agente, 'nome' | 'funcao' | 'cor' | 'instrucoes' | 'provedor' | 'modelo'> &
-      Partial<Pick<Agente, 'esforco' | 'acessos' | 'responsavelId'>>,
+      Partial<Pick<Agente, 'esforco' | 'acessos' | 'responsavelId' | 'reserva'>>,
   ): Agente {
     const id = novoId()
     const agora = Date.now()
     this.roda(
       `INSERT INTO agentes (id, workspace_id, nome, funcao, cor, instrucoes, provedor, modelo, esforco, acessos,
-        estado, estado_desde, responsavel_id, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'parado', ?, ?, ?)`,
+        estado, estado_desde, responsavel_id, criado_em, reserva) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'parado', ?, ?, ?, ?)`,
       id,
       workspaceId,
       d.nome.trim(),
@@ -360,6 +389,7 @@ export class Banco {
       agora,
       d.responsavelId ?? null,
       agora,
+      d.reserva ? JSON.stringify(d.reserva) : null,
     )
     return this.agente(id) as Agente
   }
@@ -394,6 +424,7 @@ export class Banco {
       provedor: 'provedor',
       modelo: 'modelo',
       esforco: 'esforco',
+      reserva: 'reserva',
       acessos: 'acessos',
       sempreAprovado: 'sempre_aprovado',
       estado: 'estado',
@@ -723,6 +754,23 @@ export class Banco {
     }))
   }
 
+  /** Execuções e tokens por dia (no fuso do servidor) e por agente. */
+  usoDiario(workspaceId: Id, desde: number) {
+    return this.todos(
+      `SELECT date(criado_em / 1000, 'unixepoch', 'localtime') AS dia, agente_id, count(*) AS execucoes,
+        sum(tokens_entrada) AS entrada, sum(tokens_saida) AS saida
+       FROM execucoes WHERE workspace_id = ? AND criado_em >= ? GROUP BY dia, agente_id ORDER BY dia`,
+      workspaceId,
+      desde,
+    ).map((l) => ({
+      dia: s(l.dia),
+      agenteId: s(l.agente_id),
+      execucoes: n(l.execucoes),
+      entrada: n(l.entrada),
+      saida: n(l.saida),
+    }))
+  }
+
   // ---- aprovações
 
   criaAprovacao(
@@ -848,12 +896,12 @@ export class Banco {
 
   criaRotina(
     d: Pick<Rotina, 'workspaceId' | 'agenteId' | 'nome' | 'quando' | 'instrucao'> &
-      Partial<Pick<Rotina, 'conversaId' | 'proximaEm'>>,
+      Partial<Pick<Rotina, 'conversaId' | 'proximaEm' | 'gatilho' | 'token'>>,
   ): Rotina {
     const id = novoId()
     this.roda(
-      `INSERT INTO rotinas (id, workspace_id, agente_id, nome, quando, instrucao, conversa_id, ativa, proxima_em, criado_em)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      `INSERT INTO rotinas (id, workspace_id, agente_id, nome, quando, instrucao, conversa_id, ativa, proxima_em, criado_em, gatilho, token)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
       id,
       d.workspaceId,
       d.agenteId,
@@ -863,8 +911,15 @@ export class Banco {
       d.conversaId ?? null,
       d.proximaEm ?? null,
       Date.now(),
+      d.gatilho ?? 'agenda',
+      d.token ?? null,
     )
     return this.rotina(id) as Rotina
+  }
+
+  rotinaPorToken(token: string): Rotina | null {
+    const l = this.um("SELECT * FROM rotinas WHERE token = ? AND gatilho = 'webhook'", token)
+    return l ? paraRotina(l) : null
   }
 
   rotina(id: Id): Rotina | null {
@@ -919,10 +974,11 @@ export class Banco {
 
   // ---- entregas
 
-  criaEntrega(d: Omit<Entrega, 'id' | 'criadoEm'>): Entrega {
+  criaEntrega(d: Omit<Entrega, 'id' | 'criadoEm' | 'fixada'>): Entrega {
     const id = novoId()
     this.roda(
-      'INSERT INTO entregas VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      `INSERT INTO entregas (id, workspace_id, agente_id, execucao_id, titulo, formato, caminho, tamanho, criado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       d.workspaceId,
       d.agenteId,
@@ -943,10 +999,139 @@ export class Banco {
 
   entregas(workspaceId: Id, limite = 30): Entrega[] {
     return this.todos(
-      'SELECT * FROM entregas WHERE workspace_id = ? ORDER BY criado_em DESC LIMIT ?',
+      'SELECT * FROM entregas WHERE workspace_id = ? ORDER BY fixada DESC, criado_em DESC LIMIT ?',
       workspaceId,
       limite,
     ).map(paraEntrega)
+  }
+
+  fixaEntrega(id: Id, fixada: boolean) {
+    this.roda('UPDATE entregas SET fixada = ? WHERE id = ?', Number(fixada), id)
+    return this.entrega(id)
+  }
+
+  // ---- memória dos agentes
+
+  criaMemoria(
+    d: Pick<Memoria, 'workspaceId' | 'agenteId' | 'texto' | 'origem'> & Partial<Pick<Memoria, 'estado'>>,
+  ) {
+    const id = novoId()
+    this.roda(
+      'INSERT INTO memorias (id, workspace_id, agente_id, texto, origem, estado, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      id,
+      d.workspaceId,
+      d.agenteId,
+      d.texto.trim(),
+      d.origem,
+      d.estado ?? 'ativa',
+      Date.now(),
+    )
+    return this.memoria(id) as Memoria
+  }
+
+  memoria(id: Id): Memoria | null {
+    const l = this.um('SELECT * FROM memorias WHERE id = ?', id)
+    return l ? paraMemoria(l) : null
+  }
+
+  memorias(agenteId: Id, estado?: Memoria['estado']): Memoria[] {
+    return this.todos(
+      `SELECT * FROM memorias WHERE agente_id = ? ${estado ? 'AND estado = ?' : ''} ORDER BY criado_em`,
+      ...(estado ? [agenteId, estado] : [agenteId]),
+    ).map(paraMemoria)
+  }
+
+  memoriasSugeridas(workspaceId: Id): Memoria[] {
+    return this.todos(
+      "SELECT * FROM memorias WHERE workspace_id = ? AND estado = 'sugerida' ORDER BY criado_em",
+      workspaceId,
+    ).map(paraMemoria)
+  }
+
+  atualizaMemoria(id: Id, d: Partial<Pick<Memoria, 'texto' | 'estado'>>) {
+    const m = this.memoria(id)
+    if (!m) return null
+    this.roda(
+      'UPDATE memorias SET texto = ?, estado = ? WHERE id = ?',
+      d.texto ?? m.texto,
+      d.estado ?? m.estado,
+      id,
+    )
+    return this.memoria(id)
+  }
+
+  apagaMemoria(id: Id) {
+    this.roda('DELETE FROM memorias WHERE id = ?', id)
+  }
+
+  // ---- habilidades
+
+  criaHabilidade(
+    d: Pick<Habilidade, 'workspaceId' | 'nome' | 'titulo' | 'instrucao'> &
+      Partial<Pick<Habilidade, 'agenteId' | 'descricao'>>,
+  ) {
+    const id = novoId()
+    const agora = Date.now()
+    this.roda(
+      `INSERT INTO habilidades (id, workspace_id, agente_id, nome, titulo, descricao, instrucao, criado_em, atualizado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      d.workspaceId,
+      d.agenteId ?? null,
+      d.nome,
+      d.titulo.trim(),
+      d.descricao ?? '',
+      d.instrucao,
+      agora,
+      agora,
+    )
+    return this.habilidade(id) as Habilidade
+  }
+
+  habilidade(id: Id): Habilidade | null {
+    const l = this.um('SELECT * FROM habilidades WHERE id = ?', id)
+    return l ? paraHabilidade(l) : null
+  }
+
+  habilidadePorNome(workspaceId: Id, nome: string): Habilidade | null {
+    const l = this.um('SELECT * FROM habilidades WHERE workspace_id = ? AND nome = ?', workspaceId, nome)
+    return l ? paraHabilidade(l) : null
+  }
+
+  habilidades(workspaceId: Id): Habilidade[] {
+    return this.todos(
+      'SELECT * FROM habilidades WHERE workspace_id = ? ORDER BY usos DESC, titulo',
+      workspaceId,
+    ).map(paraHabilidade)
+  }
+
+  atualizaHabilidade(
+    id: Id,
+    d: Partial<Pick<Habilidade, 'nome' | 'titulo' | 'descricao' | 'instrucao' | 'agenteId'>>,
+  ) {
+    const h = this.habilidade(id)
+    if (!h) return null
+    const x = { ...h, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) }
+    this.roda(
+      `UPDATE habilidades SET nome = ?, titulo = ?, descricao = ?, instrucao = ?, agente_id = ?, atualizado_em = ?
+       WHERE id = ?`,
+      x.nome,
+      x.titulo,
+      x.descricao,
+      x.instrucao,
+      x.agenteId,
+      Date.now(),
+      id,
+    )
+    return this.habilidade(id)
+  }
+
+  usaHabilidade(id: Id) {
+    this.roda('UPDATE habilidades SET usos = usos + 1 WHERE id = ?', id)
+  }
+
+  apagaHabilidade(id: Id) {
+    this.roda('DELETE FROM habilidades WHERE id = ?', id)
   }
 
   // ---- segredos (já chegam cifrados)

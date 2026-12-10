@@ -144,4 +144,76 @@ describe('api', () => {
     const p = (await pede('GET', `/api/w/${ws}/provedores`)).dados
     expect(p.segredos.find((s: { nome: string }) => s.nome === 'ANTHROPIC_API_KEY').guardado).toBe(true)
   })
+
+  test('habilidades: criar, chamar com barra e apagar', async () => {
+    const lista = await pede('GET', `/api/w/${ws}/habilidades`)
+    expect(lista.dados.map((h: { nome: string }) => h.nome)).toContain('ata')
+    const r = await pede('POST', `/api/w/${ws}/habilidades`, {
+      nome: 'Resumo Diário!',
+      titulo: 'Resumo diário',
+      instrucao: 'Três linhas.',
+    })
+    expect(r.status).toBe(201)
+    expect(r.dados.nome).toBe('resumo-diario')
+    expect(
+      (await pede('POST', `/api/w/${ws}/habilidades`, { nome: 'resumo diario', titulo: 'x', instrucao: 'y' }))
+        .status,
+    ).toBe(409)
+    const painel = await pede('GET', `/api/w/${ws}`)
+    const dm = painel.dados.conversas.find((c: { nome: string }) => c.nome === 'Lia')
+    await pede('POST', `/api/w/${ws}/conversas/${dm.id}/mensagens`, { texto: '/resumo-diario de hoje' })
+    await app.motor.ocioso()
+    const ex = await pede('GET', `/api/w/${ws}/execucoes`)
+    expect(ex.dados[0].pedido).toContain('Três linhas.')
+    expect(
+      (await pede('GET', `/api/w/${ws}/habilidades`)).dados.find((h: { id: string }) => h.id === r.dados.id)
+        .usos,
+    ).toBe(1)
+    expect((await pede('DELETE', `/api/w/${ws}/habilidades/${r.dados.id}`)).status).toBe(200)
+  })
+
+  test('memória: pessoa escreve, edita e apaga', async () => {
+    const painel = await pede('GET', `/api/w/${ws}`)
+    const lia = painel.dados.agentes[0]
+    expect(painel.dados.workspace.ajustes.principalId).toBe(lia.id)
+    const m = await pede('POST', `/api/w/${ws}/agentes/${lia.id}/memorias`, {
+      texto: 'Prefere respostas curtas',
+    })
+    expect(m.status).toBe(201)
+    await pede('PATCH', `/api/w/${ws}/memorias/${m.dados.id}`, { texto: 'Prefere respostas bem curtas' })
+    const l = await pede('GET', `/api/w/${ws}/agentes/${lia.id}/memorias`)
+    expect(l.dados.map((x: { texto: string }) => x.texto)).toContain('Prefere respostas bem curtas')
+    expect((await pede('DELETE', `/api/w/${ws}/memorias/${m.dados.id}`)).status).toBe(200)
+  })
+
+  test('rotina por webhook dispara com o segredo do endereço', async () => {
+    const painel = await pede('GET', `/api/w/${ws}`)
+    const lia = painel.dados.agentes[0]
+    const r = await pede('POST', `/api/w/${ws}/rotinas`, {
+      agenteId: lia.id,
+      nome: 'Novo pedido',
+      gatilho: 'webhook',
+      instrucao: 'Resuma o pedido recebido',
+    })
+    expect(r.status).toBe(201)
+    expect(r.dados.token).toBeTruthy()
+    expect(r.dados.descricao).toBe('quando chamarem o endereço')
+    expect((await pede('POST', '/api/gatilho/errado')).status).toBe(404)
+    const g = await app.app.request(`/api/gatilho/${r.dados.token}`, { method: 'POST', body: 'pedido #42' })
+    expect(g.status).toBe(202)
+    await app.motor.ocioso()
+    const ex = await pede('GET', `/api/w/${ws}/execucoes`)
+    expect(ex.dados[0].pedido).toContain('pedido #42')
+  })
+
+  test('biblioteca fixa entregas e uso diário', async () => {
+    const e = await pede('GET', `/api/w/${ws}/entregas`)
+    if (e.dados[0]) {
+      const f = await pede('POST', `/api/w/${ws}/entregas/${e.dados[0].id}/fixar`, { fixada: true })
+      expect(f.dados.fixada).toBe(true)
+    }
+    const u = await pede('GET', `/api/w/${ws}/uso/diario?dias=7`)
+    expect(Array.isArray(u.dados)).toBe(true)
+    expect(u.dados[0]?.dia).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
 })

@@ -37,6 +37,8 @@ export function demo(): Provedor {
           return r(`Rodei o comando. Saída:\n\n${res[0]?.conteudo.slice(0, 400)}`)
         if (nomes.includes('criar_tarefa')) return r(`Criei a tarefa. ${res[0]?.conteudo}`)
         if (nomes.includes('agendar_retorno')) return r(`Combinado. ${res[0]?.conteudo}`)
+        if (nomes.includes('memorizar')) return r('Anotado. Vou lembrar disso nas próximas conversas.')
+        if (nomes.includes('salvar_habilidade')) return r(`Pronto. ${res[0]?.conteudo}`)
         if (nomes.includes('listar_arquivos'))
           return r(`Isto é o que tenho na minha pasta:\n\n${res[0]?.conteudo}`)
         return r(`Feito. ${res[0]?.conteudo.slice(0, 300) ?? ''}`)
@@ -50,6 +52,22 @@ export function demo(): Provedor {
       const baixo = pedido.toLowerCase()
       const crase = pedido.match(/`([^`]+)`/)?.[1]
 
+      if (
+        /\b(lembre que|lembra que|guarde que|memorize|anote que|prefiro)\b/.test(baixo) &&
+        tem('memorizar')
+      ) {
+        const fato = pedido.replace(
+          /^.*?\b(lembre que|lembra que|guarde que|memorize( que)?|anote que)\s*/i,
+          '',
+        )
+        return r('', [chamada('memorizar', { texto: fato.charAt(0).toUpperCase() + fato.slice(1) })])
+      }
+      if (/\bsalve (isso )?como habilidade\b/.test(baixo) && tem('salvar_habilidade')) {
+        const nome = pedido.match(/\/([a-z0-9-]+)/i)?.[1] ?? 'minha-habilidade'
+        return r('', [
+          chamada('salvar_habilidade', { nome, titulo: nome.replace(/-/g, ' '), instrucao: pedido }),
+        ])
+      }
       if (/\b(rode|roda|rodar|execute|comando)\b/.test(baixo) && tem('rodar_comando')) {
         return r('Vou rodar isso no meu computador.', [
           chamada('rodar_comando', { comando: crase ?? 'ls -la' }),
