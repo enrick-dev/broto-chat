@@ -8,6 +8,8 @@ import {
   type Execucao,
   type Id,
   type Idioma,
+  inicioDoMes,
+  limiteDe,
   type Ordem,
   type Parte,
   type Passo,
@@ -209,13 +211,57 @@ export class Motor {
     return total
   }
 
+  /** Quanto a pessoa gastou neste mês (o que pediu e as rotinas dos agentes de quem cuida). */
+  gastoDaPessoa(ws: Workspace, pessoaId: Id) {
+    let total = 0
+    const cache = new Map<Id, Agente | null>()
+    for (const e of this.db.execucoesDesde(ws.id, inicioDoMes())) {
+      if (!cache.has(e.agenteId)) cache.set(e.agenteId, this.db.agente(e.agenteId))
+      const a = cache.get(e.agenteId)
+      if ((e.pessoaId ?? a?.responsavelId) !== pessoaId || !a) continue
+      total += custo(a.provedor, a.modelo, e.tokensEntrada, e.tokensSaida, ws.ajustes.precos) ?? 0
+    }
+    return total
+  }
+
+  /** Aviso dos 80% e do limite: uma vez por mês e por pessoa. */
+  private avisosDeLimite = new Set<string>()
+
   /** Por que este agente não pode trabalhar agora (pausado ou teto de gasto); null: pode. */
-  bloqueio(agente: Agente, ws: Workspace): string | null {
+  bloqueio(agente: Agente, ws: Workspace, pessoaId: Id | null = null): string | null {
     if (agente.pausado) return `${agente.nome} está pausado. Volte a ligar no perfil dele para continuar.`
     if (agente.limiteMensal !== null && this.gastoDoMes(ws, agente.id) >= agente.limiteMensal)
       return `${agente.nome} chegou ao limite de US$ ${agente.limiteMensal.toFixed(2)} deste mês.`
     if (ws.ajustes.tetoMensal !== null && this.gastoDoMes(ws) >= ws.ajustes.tetoMensal)
       return `O time chegou ao teto de US$ ${ws.ajustes.tetoMensal.toFixed(2)} deste mês. Aumente em Ajustes › Uso.`
+    const m = pessoaId ? this.db.membro(ws.id, pessoaId) : null
+    if (m) {
+      const lim = limiteDe(m, ws.ajustes.limites).valor
+      if (lim !== null) {
+        const gasto = this.gastoDaPessoa(ws, m.id)
+        const mes = new Date().toISOString().slice(0, 7)
+        const avisaUma = (nivel: string, resumo: string) => {
+          const k = `${ws.id}:${m.id}:${mes}:${nivel}`
+          if (this.avisosDeLimite.has(k)) return
+          this.avisosDeLimite.add(k)
+          this.db.registra({
+            workspaceId: ws.id,
+            tipo: 'limite.pessoa',
+            atorTipo: 'sistema',
+            atorId: null,
+            resumo,
+            dados: { pessoaId: m.id, gasto, limite: lim, nivel },
+          })
+          this.avisa(ws.id, { tipo: 'membros' })
+        }
+        if (gasto >= lim) {
+          avisaUma('100', `${m.nome} chegou ao limite de US$ ${lim.toFixed(2)} do mês`)
+          if (ws.ajustes.limites.noLimite === 'parar')
+            return `${m.nome} chegou ao limite de US$ ${lim.toFixed(2)} deste mês. Quem cuida dos custos pode aumentar em Equipe › Governança.`
+        } else if (ws.ajustes.limites.aviso80 && gasto >= lim * 0.8)
+          avisaUma('80', `${m.nome} já usou 80% do limite de US$ ${lim.toFixed(2)} do mês`)
+      }
+    }
     return null
   }
 
@@ -336,7 +382,7 @@ export class Motor {
       return
     }
     // pausado ou sem verba: não começa (uma aprovação já dada continua, para não largar no meio)
-    const barrado = e.passos.length === 0 ? this.bloqueio(agente, ws) : null
+    const barrado = e.passos.length === 0 ? this.bloqueio(agente, ws, e.pessoaId) : null
     if (barrado) {
       const x = db.atualizaExecucao(e.id, { estado: 'falhou', erro: barrado })
       if (x) this.avisa(ws.id, { tipo: 'execucao', execucao: x })

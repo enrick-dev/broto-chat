@@ -16,25 +16,44 @@ import {
   valida,
 } from '@broto/motor'
 import {
+  type AcaoCanal,
   type Agente,
   type Aviso,
   CATALOGO_APPS,
+  type CargoTime,
   CORES_BROTO,
   type Conexao,
+  type ContextoPermissao,
+  type Conversa,
   chaveApp,
+  criaCiclo,
+  custo,
+  destinoDoPedido,
   EXPRESSOES_BROTO,
   GRUPOS_FERRAMENTAS,
+  gerenciaAgente,
   HABILIDADES_PRONTAS,
   type Id,
+  inicioDoMes,
+  limiteDe,
   montaCaixa,
+  PERMISSOES,
+  type Permissao,
   type Pessoa,
   PROVEDORES,
   type Preferencias,
   type Provedor,
+  permissoesDe,
+  podeAprovar,
+  podeFalar,
+  podeNoCanal,
   type RespostaSaude,
+  type Setor,
+  somaUsoPorPessoa,
+  TODAS_PERMISSOES,
   type Workspace,
 } from '@broto/tipos'
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { serveStatic } from 'hono/bun'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
@@ -125,6 +144,16 @@ const esquemaAgente = z.object({
     .nullable()
     .optional(),
   maquinaId: z.string().nullable().optional(),
+  setorId: z.string().nullable().optional(),
+  respondeA: z.string().nullable().optional(),
+  responsavelId: z.string().nullable().optional(),
+  quemFala: z
+    .object({
+      todos: z.boolean(),
+      cargos: z.array(z.string().max(60)).max(100),
+      pessoas: z.array(z.string().max(60)).max(500),
+    })
+    .optional(),
   pausado: z.boolean().optional(),
   limiteMensal: z.number().positive().max(1_000_000).nullable().optional(),
   sitesLiberados: z
@@ -224,8 +253,10 @@ export function criaApp(d: Dependencias) {
     let assunto = ''
     let texto = ''
     let so: Id | null = null
+    let para: Id[] | null = null
     if (a.tipo === 'aprovacao' && a.aprovacao.estado === 'pendente') {
       const ag = db.agente(a.aprovacao.agenteId)
+      if (ag) para = destinoDoPedido(ag, db.setores(wsId))
       tipo = 'aprovacoes'
       assunto = `${ag?.nome ?? 'Um agente'} pede seu ok`
       texto = `${a.aprovacao.titulo}\n\nAbra o broto.chat para aprovar ou recusar:\n${cfg.PUBLIC_URL}/w/${wsId}`
@@ -253,6 +284,7 @@ export function criaApp(d: Dependencias) {
     if (!tipo) return
     for (const m of db.quemQuerAviso(wsId, tipo)) {
       if (so && m.id !== so) continue
+      if (para && !para.includes(m.id)) continue
       if (emSilencio(db.preferencias(wsId, m.id), ws.ajustes.fuso)) continue
       enviador({ para: m.email, assunto, texto }).catch((e) => console.error('e-mail:', (e as Error).message))
     }
@@ -616,8 +648,93 @@ export function criaApp(d: Dependencias) {
     await next()
   })
 
-  const admin = (cargo: string) => {
-    if (cargo === 'membro') throw new ErroPedido(403, 'Só donos e admins podem mudar isso.')
+  /** O que a pessoa pode neste workspace: cargo base, cargos do time e o "Todos". */
+  const contextoDe = (ws: Workspace, pessoaId: Id): ContextoPermissao => {
+    const m = db.membro(ws.id, pessoaId)
+    return {
+      cargo: m?.cargo ?? 'membro',
+      cargos: m?.cargos ?? [],
+      todos: ws.ajustes.permissoesTodos,
+      cargosTime: db.cargosTime(ws.id),
+    }
+  }
+  const contexto = (c: Context<{ Variables: Vars }>) => contextoDe(c.get('workspace'), c.get('pessoa').id)
+
+  /** Os pedidos de ok que esta pessoa decide (responsável, setor ou permissão). */
+  const pedidosDe = (ws: Workspace, pessoaId: Id) => {
+    const perms = permissoesDe(contextoDe(ws, pessoaId))
+    const setores = db.setores(ws.id)
+    return db.aprovacoes(ws.id, 'pendente').filter((ap) => {
+      const a = db.agente(ap.agenteId)
+      if (!a) return perms.has('agentes.aprovar')
+      // sem ninguém cuidando, quem pode aprovar qualquer agente vê
+      if (!destinoDoPedido(a, setores)) return perms.has('agentes.aprovar')
+      return podeAprovar(pessoaId, a, setores, new Set())
+    })
+  }
+
+  /** Preço de uma execução pelo cérebro atual do agente. */
+  const precoDe = (ws: Workspace) => {
+    const cache = new Map<Id, Agente | null>()
+    return (agenteId: Id, entrada: number, saida: number) => {
+      if (!cache.has(agenteId)) cache.set(agenteId, db.agente(agenteId))
+      const a = cache.get(agenteId)
+      return a ? (custo(a.provedor, a.modelo, entrada, saida, ws.ajustes.precos) ?? 0) : 0
+    }
+  }
+  const donoDe = (agenteId: Id) => db.agente(agenteId)?.responsavelId ?? null
+
+  /** Gasto do mês da pessoa e o limite que vale para ela. */
+  const usoDaPessoa = (ws: Workspace, pessoaId: Id) => {
+    const m = db.membro(ws.id, pessoaId)
+    const execs = db
+      .execucoesDesde(ws.id, inicioDoMes())
+      .filter((e) => (e.pessoaId ?? donoDe(e.agenteId)) === pessoaId)
+    const gasto = execs.reduce((s, e) => s + precoDe(ws)(e.agenteId, e.tokensEntrada, e.tokensSaida), 0)
+    const limite = m ? limiteDe(m, ws.ajustes.limites) : { valor: null, origem: 'padrao' as const }
+    return {
+      gasto,
+      pedidos: execs.length,
+      limite: limite.valor,
+      origem: limite.origem,
+      noLimite: ws.ajustes.limites.noLimite,
+    }
+  }
+
+  /** Setor, responsável e a quem responde: confere que existem e que não fecham um ciclo. */
+  const validaOrganizacao = (ws: Workspace, antes: Agente, m: Partial<Agente>) => {
+    if (m.setorId) doWs(db.setor(m.setorId), ws)
+    if (m.responsavelId && !db.membro(ws.id, m.responsavelId))
+      throw new ErroPedido(400, 'Essa pessoa não está no time.')
+    if (m.respondeA) {
+      doWs(db.agente(m.respondeA), ws)
+      if (criaCiclo(antes.id, m.respondeA, db.agentes(ws.id)))
+        throw new ErroPedido(409, 'Assim um agente acabaria respondendo a si mesmo.')
+    }
+  }
+  const permissoes = (c: Context<{ Variables: Vars }>) => permissoesDe(contexto(c))
+  const exige = (c: Context<{ Variables: Vars }>, p: Permissao) => {
+    if (!permissoes(c).has(p)) {
+      const nome = PERMISSOES.find((x) => x.id === p)?.titulo.toLowerCase() ?? p
+      throw new ErroPedido(403, `Seu cargo não deixa ${nome}. Peça a quem cuida do time.`)
+    }
+  }
+  /** Mudar um agente: quem cuida dele ou quem pode editar qualquer um. */
+  const exigeGerencia = (c: Context<{ Variables: Vars }>, a: Agente | null) => {
+    if (!a) return
+    if (!gerenciaAgente(c.get('pessoa').id, a, permissoes(c)))
+      throw new ErroPedido(403, `Só quem cuida de ${a.nome} (ou pode editar qualquer agente) muda isso.`)
+  }
+  const exigeNoCanal = (c: Context<{ Variables: Vars }>, conv: Conversa, acao: AcaoCanal) => {
+    if (conv.tipo !== 'canal') return
+    if (!podeNoCanal(acao, c.get('pessoa').id, contexto(c), conv.permissoes ?? []).pode) {
+      const t = { enviar: 'mandar mensagens', chamar: 'chamar agentes', gerenciar: 'mudar este canal' }[acao]
+      throw new ErroPedido(403, `Você não pode ${t} em #${conv.nome}.`)
+    }
+  }
+  const exigeFalar = (c: Context<{ Variables: Vars }>, a: Agente) => {
+    if (!podeFalar(c.get('pessoa').id, a, contexto(c)))
+      throw new ErroPedido(403, `Você não está entre quem pode falar com ${a.nome}. Peça a quem cuida dele.`)
   }
   const doWs = <T extends { workspaceId: Id }>(x: T | null, ws: Workspace): T => {
     if (!x || x.workspaceId !== ws.id) throw new ErroPedido(404, 'Não encontrado.')
@@ -630,7 +747,11 @@ export function criaApp(d: Dependencias) {
     return c.json({
       workspace: ws,
       cargo: c.get('cargo'),
+      permissoes: [...permissoes(c)],
       membros: db.membros(ws.id),
+      setores: db.setores(ws.id),
+      cargosTime: db.cargosTime(ws.id),
+      meuUso: usoDaPessoa(ws, p.id),
       agentes: db.agentes(ws.id),
       conversas: db.conversasDe(ws.id, p.id),
       aprovacoes: db.aprovacoes(ws.id, 'pendente'),
@@ -643,7 +764,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.patch('/', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'workspace.ajustes')
     const b = await corpo(
       c,
       z.object({
@@ -661,6 +782,14 @@ export function criaApp(d: Dependencias) {
               })
               .nullable(),
             tetoMensal: z.number().positive().max(1_000_000).nullable(),
+            permissoesTodos: z.array(z.enum(TODAS_PERMISSOES as [Permissao, ...Permissao[]])),
+            limites: z.object({
+              padrao: z.number().positive().max(1_000_000).nullable(),
+              porCargo: z.record(z.string().max(60), z.number().positive().max(1_000_000).nullable()),
+              porPessoa: z.record(z.string().max(60), z.number().positive().max(1_000_000).nullable()),
+              noLimite: z.enum(['parar', 'avisar']),
+              aviso80: z.boolean(),
+            }),
             precos: z.record(
               z.string().min(1).max(120),
               z.object({ entrada: z.number().min(0).max(1000), saida: z.number().min(0).max(1000) }),
@@ -679,7 +808,19 @@ export function criaApp(d: Dependencias) {
       }),
     )
     if (b.ajustes?.principalId) doWs(db.agente(b.ajustes.principalId), c.get('workspace'))
-    const ws = db.atualizaWorkspace(c.get('workspace').id, b)
+    if (b.ajustes?.permissoesTodos) exige(c, 'cargos.gerenciar')
+    const antes = c.get('workspace')
+    const ws = db.atualizaWorkspace(antes.id, b)
+    if (b.ajustes?.limites || b.ajustes?.permissoesTodos)
+      db.registra({
+        workspaceId: antes.id,
+        tipo: b.ajustes.limites ? 'workspace.limites' : 'workspace.permissoes',
+        atorTipo: 'pessoa',
+        atorId: c.get('pessoa').id,
+        resumo: b.ajustes.limites ? 'Mudou os limites de uso por pessoa' : 'Mudou o que todo o time pode',
+        dados: {},
+      })
+    if (b.ajustes?.permissoesTodos) avisa(antes.id, { tipo: 'membros' })
     return c.json(ws)
   })
 
@@ -689,13 +830,13 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     return c.json({
       membros: db.membros(ws.id),
-      convites: c.get('cargo') === 'membro' ? [] : db.convites(ws.id),
+      convites: permissoes(c).has('pessoas.convidar') ? db.convites(ws.id) : [],
       email: Boolean(enviador),
     })
   })
 
   w.post('/convites', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'pessoas.convidar')
     const ws = c.get('workspace')
     const p = c.get('pessoa')
     const b = await corpo(
@@ -730,7 +871,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.delete('/convites/:id', (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'pessoas.convidar')
     db.apagaConvite(c.get('workspace').id, c.req.param('id'))
     return c.json({ ok: true })
   })
@@ -738,11 +879,40 @@ export function criaApp(d: Dependencias) {
   w.patch('/membros/:id', async (c) => {
     const ws = c.get('workspace')
     const p = c.get('pessoa')
-    if (c.get('cargo') !== 'dono') throw new ErroPedido(403, 'Só quem é dono muda o papel das pessoas.')
-    const b = await corpo(c, z.object({ cargo: z.enum(['dono', 'admin', 'membro']) }))
+    const b = await corpo(
+      c,
+      z.object({
+        cargo: z.enum(['dono', 'admin', 'membro']).optional(),
+        cargos: z.array(z.string().max(60)).max(50).optional(),
+      }),
+    )
     const alvo = c.req.param('id')
     const atual = db.cargo(ws.id, alvo)
     if (!atual) throw new ErroPedido(404, 'Essa pessoa não está no time.')
+    if (b.cargos) {
+      exige(c, 'pessoas.gerenciar')
+      const meus = permissoes(c)
+      const daqui = db.cargosTime(ws.id)
+      const antes = db.membro(ws.id, alvo)?.cargos ?? []
+      for (const id of b.cargos) {
+        const ct = daqui.find((x) => x.id === id)
+        if (!ct) throw new ErroPedido(404, 'Cargo não encontrado.')
+        if (!antes.includes(id) && ct.permissoes.some((x) => !meus.has(x)))
+          throw new ErroPedido(403, `O cargo ${ct.nome} dá coisas que você não pode dar.`)
+      }
+      db.mudaCargosDoMembro(ws.id, alvo, b.cargos)
+      db.registra({
+        workspaceId: ws.id,
+        tipo: 'pessoa.cargo',
+        atorTipo: 'pessoa',
+        atorId: p.id,
+        resumo: `Mudou os cargos de ${db.pessoa(alvo)?.nome ?? 'alguém'}`,
+        dados: { pessoaId: alvo, antes },
+      })
+      avisa(ws.id, { tipo: 'membros' })
+    }
+    if (!b.cargo || b.cargo === atual) return c.json(db.membros(ws.id))
+    if (c.get('cargo') !== 'dono') throw new ErroPedido(403, 'Só quem é dono muda o papel das pessoas.')
     if (
       atual === 'dono' &&
       b.cargo !== 'dono' &&
@@ -750,6 +920,7 @@ export function criaApp(d: Dependencias) {
     )
       throw new ErroPedido(409, 'O time precisa de pelo menos um dono.')
     db.mudaCargo(ws.id, alvo, b.cargo)
+    avisa(ws.id, { tipo: 'membros' })
     db.registra({
       workspaceId: ws.id,
       tipo: 'pessoa.cargo',
@@ -766,7 +937,7 @@ export function criaApp(d: Dependencias) {
     const p = c.get('pessoa')
     const alvo = c.req.param('id')
     // sair do time é sempre possível; tirar outra pessoa é para donos e admins
-    if (alvo !== p.id) admin(c.get('cargo'))
+    if (alvo !== p.id) exige(c, 'pessoas.gerenciar')
     const atual = db.cargo(ws.id, alvo)
     if (!atual) throw new ErroPedido(404, 'Essa pessoa não está no time.')
     if (atual === 'dono' && c.get('cargo') !== 'dono' && alvo !== p.id)
@@ -818,7 +989,7 @@ export function criaApp(d: Dependencias) {
   // ---- exportar tudo (backup) e apagar o workspace
 
   w.get('/exportar', (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'workspace.ajustes')
     const ws = c.get('workspace')
     const conversas = db.conversasDe(ws.id, c.get('pessoa').id)
     const dados = {
@@ -859,7 +1030,7 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const inicioDoDia = new Date().setHours(0, 0, 0, 0)
     return c.json({
-      aprovacoes: db.aprovacoes(ws.id, 'pendente'),
+      aprovacoes: pedidosDe(ws, c.get('pessoa').id),
       ativas: db.execucoes(ws.id, { estados: ['rodando', 'na_fila', 'esperando'] }),
       entregas: db.entregas(ws.id, 6),
       rotinas: db
@@ -885,7 +1056,7 @@ export function criaApp(d: Dependencias) {
       agentes: db.agentes(ws.id, true),
       conversas,
       pessoas: db.membros(ws.id),
-      aprovacoes: db.aprovacoes(ws.id, 'pendente'),
+      aprovacoes: pedidosDe(ws, p.id),
       mensagens: db.mensagensComMencao(ws.id, desde).filter((m) => minhas.has(m.conversaId)),
       execucoes: db.execucoes(ws.id, { estados: ['falhou'], limite: 30 }),
       entregas: db.entregas(ws.id, 40),
@@ -920,9 +1091,16 @@ export function criaApp(d: Dependencias) {
 
   w.post('/agentes', async (c) => {
     const ws = c.get('workspace')
+    exige(c, 'agentes.criar')
     const b = await corpo(c, esquemaAgente)
     if (db.agentePorNome(ws.id, b.nome)) throw new ErroPedido(409, `Já existe um agente chamado ${b.nome}.`)
-    const a = db.criaAgente(ws.id, { ...b, responsavelId: c.get('pessoa').id })
+    if (b.setorId) doWs(db.setor(b.setorId), ws)
+    const a = db.criaAgente(ws.id, {
+      ...b,
+      setorId: b.setorId ?? null,
+      responsavelId: c.get('pessoa').id,
+      criadoPor: c.get('pessoa').id,
+    })
     db.registra({
       workspaceId: ws.id,
       tipo: 'agente.criado',
@@ -966,6 +1144,8 @@ export function criaApp(d: Dependencias) {
       throw new ErroPedido(409, `Já existe um agente chamado ${mudancas.nome}.`)
     }
     if (mudancas.maquinaId) doWs(db.maquina(mudancas.maquinaId), ws)
+    validaOrganizacao(ws, antes, mudancas)
+    exigeGerencia(c, antes)
     const a = db.atualizaAgente(antes.id, mudancas) as Agente
     const campos = Object.keys(mudancas).join(', ')
     db.registra({
@@ -986,6 +1166,7 @@ export function criaApp(d: Dependencias) {
   /** Uma cópia do agente: mesmo jeito, instruções, cérebro e acessos; sem memória nem conversas. */
   w.post('/agentes/:id/duplicar', (c) => {
     const ws = c.get('workspace')
+    exige(c, 'agentes.criar')
     const a = doWs(db.agente(c.req.param('id')), ws)
     let n = `${a.nome} 2`
     for (let i = 3; db.agentePorNome(ws.id, n); i++) n = `${a.nome} ${i}`
@@ -1001,8 +1182,12 @@ export function criaApp(d: Dependencias) {
       acessos: a.acessos,
       reserva: a.reserva,
       responsavelId: c.get('pessoa').id,
+      setorId: a.setorId,
+      criadoPor: c.get('pessoa').id,
     })
     db.atualizaAgente(novo.id, {
+      respondeA: a.respondeA,
+      quemFala: a.quemFala,
       sitesLiberados: a.sitesLiberados,
       limiteMensal: a.limiteMensal,
       sempreAprovado: a.sempreAprovado,
@@ -1038,7 +1223,7 @@ export function criaApp(d: Dependencias) {
 
   w.post('/agentes/:id/arquivar', (c) => {
     const ws = c.get('workspace')
-    admin(c.get('cargo'))
+    exigeGerencia(c, db.agente(c.req.param('id')))
     const a = doWs(db.agente(c.req.param('id')), ws)
     const novo = db.atualizaAgente(a.id, { arquivado: true, estado: 'dormindo' }) as Agente
     if (ws.ajustes.principalId === a.id) db.atualizaWorkspace(ws.id, { ajustes: { principalId: null } })
@@ -1057,6 +1242,7 @@ export function criaApp(d: Dependencias) {
   w.post('/agentes/:id/conversa', (c) => {
     const ws = c.get('workspace')
     const a = doWs(db.agente(c.req.param('id')), ws)
+    exigeFalar(c, a)
     return c.json(motor.direta(ws.id, c.get('pessoa').id, a))
   })
 
@@ -1091,6 +1277,7 @@ export function criaApp(d: Dependencias) {
 
   w.post('/conversas', async (c) => {
     const ws = c.get('workspace')
+    exige(c, 'canais.criar')
     const b = await corpo(
       c,
       z.object({
@@ -1135,8 +1322,50 @@ export function criaApp(d: Dependencias) {
       z.object({
         nome: z.string().trim().min(1).max(60).optional(),
         descricao: z.string().max(300).optional(),
+        permissoes: z
+          .array(
+            z.object({
+              alvo: z.string().max(80),
+              enviar: z.enum(['permitir', 'negar']).optional(),
+              chamar: z.enum(['permitir', 'negar']).optional(),
+              gerenciar: z.enum(['permitir', 'negar']).optional(),
+            }),
+          )
+          .max(200)
+          .optional(),
       }),
     )
+    exigeNoCanal(c, conv, 'gerenciar')
+    if (b.permissoes) {
+      // ninguém mexe em quem está acima: só o dono muda exceções de admins e donos
+      if (c.get('cargo') !== 'dono') {
+        const membros = db.membros(conv.workspaceId)
+        const acima = (alvo: string) =>
+          alvo === 'cargo:admin' ||
+          alvo === 'cargo:dono' ||
+          membros.some(
+            (m) =>
+              alvo === `pessoa:${m.id}` &&
+              (m.cargo === 'dono' || (m.cargo === 'admin' && c.get('cargo') !== 'admin')),
+          )
+        const antes = conv.permissoes ?? []
+        const mexeu = [...b.permissoes, ...antes].filter(
+          (e) =>
+            JSON.stringify(antes.find((x) => x.alvo === e.alvo)) !==
+            JSON.stringify(b.permissoes?.find((x) => x.alvo === e.alvo)),
+        )
+        if (mexeu.some((e) => acima(e.alvo)))
+          throw new ErroPedido(403, 'Você só muda permissões de cargos e pessoas abaixo de você.')
+      }
+      db.registra({
+        workspaceId: conv.workspaceId,
+        tipo: 'conversa.permissoes',
+        atorTipo: 'pessoa',
+        atorId: c.get('pessoa').id,
+        resumo: `Mudou as permissões de #${conv.nome}`,
+        dados: { conversaId: conv.id, antes: conv.permissoes ?? [] },
+      })
+    }
     const nova = db.atualizaConversa(conv.id, b)
     if (nova) avisa(conv.workspaceId, { tipo: 'conversa', conversa: nova })
     return c.json(nova)
@@ -1146,7 +1375,7 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const conv = conversaVisivel(c, c.req.param('id'))
     if (conv.tipo !== 'canal') throw new ErroPedido(400, 'Só canais podem ser apagados.')
-    admin(c.get('cargo'))
+    exigeNoCanal(c, conv, 'gerenciar')
     db.apagaConversa(conv.id)
     db.registra({
       workspaceId: ws.id,
@@ -1194,6 +1423,7 @@ export function criaApp(d: Dependencias) {
       agenteId: a.id,
       conversaId: conv.id,
       threadId: b.threadId,
+      pessoaId: c.get('pessoa').id,
       pedido: `${pedido.texto}\n\n(Faça de novo: a resposta anterior não serviu.)`,
       titulo: pedido.texto.slice(0, 80),
     })
@@ -1244,6 +1474,17 @@ export function criaApp(d: Dependencias) {
     )
     if (b.threadId && db.mensagem(b.threadId)?.conversaId !== conv.id)
       throw new ErroPedido(400, 'Thread de outra conversa.')
+    exigeNoCanal(c, conv, 'enviar')
+    // quem vai responder: confere antes de gravar a mensagem
+    const chamados = [...b.texto.matchAll(/@([\p{L}\d_-]+)/gu)]
+      .map(([, n]) => (n ? db.agentePorNome(ws.id, n) : null))
+      .filter((a): a is Agente => !!a && !a.arquivado)
+    if (chamados.length) exigeNoCanal(c, conv, 'chamar')
+    if (conv.tipo === 'direta' && conv.agenteId) {
+      const a = db.agente(conv.agenteId)
+      if (a) exigeFalar(c, a)
+    }
+    for (const a of chamados) exigeFalar(c, a)
     const m = db.criaMensagem({
       conversaId: conv.id,
       threadId: b.threadId,
@@ -1285,6 +1526,7 @@ export function criaApp(d: Dependencias) {
           agenteId: a.id,
           conversaId: conv.id,
           threadId: b.threadId,
+          pessoaId: p.id,
           pedido,
           ...(pedido !== b.texto ? { titulo: b.texto.slice(0, 80) } : {}),
         }),
@@ -1313,6 +1555,9 @@ export function criaApp(d: Dependencias) {
   w.post('/aprovacoes/:id', async (c) => {
     const ws = c.get('workspace')
     const ap = doWs(db.aprovacao(c.req.param('id')), ws)
+    const dono = db.agente(ap.agenteId)
+    if (dono && !podeAprovar(c.get('pessoa').id, dono, db.setores(ws.id), permissoes(c)))
+      throw new ErroPedido(403, `Quem decide os pedidos de ${dono.nome} é quem cuida dele.`)
     const b = await corpo(
       c,
       z.object({
@@ -1384,6 +1629,7 @@ export function criaApp(d: Dependencias) {
 
   w.post('/tarefas', async (c) => {
     const ws = c.get('workspace')
+    exige(c, 'rotinas.criar')
     const b = await corpo(
       c,
       z.object({
@@ -1457,6 +1703,7 @@ export function criaApp(d: Dependencias) {
       agenteId: a.id,
       conversaId: conv?.id ?? null,
       tarefaId: t.id,
+      pessoaId: c.get('pessoa').id,
       pedido: `Tarefa #${t.numero}: ${t.titulo}${t.descricao ? `\n\n${t.descricao}` : ''}`,
       titulo: t.titulo,
     })
@@ -1472,6 +1719,7 @@ export function criaApp(d: Dependencias) {
 
   w.post('/rotinas', async (c) => {
     const ws = c.get('workspace')
+    exige(c, 'rotinas.criar')
     const b = await corpo(
       c,
       z.object({
@@ -1562,6 +1810,7 @@ export function criaApp(d: Dependencias) {
 
   w.post('/agentes/:id/memorias', async (c) => {
     const ws = c.get('workspace')
+    exige(c, 'memoria.revisar')
     const a = doWs(db.agente(c.req.param('id')), ws)
     const b = await corpo(c, z.object({ texto: z.string().trim().min(1).max(500) }))
     const m = db.criaMemoria({ workspaceId: ws.id, agenteId: a.id, texto: b.texto, origem: 'pessoa' })
@@ -1570,6 +1819,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.patch('/memorias/:id', async (c) => {
+    exige(c, 'memoria.revisar')
     const ws = c.get('workspace')
     const m = doWs(db.memoria(c.req.param('id')), ws)
     const b = await corpo(
@@ -1585,6 +1835,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.delete('/memorias/:id', (c) => {
+    exige(c, 'memoria.revisar')
     const ws = c.get('workspace')
     const m = doWs(db.memoria(c.req.param('id')), ws)
     db.apagaMemoria(m.id)
@@ -1668,6 +1919,7 @@ export function criaApp(d: Dependencias) {
   w.get('/wiki/:id', (c) => c.json(doWs(db.pagina(c.req.param('id')), c.get('workspace'))))
 
   w.post('/wiki', async (c) => {
+    exige(c, 'wiki.editar')
     const ws = c.get('workspace')
     const b = await corpo(c, esquemaPagina)
     const base = b.slug || nomeDeSlug(b.titulo) || 'pagina'
@@ -1693,6 +1945,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.patch('/wiki/:id', async (c) => {
+    exige(c, 'wiki.editar')
     const ws = c.get('workspace')
     const p = doWs(db.pagina(c.req.param('id')), ws)
     const b = await corpo(c, esquemaPagina.partial())
@@ -1709,6 +1962,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.delete('/wiki/:id', (c) => {
+    exige(c, 'wiki.editar')
     const ws = c.get('workspace')
     const p = doWs(db.pagina(c.req.param('id')), ws)
     db.apagaPagina(p.id)
@@ -1769,7 +2023,7 @@ export function criaApp(d: Dependencias) {
   w.get('/maquinas', (c) => c.json(db.maquinas(c.get('workspace').id)))
 
   w.post('/maquinas', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'maquinas.gerenciar')
     const ws = c.get('workspace')
     const b = await corpo(
       c,
@@ -1835,7 +2089,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.post('/maquinas/:id/token', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'maquinas.gerenciar')
     const ws = c.get('workspace')
     const m = doWs(db.maquina(c.req.param('id')), ws)
     if (m.tipo !== 'conectada') throw new ErroPedido(400, 'Só máquinas conectadas trocam de token.')
@@ -1846,7 +2100,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.patch('/maquinas/:id', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'maquinas.gerenciar')
     const ws = c.get('workspace')
     const m = doWs(db.maquina(c.req.param('id')), ws)
     const b = await corpo(c, z.object({ nome: z.string().trim().min(1).max(60) }))
@@ -1856,7 +2110,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.delete('/maquinas/:id', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'maquinas.gerenciar')
     const ws = c.get('workspace')
     const m = doWs(db.maquina(c.req.param('id')), ws)
     if (m.nuvem) {
@@ -1889,7 +2143,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.post('/maquinas/:id/reiniciar', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'maquinas.gerenciar')
     const ws = c.get('workspace')
     const m = doWs(db.maquina(c.req.param('id')), ws)
     if (!maquinas.ligada(m.id)) throw new ErroPedido(409, 'A máquina está desligada.')
@@ -1950,7 +2204,7 @@ export function criaApp(d: Dependencias) {
   w.get('/cofre', (c) => c.json(db.cofre(c.get('workspace').id)))
 
   w.post('/cofre', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'cofre.gerenciar')
     const ws = c.get('workspace')
     const b = await corpo(c, esquemaCofre)
     if (b.tipo === 'chave' && !/^[A-Z][A-Z0-9_]{0,63}$/.test(b.nome))
@@ -1974,7 +2228,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.patch('/cofre/:id', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'cofre.gerenciar')
     const ws = c.get('workspace')
     const it = doWs(db.itemCofre(c.req.param('id')), ws)
     const b = await corpo(c, esquemaCofre.omit({ tipo: true }).partial())
@@ -2008,7 +2262,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.delete('/cofre/:id', (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'cofre.gerenciar')
     const ws = c.get('workspace')
     const it = doWs(db.itemCofre(c.req.param('id')), ws)
     db.apagaItemCofre(it.id)
@@ -2087,7 +2341,7 @@ export function criaApp(d: Dependencias) {
   }
 
   w.post('/conexoes', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'apps.conectar')
     const ws = c.get('workspace')
     const b = await corpo(
       c,
@@ -2156,7 +2410,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.patch('/conexoes/:id', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'apps.conectar')
     const ws = c.get('workspace')
     const conexao = doWs(db.conexao(c.req.param('id')), ws)
     const b = await corpo(
@@ -2191,7 +2445,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.delete('/conexoes/:id', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'apps.conectar')
     const ws = c.get('workspace')
     const conexao = doWs(db.conexao(c.req.param('id')), ws)
     await apps.fecha(conexao.id)
@@ -2236,7 +2490,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.put('/segredos/:nome', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'chaves.ia')
     const ws = c.get('workspace')
     const n = c.req.param('nome')
     if (!SEGREDOS.includes(n as (typeof SEGREDOS)[number])) throw new ErroPedido(400, 'Segredo desconhecido.')
@@ -2255,26 +2509,413 @@ export function criaApp(d: Dependencias) {
   })
 
   w.delete('/segredos/:nome', async (c) => {
-    admin(c.get('cargo'))
+    exige(c, 'chaves.ia')
     const ws = c.get('workspace')
     db.apagaSegredo(ws.id, c.req.param('nome'))
     await carregaChaves(ws.id)
     return c.json({ ok: true })
   })
 
+  // ---- equipe: setores, cargos do time, mudanças em lote, mapa e uso por pessoa
+
+  const esquemaSetor = z.object({
+    nome: z.string().trim().min(1).max(40),
+    cor: z.enum(CORES_BROTO).default('violet'),
+    responsavelId: z.string().nullable().optional(),
+    substitutoId: z.string().nullable().optional(),
+    supervisorId: z.string().nullable().optional(),
+  })
+
+  const exigeSetor = (c: Context<{ Variables: Vars }>, s: Setor | null) => {
+    if (permissoes(c).has('equipe.organizar')) return
+    if (s && (s.responsavelId === c.get('pessoa').id || s.substitutoId === c.get('pessoa').id)) return
+    exige(c, 'equipe.organizar')
+  }
+
+  /** O supervisor do setor: todos os agentes do setor passam a responder a ele. */
+  const aplicaSupervisor = (ws: Workspace, s: Setor, antes: Id | null) => {
+    for (const a of db.agentes(ws.id)) {
+      if (a.setorId !== s.id) continue
+      let respondeA = a.respondeA
+      if (antes && respondeA === antes) respondeA = null
+      if (s.supervisorId && a.id !== s.supervisorId && !criaCiclo(a.id, s.supervisorId, db.agentes(ws.id)))
+        respondeA = s.supervisorId
+      if (respondeA !== a.respondeA) {
+        const novo = db.atualizaAgente(a.id, { respondeA })
+        if (novo) avisa(ws.id, { tipo: 'agente', agente: novo })
+      }
+    }
+  }
+
+  w.post('/setores', async (c) => {
+    const ws = c.get('workspace')
+    exige(c, 'equipe.organizar')
+    const b = await corpo(c, esquemaSetor.extend({ agentes: z.array(z.string()).max(500).default([]) }))
+    if (db.setores(ws.id).some((s) => s.nome.toLowerCase() === b.nome.toLowerCase()))
+      throw new ErroPedido(409, `Já existe o setor ${b.nome}.`)
+    const s = db.criaSetor(ws.id, {
+      nome: b.nome,
+      cor: b.cor,
+      responsavelId: b.responsavelId ?? c.get('pessoa').id,
+    })
+    for (const id of b.agentes) {
+      const a = db.agente(id)
+      if (a?.workspaceId !== ws.id) continue
+      const novo = db.atualizaAgente(a.id, { setorId: s.id })
+      if (novo) avisa(ws.id, { tipo: 'agente', agente: novo })
+    }
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'setor.criado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Criou o setor ${s.nome}`,
+      dados: { setorId: s.id },
+    })
+    avisa(ws.id, { tipo: 'setor', setor: s })
+    return c.json(s, 201)
+  })
+
+  w.patch('/setores/:id', async (c) => {
+    const ws = c.get('workspace')
+    const s = doWs(db.setor(c.req.param('id')), ws)
+    exigeSetor(c, s)
+    const b = await corpo(c, esquemaSetor.partial())
+    if (
+      b.nome &&
+      b.nome.toLowerCase() !== s.nome.toLowerCase() &&
+      db.setores(ws.id).some((x) => x.nome.toLowerCase() === b.nome?.toLowerCase())
+    )
+      throw new ErroPedido(409, `Já existe o setor ${b.nome}.`)
+    for (const k of ['responsavelId', 'substitutoId'] as const) {
+      const id = b[k]
+      if (id && !db.membro(ws.id, id)) throw new ErroPedido(400, 'Essa pessoa não está no time.')
+    }
+    if (b.supervisorId) doWs(db.agente(b.supervisorId), ws)
+    const novo = db.atualizaSetor(s.id, b) as Setor
+    if (b.supervisorId !== undefined && b.supervisorId !== s.supervisorId)
+      aplicaSupervisor(ws, novo, s.supervisorId)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'setor.alterado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Mudou ${Object.keys(b).join(', ')} do setor ${novo.nome}`,
+      dados: { setorId: s.id, antes: s },
+    })
+    avisa(ws.id, { tipo: 'setor', setor: novo })
+    return c.json(novo)
+  })
+
+  w.post('/setores/ordem', async (c) => {
+    const ws = c.get('workspace')
+    exige(c, 'equipe.organizar')
+    const b = await corpo(c, z.object({ ids: z.array(z.string()).max(200) }))
+    b.ids.forEach((id, i) => {
+      const s = db.setor(id)
+      if (s?.workspaceId !== ws.id) return
+      const novo = db.atualizaSetor(id, { ordem: i })
+      if (novo) avisa(ws.id, { tipo: 'setor', setor: novo })
+    })
+    return c.json(db.setores(ws.id))
+  })
+
+  w.delete('/setores/:id', (c) => {
+    const ws = c.get('workspace')
+    const s = doWs(db.setor(c.req.param('id')), ws)
+    exige(c, 'equipe.organizar')
+    const dele = db.agentes(ws.id).filter((a) => a.setorId === s.id)
+    db.apagaSetor(s.id)
+    for (const a of dele) {
+      const novo = db.agente(a.id)
+      if (novo) avisa(ws.id, { tipo: 'agente', agente: novo })
+    }
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'setor.apagado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Apagou o setor ${s.nome}`,
+      dados: { setor: s, agentes: dele.map((a) => a.id) },
+    })
+    avisa(ws.id, { tipo: 'setor', setor: s, removido: true })
+    return c.json({ ok: true })
+  })
+
+  /**
+   * Mudanças em lote nos agentes (setor, responsável, cérebro, pausa). Cada agente que a pessoa
+   * não gerencia fica como está e volta na lista de recusados, com o motivo.
+   */
+  w.post('/agentes/lote', async (c) => {
+    const ws = c.get('workspace')
+    const b = await corpo(
+      c,
+      z.object({
+        itens: z
+          .array(
+            z.object({
+              id: z.string(),
+              setorId: z.string().nullable().optional(),
+              responsavelId: z.string().nullable().optional(),
+              respondeA: z.string().nullable().optional(),
+              provedor: z.enum(['demo', 'anthropic', 'openai', 'ollama', 'claude-code']).optional(),
+              modelo: z.string().trim().min(1).max(120).optional(),
+              pausado: z.boolean().optional(),
+            }),
+          )
+          .min(1)
+          .max(500),
+      }),
+    )
+    const feitos: Agente[] = []
+    const recusados: { id: Id; nome: string; motivo: string }[] = []
+    const perms = permissoes(c)
+    for (const { id, ...m } of b.itens) {
+      const a = db.agente(id)
+      if (a?.workspaceId !== ws.id) continue
+      if (!gerenciaAgente(c.get('pessoa').id, a, perms)) {
+        recusados.push({ id, nome: a.nome, motivo: 'só quem cuida dele muda' })
+        continue
+      }
+      try {
+        validaOrganizacao(ws, a, m)
+      } catch (e) {
+        recusados.push({ id, nome: a.nome, motivo: (e as Error).message })
+        continue
+      }
+      const novo = db.atualizaAgente(a.id, m) as Agente
+      feitos.push(novo)
+      avisa(ws.id, { tipo: 'agente', agente: novo })
+    }
+    if (feitos.length)
+      db.registra({
+        workspaceId: ws.id,
+        tipo: 'agente.lote',
+        atorTipo: 'pessoa',
+        atorId: c.get('pessoa').id,
+        resumo: `Mudou ${feitos.length === 1 ? feitos[0]?.nome : `${feitos.length} agentes`} de uma vez`,
+        dados: {
+          agentes: feitos.map((a) => a.id),
+          campos: [...new Set(b.itens.flatMap((i) => Object.keys(i)))],
+        },
+      })
+    return c.json({ feitos, recusados })
+  })
+
+  // cargos criados pelo time
+  const esquemaCargo = z.object({
+    nome: z.string().trim().min(1).max(40),
+    cor: z.enum(CORES_BROTO).default('bleu'),
+    descricao: z.string().max(200).default(''),
+    permissoes: z.array(z.enum(TODAS_PERMISSOES as [Permissao, ...Permissao[]])).default([]),
+  })
+  const exigeDarPermissoes = (
+    c: Context<{ Variables: Vars }>,
+    novas: Permissao[],
+    antes: Permissao[] = [],
+  ) => {
+    const meus = permissoes(c)
+    const falta = novas.filter((p) => !antes.includes(p) && !meus.has(p))
+    if (falta.length) {
+      const nomes = falta.map((p) => PERMISSOES.find((x) => x.id === p)?.titulo.toLowerCase()).join(', ')
+      throw new ErroPedido(403, `Você não pode dar o que não tem: ${nomes}.`)
+    }
+  }
+
+  w.post('/cargos', async (c) => {
+    const ws = c.get('workspace')
+    exige(c, 'cargos.gerenciar')
+    const b = await corpo(c, esquemaCargo)
+    if (
+      ['dono', 'admin', 'membro', 'todos'].includes(b.nome.toLowerCase()) ||
+      db.cargosTime(ws.id).some((x) => x.nome.toLowerCase() === b.nome.toLowerCase())
+    )
+      throw new ErroPedido(409, `Já existe o cargo ${b.nome}.`)
+    exigeDarPermissoes(c, b.permissoes)
+    const ct = db.criaCargoTime(ws.id, b)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'cargo.criado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Criou o cargo ${ct.nome}`,
+      dados: { cargoId: ct.id },
+    })
+    avisa(ws.id, { tipo: 'cargoTime', cargo: ct })
+    return c.json(ct, 201)
+  })
+
+  w.patch('/cargos/:id', async (c) => {
+    const ws = c.get('workspace')
+    const ct = doWs(db.cargoTime(c.req.param('id')), ws)
+    exige(c, 'cargos.gerenciar')
+    const b = await corpo(c, esquemaCargo.partial())
+    if (
+      b.nome &&
+      b.nome.toLowerCase() !== ct.nome.toLowerCase() &&
+      db.cargosTime(ws.id).some((x) => x.nome.toLowerCase() === b.nome?.toLowerCase())
+    )
+      throw new ErroPedido(409, `Já existe o cargo ${b.nome}.`)
+    if (b.permissoes) exigeDarPermissoes(c, b.permissoes, ct.permissoes)
+    const novo = db.atualizaCargoTime(ct.id, b) as CargoTime
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'cargo.alterado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Mudou o cargo ${novo.nome}`,
+      dados: { cargoId: ct.id, antes: ct },
+    })
+    avisa(ws.id, { tipo: 'cargoTime', cargo: novo })
+    return c.json(novo)
+  })
+
+  w.delete('/cargos/:id', (c) => {
+    const ws = c.get('workspace')
+    const ct = doWs(db.cargoTime(c.req.param('id')), ws)
+    exige(c, 'cargos.gerenciar')
+    db.apagaCargoTime(ws.id, ct.id)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'cargo.apagado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Apagou o cargo ${ct.nome}`,
+      dados: { cargo: ct },
+    })
+    avisa(ws.id, { tipo: 'cargoTime', cargo: ct, removido: true })
+    avisa(ws.id, { tipo: 'membros' })
+    return c.json({ ok: true })
+  })
+
+  /** O mapa: cada canal com os agentes dele, e quem pediu ajuda a quem nas últimas 24 horas. */
+  w.get('/equipe/mapa', (c) => {
+    const ws = c.get('workspace')
+    const canais = db
+      .conversasDe(ws.id, c.get('pessoa').id)
+      .filter((x) => x.tipo === 'canal')
+      .map((x) => ({
+        id: x.id,
+        nome: x.nome,
+        agentes: db
+          .participantes(x.id)
+          .filter((p) => p.tipo === 'agente')
+          .map((p) => p.id),
+      }))
+    const ajudas = new Map<string, { de: Id; para: Id; vezes: number }>()
+    for (const e of db.eventos(ws.id, 500, { tipo: 'agente.chamou', desde: Date.now() - 86_400_000 })) {
+      const de = e.atorId
+      const para = typeof e.dados.para === 'string' ? e.dados.para : null
+      if (!de || !para) continue
+      const k = `${de}>${para}`
+      const atual = ajudas.get(k) ?? { de, para, vezes: 0 }
+      atual.vezes++
+      ajudas.set(k, atual)
+    }
+    return c.json({ canais, ajudas: [...ajudas.values()] })
+  })
+
+  /** Arrastar no mapa: põe o agente num canal (e tira de outro, se veio de lá). */
+  w.post('/equipe/mapa/mover', async (c) => {
+    const ws = c.get('workspace')
+    const b = await corpo(
+      c,
+      z.object({
+        agenteId: z.string(),
+        de: z.string().nullable().default(null),
+        para: z.string().nullable(),
+      }),
+    )
+    const a = doWs(db.agente(b.agenteId), ws)
+    const perms = permissoes(c)
+    if (!gerenciaAgente(c.get('pessoa').id, a, perms) && !perms.has('canais.gerenciar'))
+      throw new ErroPedido(403, `Só quem cuida de ${a.nome} muda os canais dele.`)
+    const de = b.de ? doWs(db.conversa(b.de), ws) : null
+    const para = b.para ? doWs(db.conversa(b.para), ws) : null
+    if (para) {
+      exigeNoCanal(c, para, 'chamar')
+      db.adicionaParticipante(para.id, { tipo: 'agente', id: a.id })
+    }
+    if (de && de.id !== para?.id) db.removeParticipante(de.id, { tipo: 'agente', id: a.id })
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'agente.canal',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: para
+        ? de
+          ? `Levou ${a.nome} de #${de.nome} para #${para.nome}`
+          : `Colocou ${a.nome} em #${para.nome}`
+        : `Tirou ${a.nome} de #${de?.nome ?? '?'}`,
+      dados: { agenteId: a.id, de: de?.id ?? null, para: para?.id ?? null },
+    })
+    for (const x of [de, para])
+      if (x) avisa(ws.id, { tipo: 'conversa', conversa: db.conversa(x.id) as Conversa })
+    return c.json({ ok: true })
+  })
+
+  /**
+   * Uso por pessoa no período: pedidos, gasto, agentes mais usados, de quantos cuida e quantos
+   * criou, com o limite de cada um. Sem "ver gastos de todos", só a própria linha.
+   */
+  w.get('/equipe/uso', (c) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
+    const dias = Number(c.req.query('dias') ?? 0)
+    const desde = dias > 0 ? Date.now() - Math.min(365, dias) * 86_400_000 : inicioDoMes()
+    const todos = permissoes(c).has('custos.ver')
+    const membros = db.membros(ws.id)
+    const agentes = db.agentes(ws.id, true)
+    const somados = somaUsoPorPessoa(db.execucoesDesde(ws.id, desde), precoDe(ws), donoDe)
+    const mesAtual = somaUsoPorPessoa(db.execucoesDesde(ws.id, inicioDoMes()), precoDe(ws), donoDe)
+    const pessoas = membros
+      .filter((m) => todos || m.id === p.id)
+      .map((m) => {
+        const u = somados.find((x) => x.pessoaId === m.id)
+        const lim = limiteDe(m, ws.ajustes.limites)
+        return {
+          pessoaId: m.id,
+          pedidos: u?.pedidos ?? 0,
+          gasto: u?.gasto ?? 0,
+          gastoMes: mesAtual.find((x) => x.pessoaId === m.id)?.gasto ?? 0,
+          agentes: u?.agentes.slice(0, 5) ?? [],
+          limite: lim.valor,
+          origem: lim.origem,
+          cuidaDe: agentes.filter((a) => !a.arquivado && a.responsavelId === m.id).map((a) => a.id),
+          criou: agentes.filter((a) => a.criadoPor === m.id).length,
+        }
+      })
+    const agora = db
+      .execucoes(ws.id, { estados: ['rodando', 'esperando', 'na_fila'], limite: 50 })
+      .filter((e) => todos || e.pessoaId === p.id)
+      .map((e) => ({
+        id: e.id,
+        agenteId: e.agenteId,
+        pessoaId: e.pessoaId,
+        titulo: e.titulo,
+        estado: e.estado,
+        conversaId: e.conversaId,
+        desde: e.criadoEm,
+      }))
+    return c.json({ desde, todos, pessoas, agora })
+  })
+
   // ---- uso e auditoria
 
   w.get('/uso', (c) => {
+    exige(c, 'custos.ver')
     const dias = Math.min(90, Number(c.req.query('dias') ?? 7) || 7)
     return c.json(db.uso(c.get('workspace').id, Date.now() - dias * 86_400_000))
   })
 
   w.get('/uso/diario', (c) => {
+    exige(c, 'custos.ver')
     const dias = Math.min(90, Number(c.req.query('dias') ?? 30) || 30)
     return c.json(db.usoDiario(c.get('workspace').id, Date.now() - dias * 86_400_000))
   })
 
   w.get('/auditoria', (c) => {
+    exige(c, 'auditoria.ver')
     const q = (k: string) => c.req.query(k)
     const num = (k: string) => (q(k) ? Number(q(k)) || undefined : undefined)
     return c.json(

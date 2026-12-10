@@ -6,6 +6,7 @@ import {
   type AjustesWorkspace,
   type Aprovacao,
   type Cargo,
+  type CargoTime,
   type ComentarioTarefa,
   type Conexao,
   type Conversa,
@@ -15,24 +16,31 @@ import {
   type EstadoExecucao,
   type EstadoTarefa,
   type Evento,
+  type ExcecaoCanal,
   type Execucao,
   type Habilidade,
   type Id,
   type Idioma,
   type ItemCofre,
+  LIMITES_PADRAO,
   type Maquina,
+  type MembroEquipe,
   type Memoria,
   type Mensagem,
   type PaginaWiki,
   type Parte,
   type Participante,
   type Passo,
+  type Permissao,
   type Pessoa,
   PREFERENCIAS_PADRAO,
   type Preferencias,
   type Prioridade,
+  QUEM_FALA_PADRAO,
+  type QuemFala,
   type Rotina,
   type Sessao,
+  type Setor,
   type Tarefa,
   type Workspace,
 } from '@broto/tipos'
@@ -63,7 +71,32 @@ const paraWorkspace = (l: Linha): Workspace => ({
   id: s(l.id),
   nome: s(l.nome),
   criadoEm: n(l.criado_em),
-  ajustes: { ...AJUSTES_PADRAO, ...json<Partial<AjustesWorkspace>>(l.ajustes, {}) },
+  ajustes: (() => {
+    const a = { ...AJUSTES_PADRAO, ...json<Partial<AjustesWorkspace>>(l.ajustes, {}) }
+    return { ...a, limites: { ...LIMITES_PADRAO, ...a.limites } }
+  })(),
+})
+
+const paraSetor = (l: Linha): Setor => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  nome: s(l.nome),
+  cor: s(l.cor),
+  responsavelId: ou(l.responsavel_id),
+  substitutoId: ou(l.substituto_id),
+  supervisorId: ou(l.supervisor_id),
+  ordem: n(l.ordem),
+  criadoEm: n(l.criado_em),
+})
+
+const paraCargoTime = (l: Linha): CargoTime => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  nome: s(l.nome),
+  cor: s(l.cor),
+  descricao: s(l.descricao),
+  permissoes: json<Permissao[]>(l.permissoes, []),
+  criadoEm: n(l.criado_em),
 })
 
 const paraAgente = (l: Linha): Agente => ({
@@ -84,6 +117,10 @@ const paraAgente = (l: Linha): Agente => ({
   estadoDesde: n(l.estado_desde),
   atividade: s(l.atividade),
   responsavelId: ou(l.responsavel_id),
+  setorId: ou(l.setor_id),
+  respondeA: ou(l.responde_a),
+  quemFala: { ...QUEM_FALA_PADRAO, ...json<Partial<QuemFala>>(l.quem_fala, {}) },
+  criadoPor: ou(l.criado_por),
   maquinaId: ou(l.maquina_id),
   pausado: Boolean(l.pausado),
   limiteMensal: l.limite_mensal === null || l.limite_mensal === undefined ? null : Number(l.limite_mensal),
@@ -99,6 +136,7 @@ const paraConversa = (l: Linha): Conversa => ({
   nome: s(l.nome),
   descricao: s(l.descricao),
   agenteId: ou(l.agente_id),
+  permissoes: json<ExcecaoCanal[]>(l.permissoes, []),
   criadoEm: n(l.criado_em),
   ...(l.nao_lidas !== undefined ? { naoLidas: n(l.nao_lidas) } : {}),
   ...(l.ultima_em !== undefined ? { ultimaEm: n(l.ultima_em) } : {}),
@@ -137,6 +175,7 @@ const paraExecucao = (l: Linha): Execucao => ({
   threadId: ou(l.thread_id),
   tarefaId: ou(l.tarefa_id),
   rotinaId: ou(l.rotina_id),
+  pessoaId: ou(l.pessoa_id),
   pedido: s(l.pedido),
   titulo: s(l.titulo),
   estado: s(l.estado) as EstadoExecucao,
@@ -606,7 +645,13 @@ export class Banco {
         JSON.stringify(w.ajustes),
         w.criadoEm,
       )
-      this.roda('INSERT INTO membros VALUES (?, ?, ?, ?)', w.id, donoId, 'dono', w.criadoEm)
+      this.roda(
+        'INSERT INTO membros (workspace_id, pessoa_id, cargo, criado_em) VALUES (?, ?, ?, ?)',
+        w.id,
+        donoId,
+        'dono',
+        w.criadoEm,
+      )
     })()
     return w
   }
@@ -645,15 +690,167 @@ export class Banco {
     return this.workspace(id)
   }
 
-  membros(workspaceId: Id) {
+  membros(workspaceId: Id): MembroEquipe[] {
     return this.todos(
-      'SELECT p.id, p.nome, p.email, m.cargo FROM membros m JOIN pessoas p ON p.id = m.pessoa_id WHERE m.workspace_id = ? ORDER BY p.nome',
+      'SELECT p.id, p.nome, p.email, m.cargo, m.cargos FROM membros m JOIN pessoas p ON p.id = m.pessoa_id WHERE m.workspace_id = ? ORDER BY p.nome',
       workspaceId,
-    ).map((l) => ({ id: s(l.id), nome: s(l.nome), email: s(l.email), cargo: s(l.cargo) as Cargo }))
+    ).map((l) => ({
+      id: s(l.id),
+      nome: s(l.nome),
+      email: s(l.email),
+      cargo: s(l.cargo) as Cargo,
+      cargos: json<Id[]>(l.cargos, []),
+    }))
+  }
+
+  membro(workspaceId: Id, pessoaId: Id): MembroEquipe | null {
+    return this.membros(workspaceId).find((m) => m.id === pessoaId) ?? null
+  }
+
+  /** Os cargos do time que a pessoa tem. */
+  mudaCargosDoMembro(workspaceId: Id, pessoaId: Id, cargos: Id[]) {
+    this.roda(
+      'UPDATE membros SET cargos = ? WHERE workspace_id = ? AND pessoa_id = ?',
+      JSON.stringify([...new Set(cargos)]),
+      workspaceId,
+      pessoaId,
+    )
+  }
+
+  // ---- cargos do time
+
+  cargosTime(workspaceId: Id): CargoTime[] {
+    return this.todos('SELECT * FROM cargos_time WHERE workspace_id = ? ORDER BY criado_em', workspaceId).map(
+      paraCargoTime,
+    )
+  }
+
+  cargoTime(id: Id): CargoTime | null {
+    const l = this.um('SELECT * FROM cargos_time WHERE id = ?', id)
+    return l ? paraCargoTime(l) : null
+  }
+
+  criaCargoTime(workspaceId: Id, d: Pick<CargoTime, 'nome' | 'cor' | 'descricao' | 'permissoes'>): CargoTime {
+    const id = novoId()
+    this.roda(
+      'INSERT INTO cargos_time (id, workspace_id, nome, cor, descricao, permissoes, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      id,
+      workspaceId,
+      d.nome.trim(),
+      d.cor,
+      d.descricao,
+      JSON.stringify(d.permissoes),
+      Date.now(),
+    )
+    return this.cargoTime(id) as CargoTime
+  }
+
+  atualizaCargoTime(id: Id, d: Partial<Pick<CargoTime, 'nome' | 'cor' | 'descricao' | 'permissoes'>>) {
+    const c = this.cargoTime(id)
+    if (!c) return null
+    this.roda(
+      'UPDATE cargos_time SET nome = ?, cor = ?, descricao = ?, permissoes = ? WHERE id = ?',
+      d.nome?.trim() || c.nome,
+      d.cor ?? c.cor,
+      d.descricao ?? c.descricao,
+      JSON.stringify(d.permissoes ?? c.permissoes),
+      id,
+    )
+    return this.cargoTime(id)
+  }
+
+  /** Apaga o cargo e tira ele de quem tinha. */
+  apagaCargoTime(workspaceId: Id, id: Id) {
+    for (const m of this.membros(workspaceId))
+      if (m.cargos.includes(id))
+        this.mudaCargosDoMembro(
+          workspaceId,
+          m.id,
+          m.cargos.filter((x) => x !== id),
+        )
+    this.roda('DELETE FROM cargos_time WHERE id = ?', id)
+  }
+
+  // ---- setores
+
+  setores(workspaceId: Id): Setor[] {
+    return this.todos(
+      'SELECT * FROM setores WHERE workspace_id = ? ORDER BY ordem, criado_em',
+      workspaceId,
+    ).map(paraSetor)
+  }
+
+  setor(id: Id): Setor | null {
+    const l = this.um('SELECT * FROM setores WHERE id = ?', id)
+    return l ? paraSetor(l) : null
+  }
+
+  criaSetor(workspaceId: Id, d: Pick<Setor, 'nome' | 'cor'> & Partial<Pick<Setor, 'responsavelId'>>): Setor {
+    const id = novoId()
+    const ordem = n(
+      this.um('SELECT coalesce(max(ordem), -1) + 1 AS o FROM setores WHERE workspace_id = ?', workspaceId)?.o,
+    )
+    this.roda(
+      'INSERT INTO setores (id, workspace_id, nome, cor, responsavel_id, ordem, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      id,
+      workspaceId,
+      d.nome.trim(),
+      d.cor,
+      d.responsavelId ?? null,
+      ordem,
+      Date.now(),
+    )
+    return this.setor(id) as Setor
+  }
+
+  atualizaSetor(
+    id: Id,
+    d: Partial<Pick<Setor, 'nome' | 'cor' | 'responsavelId' | 'substitutoId' | 'supervisorId' | 'ordem'>>,
+  ) {
+    const st = this.setor(id)
+    if (!st) return null
+    const v = { ...st, ...d }
+    this.roda(
+      'UPDATE setores SET nome = ?, cor = ?, responsavel_id = ?, substituto_id = ?, supervisor_id = ?, ordem = ? WHERE id = ?',
+      v.nome.trim() || st.nome,
+      v.cor,
+      v.responsavelId,
+      v.substitutoId,
+      v.supervisorId,
+      v.ordem,
+      id,
+    )
+    return this.setor(id)
+  }
+
+  /** Apaga o setor: os agentes dele ficam sem setor. */
+  apagaSetor(id: Id) {
+    this.roda('UPDATE agentes SET setor_id = NULL WHERE setor_id = ?', id)
+    this.roda('DELETE FROM setores WHERE id = ?', id)
+  }
+
+  /** Execuções do mês com quem pediu, para somar o uso por pessoa. */
+  execucoesDesde(workspaceId: Id, desde: number) {
+    return this.todos(
+      'SELECT agente_id, pessoa_id, tokens_entrada, tokens_saida FROM execucoes WHERE workspace_id = ? AND criado_em >= ?',
+      workspaceId,
+      desde,
+    ).map((l) => ({
+      agenteId: s(l.agente_id),
+      pessoaId: ou<Id>(l.pessoa_id),
+      tokensEntrada: n(l.tokens_entrada),
+      tokensSaida: n(l.tokens_saida),
+    }))
   }
 
   adicionaMembro(workspaceId: Id, pessoaId: Id, cargo: Cargo) {
-    this.roda('INSERT OR IGNORE INTO membros VALUES (?, ?, ?, ?)', workspaceId, pessoaId, cargo, Date.now())
+    this.roda(
+      'INSERT OR IGNORE INTO membros (workspace_id, pessoa_id, cargo, criado_em) VALUES (?, ?, ?, ?)',
+      workspaceId,
+      pessoaId,
+      cargo,
+      Date.now(),
+    )
   }
 
   mudaCargo(workspaceId: Id, pessoaId: Id, cargo: Cargo) {
@@ -678,13 +875,19 @@ export class Banco {
   criaAgente(
     workspaceId: Id,
     d: Pick<Agente, 'nome' | 'funcao' | 'cor' | 'instrucoes' | 'provedor' | 'modelo'> &
-      Partial<Pick<Agente, 'expressao' | 'esforco' | 'acessos' | 'responsavelId' | 'reserva'>>,
+      Partial<
+        Pick<
+          Agente,
+          'expressao' | 'esforco' | 'acessos' | 'responsavelId' | 'reserva' | 'setorId' | 'criadoPor'
+        >
+      >,
   ): Agente {
     const id = novoId()
     const agora = Date.now()
     this.roda(
       `INSERT INTO agentes (id, workspace_id, nome, funcao, cor, instrucoes, provedor, modelo, esforco, acessos,
-        estado, estado_desde, responsavel_id, criado_em, reserva, expressao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'parado', ?, ?, ?, ?, ?)`,
+        estado, estado_desde, responsavel_id, criado_em, reserva, expressao, setor_id, criado_por)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'parado', ?, ?, ?, ?, ?, ?, ?)`,
       id,
       workspaceId,
       d.nome.trim(),
@@ -700,6 +903,8 @@ export class Banco {
       agora,
       d.reserva ? JSON.stringify(d.reserva) : null,
       d.expressao ?? 'neutre',
+      d.setorId ?? null,
+      d.criadoPor ?? d.responsavelId ?? null,
     )
     return this.agente(id) as Agente
   }
@@ -742,6 +947,9 @@ export class Banco {
       estadoDesde: 'estado_desde',
       atividade: 'atividade',
       responsavelId: 'responsavel_id',
+      setorId: 'setor_id',
+      respondeA: 'responde_a',
+      quemFala: 'quem_fala',
       maquinaId: 'maquina_id',
       pausado: 'pausado',
       limiteMensal: 'limite_mensal',
@@ -793,7 +1001,7 @@ export class Banco {
     }
     this.sql.transaction(() => {
       this.roda(
-        'INSERT INTO conversas VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO conversas (id, workspace_id, tipo, nome, descricao, agente_id, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)',
         c.id,
         workspaceId,
         tipo,
@@ -879,13 +1087,14 @@ export class Banco {
     )
   }
 
-  atualizaConversa(id: Id, d: { nome?: string; descricao?: string }) {
+  atualizaConversa(id: Id, d: { nome?: string; descricao?: string; permissoes?: ExcecaoCanal[] }) {
     const c = this.conversa(id)
     if (!c) return null
     this.roda(
-      'UPDATE conversas SET nome = ?, descricao = ? WHERE id = ?',
+      'UPDATE conversas SET nome = ?, descricao = ?, permissoes = ? WHERE id = ?',
       d.nome?.trim() || c.nome,
       d.descricao ?? c.descricao,
+      JSON.stringify(d.permissoes ?? c.permissoes ?? []),
       id,
     )
     return this.conversa(id)
@@ -1005,13 +1214,18 @@ export class Banco {
 
   criaExecucao(
     d: Pick<Execucao, 'workspaceId' | 'agenteId' | 'pedido'> &
-      Partial<Pick<Execucao, 'conversaId' | 'threadId' | 'tarefaId' | 'rotinaId' | 'titulo'>>,
+      Partial<Pick<Execucao, 'conversaId' | 'threadId' | 'tarefaId' | 'rotinaId' | 'titulo' | 'pessoaId'>>,
   ): Execucao {
     const id = novoId()
     const agora = Date.now()
+    // sem quem pediu (rotina, retorno): conta para quem cuida do agente
+    const pessoaId =
+      d.pessoaId ??
+      (this.um('SELECT responsavel_id FROM agentes WHERE id = ?', d.agenteId)?.responsavel_id as Id | null) ??
+      null
     this.roda(
-      `INSERT INTO execucoes (id, workspace_id, agente_id, conversa_id, thread_id, tarefa_id, rotina_id, pedido, titulo, estado, criado_em, atualizado_em)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'na_fila', ?, ?)`,
+      `INSERT INTO execucoes (id, workspace_id, agente_id, conversa_id, thread_id, tarefa_id, rotina_id, pedido, titulo, estado, criado_em, atualizado_em, pessoa_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'na_fila', ?, ?, ?)`,
       id,
       d.workspaceId,
       d.agenteId,
@@ -1023,6 +1237,7 @@ export class Banco {
       d.titulo ?? d.pedido.slice(0, 80),
       agora,
       agora,
+      pessoaId,
     )
     return this.execucao(id) as Execucao
   }

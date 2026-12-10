@@ -15,3 +15,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0009](0009-molde-do-gerenciador-local.md) | A interface no molde do Gerenciador Local |
 | [0010](0010-maquinas-cofre-e-onde-roda.md) | Máquinas dos agentes, cofre e onde o broto.chat roda |
 | [0011](0011-segredo-na-conversa-navegador-nuvem-e-cli.md) | Segredo pedido na conversa, navegador por dentro, VPS na nuvem e o comando broto |
+| [0012](0012-equipe-cargos-e-governanca.md) | Equipe, cargos próprios e governança |

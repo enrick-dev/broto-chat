@@ -3,6 +3,17 @@
  * nada aqui importa Bun, Node ou o DOM.
  */
 
+import {
+  type CargoTime,
+  type ExcecaoCanal,
+  LIMITES_PADRAO,
+  type LimitesPessoa,
+  PERMISSOES_TODOS_PADRAO,
+  type Permissao,
+  type QuemFala,
+  type Setor,
+} from './equipe'
+
 export type Id = string
 
 export interface Pessoa {
@@ -94,6 +105,10 @@ export interface AjustesWorkspace {
   tetoMensal: number | null
   /** preço por milhão de tokens dos modelos que o broto.chat não conhece (US$) */
   precos: Record<string, { entrada: number; saida: number }>
+  /** o que todo membro pode (o cargo base "Todos") */
+  permissoesTodos: Permissao[]
+  /** quanto cada pessoa pode gastar por mês */
+  limites: LimitesPessoa
 }
 
 export const AJUSTES_PADRAO: AjustesWorkspace = {
@@ -105,6 +120,8 @@ export const AJUSTES_PADRAO: AjustesWorkspace = {
   cerebroPadrao: null,
   tetoMensal: null,
   precos: {},
+  permissoesTodos: PERMISSOES_TODOS_PADRAO,
+  limites: LIMITES_PADRAO,
 }
 
 /** Estado de um agente: é o estado que o Broto anima. */
@@ -197,7 +214,16 @@ export interface Agente {
   estadoDesde: number
   /** o que está fazendo agora, em uma linha */
   atividade: string
+  /** a pessoa que cuida dele: recebe os pedidos de ok e os avisos de gasto */
   responsavelId: Id | null
+  /** o setor (área) do agente; null: sem setor */
+  setorId: Id | null
+  /** o agente a quem este presta contas (só organização, não dá permissão) */
+  respondeA: Id | null
+  /** quem pode conversar com ele */
+  quemFala: QuemFala
+  /** quem criou */
+  criadoPor: Id | null
   /** a máquina onde ele trabalha (tela, navegador, comandos); null: só a pasta no servidor */
   maquinaId: Id | null
   /** pausado: não responde nem roda rotinas até voltar */
@@ -220,6 +246,8 @@ export interface Conversa {
   descricao: string
   /** numa conversa direta com agente, o agente */
   agenteId: Id | null
+  /** exceções de permissão neste canal (por cargo, pessoa ou todos) */
+  permissoes?: ExcecaoCanal[]
   criadoEm: number
   naoLidas?: number
   ultimaEm?: number
@@ -270,6 +298,8 @@ export interface Execucao {
   threadId: Id | null
   tarefaId: Id | null
   rotinaId: Id | null
+  /** a pessoa por quem o trabalho conta (quem pediu; rotinas: quem cuida do agente) */
+  pessoaId: Id | null
   pedido: string
   titulo: string
   estado: EstadoExecucao
@@ -693,6 +723,9 @@ export type Aviso =
   | { tipo: 'maquina'; maquina: Maquina; removida?: boolean }
   | { tipo: 'tela'; tela: EstadoTela }
   | { tipo: 'cofre'; item: ItemCofre; removido?: boolean }
+  | { tipo: 'setor'; setor: Setor; removido?: boolean }
+  | { tipo: 'cargoTime'; cargo: CargoTime; removido?: boolean }
+  | { tipo: 'membros' }
 
 /**
  * Preço de tabela por milhão de tokens (entrada, saída), em dólares, da página de preços da
@@ -827,4 +860,5 @@ export const HABILIDADES_PRONTAS: Pick<Habilidade, 'nome' | 'titulo' | 'descrica
 ]
 
 export * from './caixa'
+export * from './equipe'
 export * from './maquina'
