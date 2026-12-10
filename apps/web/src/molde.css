@@ -1962,15 +1962,15 @@ button.painel-linha {
 }
 
 /* ---- celular: uma coluna, trilho vira barra embaixo, lista por cima */
-.so-celular {
-  display: none !important;
+.so-celular.so-celular {
+  display: none;
 }
 @media (max-width: 63.99rem) {
-  .so-largo {
-    display: none !important;
+  .so-largo.so-largo {
+    display: none;
   }
-  .so-celular {
-    display: inline-flex !important;
+  .so-celular.so-celular {
+    display: inline-flex;
   }
   .app {
     grid-template-columns: minmax(0, 1fr);
@@ -2261,6 +2261,7 @@ button.painel-linha {
   inset: 0;
 }
 .tela-vnc > div {
+  /* biome-ignore lint/complexity/noImportantStyles: o noVNC põe o fundo em style inline */
   background: transparent !important;
 }
 .tela-aviso {
