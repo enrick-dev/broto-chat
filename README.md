@@ -11,7 +11,14 @@ como companheiro que mostra, sem texto, o que cada agente está fazendo.
   ferramenta; toda ação fica na auditoria.
 - **Sozinho na hora certa:** rotinas com cron e retornos marcados ("me lembre às 18h").
 - **Qualquer cérebro:** Anthropic, OpenAI ou compatível, Ollama (sem nuvem), Claude Code local,
-  ou o modo demonstração, que funciona sem chave nenhuma.
+  ou o modo demonstração, que funciona sem chave nenhuma. Cada agente pode ter um cérebro de
+  reserva, que entra quando o principal falha.
+- **Memória e habilidades:** cada agente guarda o que você pede para lembrar (e você edita ou
+  apaga); habilidades são passos salvos que qualquer um chama com `/nome` ou usa numa rotina.
+- **Agente principal:** responde no Início e resume o que o time fez ("o que há de novo?").
+- **Gatilhos:** rotinas rodam num horário ou quando alguém chama o endereço delas (webhook).
+- **Biblioteca, Loja e custo:** arquivos entregues com fixados no topo, agentes e habilidades
+  prontos, e uso com custo estimado por agente e por dia.
 
 ## Rodar
 
