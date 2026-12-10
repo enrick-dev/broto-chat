@@ -35,3 +35,7 @@ const encerra = async () => {
 }
 process.on('SIGINT', encerra)
 process.on('SIGTERM', encerra)
+if (!c.TRUST_PROXY && c.PUBLIC_URL.startsWith('https://'))
+  console.warn(
+    'Aviso: o endereço é https mas TRUST_PROXY está desligado. Atrás de funnel ou proxy, ligue TRUST_PROXY=true; senão o limite de tentativas conta todo mundo como um só IP.',
+  )
