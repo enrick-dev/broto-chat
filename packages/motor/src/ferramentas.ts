@@ -367,7 +367,16 @@ export const FERRAMENTAS: Ferramenta[] = [
         agenteId: alvo.id,
         conversaId: ctx.execucao.conversaId,
         threadId: ctx.execucao.threadId,
+        pessoaId: ctx.execucao.pessoaId,
         pedido: `${ctx.agente.nome} pediu: ${texto(a.pedido)}`,
+      })
+      ctx.db.registra({
+        workspaceId: ctx.agente.workspaceId,
+        tipo: 'agente.chamou',
+        atorTipo: 'agente',
+        atorId: ctx.agente.id,
+        resumo: `${ctx.agente.nome} pediu ajuda a ${alvo.nome}`,
+        dados: { para: alvo.id, execucaoId: e.id },
       })
       ctx.enfileira(e)
       return `${alvo.nome} vai cuidar disso e responder aqui.`

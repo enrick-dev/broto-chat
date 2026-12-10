@@ -328,4 +328,36 @@ export const MIGRACOES: string[] = [
     PRIMARY KEY (workspace_id, pessoa_id)
   );
   `,
+  `
+  ALTER TABLE agentes ADD COLUMN setor_id TEXT;
+  ALTER TABLE agentes ADD COLUMN responde_a TEXT;
+  ALTER TABLE agentes ADD COLUMN quem_fala TEXT;
+  ALTER TABLE agentes ADD COLUMN criado_por TEXT;
+  ALTER TABLE execucoes ADD COLUMN pessoa_id TEXT;
+  ALTER TABLE membros ADD COLUMN cargos TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE conversas ADD COLUMN permissoes TEXT NOT NULL DEFAULT '[]';
+  UPDATE agentes SET criado_por = responsavel_id;
+  CREATE INDEX execucoes_pessoa ON execucoes (workspace_id, pessoa_id, criado_em);
+  CREATE TABLE setores (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    cor TEXT NOT NULL DEFAULT 'violet',
+    responsavel_id TEXT,
+    substituto_id TEXT,
+    supervisor_id TEXT,
+    ordem INTEGER NOT NULL DEFAULT 0,
+    criado_em INTEGER NOT NULL
+  );
+  CREATE TABLE cargos_time (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    cor TEXT NOT NULL DEFAULT 'bleu',
+    descricao TEXT NOT NULL DEFAULT '',
+    permissoes TEXT NOT NULL DEFAULT '[]',
+    criado_em INTEGER NOT NULL,
+    UNIQUE (workspace_id, nome)
+  );
+  `,
 ]
