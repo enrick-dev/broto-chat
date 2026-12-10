@@ -17,3 +17,6 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0011](0011-segredo-na-conversa-navegador-nuvem-e-cli.md) | Segredo pedido na conversa, navegador por dentro, VPS na nuvem e o comando broto |
 | [0012](0012-equipe-cargos-e-governanca.md) | Equipe, cargos próprios e governança |
 | [0013](0013-cerebro-do-time.md) | Cérebro do time: notas com tipo, regras por empresa e leitura barata |
+| [0014](0014-autonomia-em-camadas.md) | Autonomia em camadas: modo, regras por categoria e teto |
+| [0015](0015-comunicacao-entre-agentes-e-memoria.md) | Pedidos entre agentes com ciclo de vida, resiliência e memória de conversa |
+| [0016](0016-escala-de-empresa-visibilidade-e-sso.md) | Escala de empresa: visibilidade por escopo e SSO por OIDC |

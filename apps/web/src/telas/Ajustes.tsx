@@ -2,6 +2,7 @@ import {
   type AjustesWorkspace,
   custo,
   type Evento,
+  nomeModo,
   type Permissao,
   type Provedor,
   temPreco,
@@ -18,9 +19,11 @@ import { nomeDoModelo } from '../ui/Modelo'
 import { opcaoAgente } from '../ui/opcoes'
 import { PaginaComNav } from '../ui/Pagina'
 import { AppsSecao } from './Apps'
+import { AutonomiaSecao } from './AutonomiaSecao'
 import { AvatarPessoa, ContaSecao, Linha, NotificacoesSecao, PessoasSecao, WorkspaceSecao } from './Conta'
 import { CargosSecao } from './equipe/Cargos'
 import { CofreSecao, MaquinasSecao } from './Maquinas'
+import { SsoSecao } from './SsoSecao'
 
 const GRUPOS: { titulo?: string; itens: [string, string, string][] }[] = [
   {
@@ -34,6 +37,7 @@ const GRUPOS: { titulo?: string; itens: [string, string, string][] }[] = [
     titulo: 'Agentes',
     itens: [
       ['geral', 'Geral', 'ajustes'],
+      ['autonomia', 'Autonomia', 'escudo'],
       ['provedores', 'Provedores de IA', 'ia'],
       ['apps', 'Apps conectados', 'tomada'],
       ['maquinas', 'Máquinas', 'computador'],
@@ -46,6 +50,7 @@ const GRUPOS: { titulo?: string; itens: [string, string, string][] }[] = [
     itens: [
       ['pessoas', 'Pessoas', 'pessoas'],
       ['cargos', 'Cargos', 'escudo'],
+      ['sso', 'Login e SSO', 'cadeado'],
       ['auditoria', 'Auditoria', 'historico'],
       ['workspace', 'Workspace', 'grade'],
     ],
@@ -88,6 +93,7 @@ export function Ajustes({ secao, raiz = false }: { secao: string; raiz?: boolean
         {secao === 'conta' && <ContaSecao />}
         {secao === 'notificacoes' && <NotificacoesSecao />}
         {secao === 'geral' && <Geral />}
+        {secao === 'autonomia' && <AutonomiaSecao />}
         {secao === 'provedores' && <ProvedoresSecao />}
         {secao === 'apps' && <AppsSecao />}
         {secao === 'maquinas' && <MaquinasSecao />}
@@ -95,6 +101,7 @@ export function Ajustes({ secao, raiz = false }: { secao: string; raiz?: boolean
         {secao === 'uso' && pode('uso') && <Uso />}
         {secao === 'pessoas' && <PessoasSecao />}
         {secao === 'cargos' && <CargosSecao />}
+        {secao === 'sso' && <SsoSecao />}
         {secao === 'auditoria' && pode('auditoria') && <Auditoria />}
         {secao === 'workspace' && <WorkspaceSecao />}
       </div>
@@ -207,18 +214,11 @@ function Geral() {
       <section className="grupo-ajustes">
         <h3>Agentes</h3>
         <div className="lista-ajustes">
-          <Linha titulo="Aprovações" texto="O que pede o seu ok antes de acontecer.">
-            <Escolha<AjustesWorkspace['aprovacoes']>
-              rotulo="Aprovações"
-              desativado={!pode}
-              valor={ws.ajustes.aprovacoes}
-              opcoes={[
-                { valor: 'arriscado', rotulo: 'Só o arriscado', sub: 'Rodar comandos e enviar dados' },
-                { valor: 'escrita', rotulo: 'Tudo o que escreve', sub: 'Qualquer mudança pede o seu ok' },
-                { valor: 'nada', rotulo: 'Nada', sub: 'Os agentes seguem sozinhos' },
-              ]}
-              muda={(v) => ajusta({ ajustes: { aprovacoes: v } })}
-            />
+          <Linha titulo="Autonomia" texto="Quanto os agentes fazem sozinhos e o que pede o seu ok.">
+            <button type="button" className="link-botao" onClick={() => vai(`/w/${ws.id}/ajustes/autonomia`)}>
+              {nomeModo(ws.ajustes.autonomia.modo)} · {ws.ajustes.autonomia.regras.length} regras
+              <Icone nome="direita" tamanho={13} />
+            </button>
           </Linha>
           <Linha
             titulo="Como os agentes falam com você"

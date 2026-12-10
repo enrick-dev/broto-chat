@@ -1,11 +1,21 @@
-import { type Cargo, type Convite, IDIOMAS, type Idioma, type Preferencias, type Sessao } from '@broto/tipos'
+import {
+  type Cargo,
+  type Convite,
+  ESCOPOS,
+  type Escopo,
+  IDIOMAS,
+  type Idioma,
+  type Preferencias,
+  type Sessao,
+} from '@broto/tipos'
 import { useEffect, useState } from 'react'
 import { api, type Membro } from '../api'
 import { vai } from '../rota'
-import { fechaWorkspace, muda, mudaPrefs, useEstado } from '../store'
-import { Botao, Etiqueta, Interruptor, iniciais, quando } from '../ui/base'
+import { fechaWorkspace, muda, mudaPrefs, recarrega, useEstado } from '../store'
+import { Botao, Etiqueta, Interruptor, iniciais, quando, Segmentado } from '../ui/base'
 import { Escolha, HoraEscolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
+import { Modal } from '../ui/Modal'
 
 /** Uma linha de ajuste: título e explicação à esquerda, o controle à direita. */
 export function Linha({
@@ -592,6 +602,8 @@ export function PessoasSecao() {
   const [erro, setErro] = useState('')
   const [tirar, setTirar] = useState<string | null>(null)
   const [copiado, setCopiado] = useState(false)
+  const [busca, setBusca] = useState('')
+  const [visao, setVisao] = useState<Membro | null>(null)
   const carrega = () =>
     api
       .pessoas(ws)
@@ -677,81 +689,140 @@ export function PessoasSecao() {
         </section>
       )}
       <section className="grupo-ajustes">
-        <h3>No time · {dados.membros.length}</h3>
+        <h3>O que cada pessoa vê</h3>
+        <p className="discreto pequeno">
+          Em times grandes, cada um vê os setores de que faz parte. Donos, admins e quem tem “Ver todo o time”
+          sempre veem tudo. Ver não é poder: o que cada um faz continua nos cargos.
+        </p>
+        <Segmentado
+          rotulo="O que um membro vê por padrão"
+          valor={painel.workspace.ajustes.visibilidade}
+          muda={async (v) => {
+            if (!painel.permissoes.includes('workspace.ajustes')) return
+            setErro('')
+            try {
+              await api.ajusta(ws, { ajustes: { visibilidade: v } })
+              await recarrega()
+            } catch (x) {
+              setErro((x as Error).message)
+            }
+          }}
+          opcoes={ESCOPOS.map((e) => ({ valor: e.id, texto: e.nome }))}
+        />
+      </section>
+      <section className="grupo-ajustes">
+        <div className="linha">
+          <h3>No time · {dados.membros.length}</h3>
+          <span className="espaco" />
+          {dados.membros.length > 6 && (
+            <input
+              type="search"
+              className="busca-pessoas"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Buscar por nome ou e-mail"
+              aria-label="Buscar pessoa"
+            />
+          )}
+        </div>
         <div className="lista-ajustes">
-          {dados.membros.map((m) => {
-            const souEu = m.id === eu.id
-            return (
-              <div key={m.id} className="linha-ajuste linha-pessoa">
-                <AvatarPessoa nome={m.nome} foto={souEu ? eu.foto : null} />
-                <div className="item-textos">
-                  <span className="item-nome">
-                    {m.nome} {souEu && <span className="discreto">(você)</span>}
-                  </span>
-                  <span className="item-sub">{m.email}</span>
-                </div>
-                {meuCargo === 'dono' && !souEu ? (
-                  <Escolha<Cargo>
-                    rotulo={`Papel de ${m.nome}`}
-                    tamanho="p"
-                    valor={m.cargo}
-                    opcoes={(Object.entries(CARGOS) as [Cargo, string][]).map(([k, v]) => ({
-                      valor: k,
-                      rotulo: v,
-                    }))}
-                    muda={async (v) => {
-                      setErro('')
-                      try {
-                        await api.mudaCargo(ws, m.id, v)
-                        carrega()
-                      } catch (x) {
-                        setErro((x as Error).message)
-                      }
-                    }}
-                  />
-                ) : (
-                  <Etiqueta papel={m.cargo === 'dono' ? 'ia' : 'neutro'}>{CARGOS[m.cargo]}</Etiqueta>
-                )}
-                {(souEu || (pode && m.cargo !== 'dono') || meuCargo === 'dono') && (
+          {dados.membros
+            .filter(
+              (m) =>
+                !busca.trim() || `${m.nome} ${m.email}`.toLowerCase().includes(busca.trim().toLowerCase()),
+            )
+            .map((m) => {
+              const souEu = m.id === eu.id
+              return (
+                <div key={m.id} className="linha-ajuste linha-pessoa">
+                  <AvatarPessoa nome={m.nome} foto={souEu ? eu.foto : null} />
+                  <div className="item-textos">
+                    <span className="item-nome">
+                      {m.nome} {souEu && <span className="discreto">(você)</span>}
+                    </span>
+                    <span className="item-sub">{m.email}</span>
+                  </div>
                   <button
                     type="button"
-                    className={`botao-icone ${tirar === m.id ? 'perigo' : ''}`}
-                    aria-label={
-                      tirar === m.id ? 'Confirmar' : souEu ? 'Sair do time' : `Tirar ${m.nome} do time`
-                    }
-                    title={
-                      tirar === m.id
-                        ? 'Clique de novo para confirmar'
-                        : souEu
-                          ? 'Sair do time'
-                          : 'Tirar do time'
-                    }
-                    onClick={async () => {
-                      if (tirar !== m.id) {
-                        setTirar(m.id)
-                        setTimeout(() => setTirar((x) => (x === m.id ? null : x)), 3000)
-                        return
-                      }
-                      setErro('')
-                      try {
-                        await api.tiraDoTime(ws, m.id)
-                        if (souEu) {
-                          fechaWorkspace()
-                          vai('/', true)
-                        } else carrega()
-                      } catch (x) {
-                        setErro((x as Error).message)
-                      }
-                    }}
+                    className="visao-pessoa"
+                    disabled={!painel.permissoes.includes('pessoas.gerenciar')}
+                    title="O que esta pessoa vê"
+                    onClick={() => setVisao(m)}
                   >
-                    <Icone nome={souEu ? 'sair' : 'x'} tamanho={15} />
+                    <Icone nome="olho" tamanho={13} />
+                    {textoVisao(m, painel.workspace.ajustes.visibilidade, painel.setores)}
                   </button>
-                )}
-              </div>
-            )
-          })}
+                  {meuCargo === 'dono' && !souEu ? (
+                    <Escolha<Cargo>
+                      rotulo={`Papel de ${m.nome}`}
+                      tamanho="p"
+                      valor={m.cargo}
+                      opcoes={(Object.entries(CARGOS) as [Cargo, string][]).map(([k, v]) => ({
+                        valor: k,
+                        rotulo: v,
+                      }))}
+                      muda={async (v) => {
+                        setErro('')
+                        try {
+                          await api.mudaCargo(ws, m.id, v)
+                          carrega()
+                        } catch (x) {
+                          setErro((x as Error).message)
+                        }
+                      }}
+                    />
+                  ) : (
+                    <Etiqueta papel={m.cargo === 'dono' ? 'ia' : 'neutro'}>{CARGOS[m.cargo]}</Etiqueta>
+                  )}
+                  {(souEu || (pode && m.cargo !== 'dono') || meuCargo === 'dono') && (
+                    <button
+                      type="button"
+                      className={`botao-icone ${tirar === m.id ? 'perigo' : ''}`}
+                      aria-label={
+                        tirar === m.id ? 'Confirmar' : souEu ? 'Sair do time' : `Tirar ${m.nome} do time`
+                      }
+                      title={
+                        tirar === m.id
+                          ? 'Clique de novo para confirmar'
+                          : souEu
+                            ? 'Sair do time'
+                            : 'Tirar do time'
+                      }
+                      onClick={async () => {
+                        if (tirar !== m.id) {
+                          setTirar(m.id)
+                          setTimeout(() => setTirar((x) => (x === m.id ? null : x)), 3000)
+                          return
+                        }
+                        setErro('')
+                        try {
+                          await api.tiraDoTime(ws, m.id)
+                          if (souEu) {
+                            fechaWorkspace()
+                            vai('/', true)
+                          } else carrega()
+                        } catch (x) {
+                          setErro((x as Error).message)
+                        }
+                      }}
+                    >
+                      <Icone nome={souEu ? 'sair' : 'x'} tamanho={15} />
+                    </button>
+                  )}
+                </div>
+              )
+            })}
         </div>
       </section>
+      {visao && (
+        <VisaoPessoa
+          membro={visao}
+          fecha={() => {
+            setVisao(null)
+            carrega()
+          }}
+        />
+      )}
       {pode && dados.convites.length > 0 && (
         <section className="grupo-ajustes">
           <h3>Convites abertos</h3>
@@ -941,5 +1012,86 @@ export function WorkspaceSecao() {
         </section>
       )}
     </>
+  )
+}
+
+const nomeEscopo = (e: Escopo) => ESCOPOS.find((x) => x.id === e)?.nome ?? e
+
+function textoVisao(m: Membro, padrao: Escopo, setores: { id: string; nome: string }[]) {
+  if (m.cargo !== 'membro') return 'Todo o time'
+  const e = m.escopo ?? padrao
+  const nomes = m.setores.map((id) => setores.find((s) => s.id === id)?.nome).filter(Boolean)
+  if (e === 'setores') return nomes.length ? nomes.join(', ') : 'Os seus setores (nenhum ainda)'
+  return `${nomeEscopo(e)}${m.escopo ? '' : ' (padrão)'}`
+}
+
+/** O que uma pessoa vê: escopo e setores de que faz parte. */
+function VisaoPessoa({ membro: m, fecha }: { membro: Membro; fecha: () => void }) {
+  const ws = useEstado((e) => e.ws) as string
+  const painel = useEstado((e) => e.painel)
+  const [escopo, setEscopo] = useState<Escopo | 'padrao'>(m.escopo ?? 'padrao')
+  const [setores, setSetores] = useState<string[]>(m.setores)
+  const [erro, setErro] = useState('')
+  if (!painel) return null
+  const salva = async () => {
+    setErro('')
+    try {
+      await api.mudaVisao(ws, m.id, { escopo: escopo === 'padrao' ? null : escopo, setores })
+      fecha()
+    } catch (x) {
+      setErro((x as Error).message)
+    }
+  }
+  const padrao = painel.workspace.ajustes.visibilidade
+  return (
+    <Modal
+      titulo={`O que ${m.nome.split(' ')[0]} vê`}
+      texto={m.cargo !== 'membro' ? 'Como admin ou dono, vê todo o time de qualquer jeito.' : undefined}
+      fecha={fecha}
+      largura="medio"
+      rodape={
+        <>
+          <Botao tipo="fantasma" onClick={fecha}>
+            Cancelar
+          </Botao>
+          <Botao tipo="principal" onClick={salva}>
+            Salvar
+          </Botao>
+        </>
+      }
+    >
+      <Escolha<Escopo | 'padrao'>
+        rotulo="Escopo"
+        cheia
+        valor={escopo}
+        muda={setEscopo}
+        opcoes={[
+          { valor: 'padrao', rotulo: `Padrão do workspace (${nomeEscopo(padrao).toLowerCase()})` },
+          ...ESCOPOS.map((e) => ({ valor: e.id, rotulo: e.nome, sub: e.descricao })),
+        ]}
+      />
+      <p className="secao-titulo">SETORES DE QUE FAZ PARTE</p>
+      {painel.setores.length === 0 ? (
+        <p className="discreto pequeno">Nenhum setor criado ainda.</p>
+      ) : (
+        <div className="filtros">
+          {painel.setores.map((s) => {
+            const tem = setores.includes(s.id)
+            return (
+              <button
+                key={s.id}
+                type="button"
+                className={`pilula ${tem ? 'sel' : ''}`}
+                aria-pressed={tem}
+                onClick={() => setSetores(tem ? setores.filter((x) => x !== s.id) : [...setores, s.id])}
+              >
+                {tem && <Icone nome="ok" tamanho={12} />} {s.nome}
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {erro && <p className="erro-texto">{erro}</p>}
+    </Modal>
   )
 }

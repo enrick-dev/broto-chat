@@ -5,6 +5,7 @@ import { useEstado } from '../store'
 import { aprovo, cuidaDe } from '../telas/equipe/comum'
 import { Broto, COR_HEX } from './Broto'
 import { hora, iniciais } from './base'
+import { CartaoDelegacao } from './Delegacao'
 import { Icone } from './Icone'
 import { CartaoMemoria, CartaoMudanca, CartaoPagina, FormSegredo, nomeDoAutor } from './pecas'
 import { Texto } from './Texto'
@@ -202,6 +203,7 @@ export function Bolha({
     if (p.tipo === 'entrega') dentro.push(<CartaoArquivo key={i} parte={p} />)
     else if (p.tipo === 'memoria') dentro.push(<CartaoMemoria key={i} parte={p} />)
     else if (p.tipo === 'pagina') dentro.push(<CartaoPagina key={i} parte={p} />)
+    else if (p.tipo === 'delegacao') dentro.push(<CartaoDelegacao key={i} delegacaoId={p.delegacaoId} />)
     else if (p.tipo === 'mudanca') dentro.push(<CartaoMudanca key={i} parte={p} />)
     else if (p.tipo === 'erro')
       dentro.push(
@@ -474,16 +476,23 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
             ) : (
               <>
                 {ap.resumo && <pre className="pedido-aberto-resumo">{ap.resumo}</pre>}
+                {ap.motivo && (
+                  <p className="pedido-motivo">
+                    <Icone nome="escudo" tamanho={12} /> {ap.motivo}
+                  </p>
+                )}
                 <div className="linha pedido-aberto-acoes">
-                  <button
-                    type="button"
-                    className="link-botao pequeno discreto"
-                    disabled={ocupado === ap.id}
-                    title="Esta ferramenta não pede mais aprovação para este agente"
-                    onClick={() => decide(ap, 'aprovada', true)}
-                  >
-                    Sempre permitir
-                  </button>
+                  {ap.liberavel && (
+                    <button
+                      type="button"
+                      className="link-botao pequeno discreto"
+                      disabled={ocupado === ap.id}
+                      title="Esta ferramenta não pede mais aprovação para este agente"
+                      onClick={() => decide(ap, 'aprovada', true)}
+                    >
+                      Sempre permitir
+                    </button>
+                  )}
                   <span className="espaco" />
                   <button
                     type="button"

@@ -72,11 +72,12 @@ O molde segue o Gerenciador Local (layout e jeito de usar, com código nosso; ve
 | Biblioteca | arquivos entregues (busca, filtro por agente, fixados no topo), habilidades (criar, editar, usar) e o cérebro do time (notas com tipo, resumo e seções, [[ligações]], sugestões dos agentes para revisar, saúde, regras e modelos Geral e Desenvolvimento, exportar para Obsidian) |
 | Loja | agentes, habilidades e apps prontos para adicionar |
 | Início | pedido rápido (vai para o principal), atalhos de habilidades, o time numa faixa, precisa de você, trabalhando agora, entregas, rotinas de hoje |
-| Conversa | mensagens com cartões de aprovação, entrega e erro; threads; @menção chama agente no canal |
-| Agente | visão, instruções, memória, acesso por grupo de ferramenta e por app, cérebro (provedor, modelo, reserva, principal), computador (máquina, tela ao vivo com assumir e ampliar, arquivos), rotinas |
+| Conversa | mensagens com cartões de aprovação (com o motivo do pedido), entrega, erro e pedido entre agentes ao vivo; threads; @menção chama agente no canal |
+| Agente | visão, instruções, memória, acesso por grupo de ferramenta e por app, autonomia (modo próprio ou herdado, liberar por um tempo, regras e o efeito), cérebro (provedor, modelo, reserva, principal), computador (máquina, tela ao vivo com assumir e ampliar, arquivos), rotinas |
 | Novo agente | página própria: Broto grande, cor, personalidade, nome, função, com o que ajuda, modelo e sugestões prontas embaixo |
 | Trabalho | agora, tarefas em quadro, rotinas, agentes, entregas |
-| Configurações | geral (tema, regra de aprovação, "Como fiz"), provedores, apps (conexões MCP com estado e ferramentas), máquinas (neste servidor, Docker, conectada, VPS na DigitalOcean ou Hetzner), cofre (logins e chaves), pessoas, uso e custo (gráfico por dia), auditoria |
+| Equipe | lista, organograma, mapa, pedidos entre agentes (andamento, taxa de resposta, tempo médio, falhas), setores (com autonomia), governança e uso |
+| Configurações | geral (tema, "Como fiz"), autonomia (pontos de partida, modo, regras por categoria, teto, validade do pedido de ok, como fica cada agente), provedores, apps (conexões MCP com estado e ferramentas), máquinas (neste servidor, Docker, conectada, VPS na DigitalOcean ou Hetzner), cofre (logins e chaves), pessoas (o que cada um vê: todo o time, os seus setores ou só os seus agentes), login e SSO (OIDC por domínio, só pelo SSO, entrada automática, grupos viram cargos e setores), uso e custo (gráfico por dia), auditoria |
 
 ## O Broto vivo
 

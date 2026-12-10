@@ -7,19 +7,22 @@ import { Governanca } from './equipe/Governanca'
 import { Lista } from './equipe/Lista'
 import { Mapa } from './equipe/Mapa'
 import { Organograma } from './equipe/Organograma'
+import { Pedidos } from './equipe/Pedidos'
 import { Setores } from './equipe/Setores'
 
 const VISTAS: [string, string, string][] = [
   ['lista', 'Lista', 'menu'],
   ['organograma', 'Organograma', 'grade'],
   ['mapa', 'Mapa', 'hash'],
+  ['pedidos', 'Pedidos', 'conversa'],
   ['setores', 'Setores', 'pilha'],
   ['governanca', 'Governança e uso', 'escudo'],
 ]
 
 /**
- * A equipe: pessoas e agentes do workspace, em cinco jeitos de ver. A lista para agir em vários
- * de uma vez; o organograma para a hierarquia; o mapa para onde cada um trabalha; os setores
+ * A equipe: pessoas e agentes do workspace, em seis jeitos de ver. A lista para agir em vários
+ * de uma vez; o organograma para a hierarquia; o mapa para onde cada um trabalha; os pedidos
+ * para o que um agente pediu a outro; os setores
  * para quem cuida de cada área; a governança para quanto cada pessoa usa e os limites.
  */
 export function Equipe({ vista, novoAgente }: { vista: string; novoAgente: () => void }) {
@@ -40,6 +43,12 @@ export function Equipe({ vista, novoAgente }: { vista: string; novoAgente: () =>
           <p className="discreto">
             {n(painel.membros.length, 'pessoa', 'pessoas')} · {n(painel.agentes.length, 'agente', 'agentes')}
             {painel.setores.length ? ` · ${n(painel.setores.length, 'setor', 'setores')}` : ''}
+            {painel.escopo !== 'tudo' && (
+              <span className="escopo-aviso" title="Peça a quem cuida das pessoas para ver mais">
+                {' '}
+                · você vê {painel.escopo === 'setores' ? 'os seus setores' : 'só os seus agentes'}
+              </span>
+            )}
           </p>
         </div>
         {criaAgente && (
@@ -65,6 +74,7 @@ export function Equipe({ vista, novoAgente }: { vista: string; novoAgente: () =>
       {atual === 'lista' && <Lista novoAgente={novoAgente} />}
       {atual === 'organograma' && <Organograma />}
       {atual === 'mapa' && <Mapa />}
+      {atual === 'pedidos' && <Pedidos />}
       {atual === 'setores' && <Setores />}
       {atual === 'governanca' && <Governanca />}
     </div>

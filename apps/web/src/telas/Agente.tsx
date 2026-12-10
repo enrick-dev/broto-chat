@@ -4,12 +4,14 @@ import {
   CORES_BROTO,
   type Execucao,
   type Memoria,
+  nomeModo,
   type Provedor,
 } from '@broto/tipos'
 import { useEffect, useState } from 'react'
 import { type Arquivo, api, type Provedores, type RotinaD } from '../api'
 import { vai } from '../rota'
 import { ouveAvisos, recarrega, useEstado } from '../store'
+import { camadasDoAgente, Efeito, EscolheModo, heranca, Regras, Temporario } from '../ui/Autonomia'
 import { Broto, EscolheExpressao, reage } from '../ui/Broto'
 import { Botao, Campo, duracao, ESTADO_INFO, Etiqueta, quando, Segmentado, Vazio } from '../ui/base'
 import { Escolha } from '../ui/Escolha'
@@ -479,13 +481,7 @@ export function Instrucoes({ agente }: { agente: Ag }) {
 export function AcessoAba({ agente }: { agente: Ag }) {
   const grupos = useEstado((e) => e.painel?.grupos)
   const conexoes = useEstado((e) => e.painel?.conexoes) ?? []
-  const regra = useEstado((e) => e.painel?.workspace.ajustes.aprovacoes)
   const { salva, estado } = useSalva(agente)
-  const textoRegra = {
-    arriscado: 'Só o arriscado pede você: rodar comandos e enviar dados.',
-    escrita: 'Tudo o que escreve pede você.',
-    nada: 'Nada pede aprovação neste workspace.',
-  }
   return (
     <div className="perfil-grade">
       <section className="cartao coluna-larga">
@@ -564,19 +560,9 @@ export function AcessoAba({ agente }: { agente: Ag }) {
           </ul>
         )}
       </section>
+      <AutonomiaAgente agente={agente} />
       <div className="coluna">
         <SitesLiberados agente={agente} />
-        <section className="cartao">
-          <h2>Aprovações</h2>
-          <p className="discreto">{regra ? textoRegra[regra] : ''}</p>
-          <button
-            type="button"
-            className="link-botao pequeno"
-            onClick={() => vai(`/w/${agente.workspaceId}/ajustes`)}
-          >
-            Mudar a regra do workspace
-          </button>
-        </section>
         <section className="cartao">
           <h2>Aprovado sempre</h2>
           {agente.sempreAprovado.length === 0 ? (
@@ -1155,6 +1141,49 @@ export function RotinasDoAgente({ agente, rotinas }: { agente: Ag; rotinas: Roti
           ))}
         </ul>
       )}
+    </section>
+  )
+}
+
+/** Autonomia do agente: o modo (ou herdar), liberar por um tempo, regras próprias e o efeito. */
+function AutonomiaAgente({ agente }: { agente: Ag }) {
+  const painel = useEstado((e) => e.painel)
+  const { salva, estado } = useSalva(agente)
+  if (!painel) return null
+  const ws = painel.workspace
+  const setor = painel.setores.find((s) => s.id === agente.setorId) ?? null
+  const cima = heranca(ws.ajustes.autonomia, setor)
+  const pode = painel.permissoes.includes('autonomia.gerenciar')
+  const pol = agente.autonomia
+  const muda = (p: typeof pol) => salva({ autonomia: p })
+  return (
+    <section className="cartao coluna-larga">
+      <div className="cartao-topo">
+        <h2>Autonomia</h2>
+        <Salvar {...estado} />
+      </div>
+      <p className="discreto pequeno">
+        {pode
+          ? `Quanto ${agente.nome} faz sozinho. O teto do workspace é ${nomeModo(ws.ajustes.autonomia.teto).toLowerCase()}.`
+          : 'Só quem pode mudar a autonomia ajusta isto. Você vê como está.'}
+      </p>
+      <EscolheModo
+        valor={pol.modo}
+        herdado={{ modo: cima.modo, de: cima.de }}
+        teto={ws.ajustes.autonomia.teto}
+        desativado={!pode}
+        muda={(m) => muda({ ...pol, modo: m })}
+      />
+      <Temporario politica={pol} teto={ws.ajustes.autonomia.teto} desativado={!pode} muda={muda} />
+      <details className="detalhe-regras">
+        <summary>
+          Regras só de {agente.nome}
+          {pol.regras.length > 0 && <span className="discreto"> · {pol.regras.length}</span>}
+        </summary>
+        <Regras politica={pol} herdadas={cima.regras} desativado={!pode} muda={muda} />
+      </details>
+      <p className="secao-titulo">EFEITO HOJE</p>
+      <Efeito camadas={camadasDoAgente(agente, ws, painel.setores)} />
     </section>
   )
 }

@@ -7,7 +7,9 @@ import type {
   Conexao,
   Conversa,
   Convite,
+  Delegacao,
   Entrega,
+  Escopo,
   EstadoTela,
   Evento,
   ExcecaoCanal,
@@ -76,6 +78,10 @@ export interface Membro {
   cargo: Cargo
   /** cargos do time */
   cargos: string[]
+  /** setores de que faz parte */
+  setores: string[]
+  /** o que vê; null: o padrão do workspace */
+  escopo: Escopo | null
 }
 export interface MeuUso {
   gasto: number
@@ -125,6 +131,8 @@ export interface Painel {
   cargo: Cargo
   membros: Membro[]
   permissoes: Permissao[]
+  /** o que esta pessoa vê (tudo, os setores dela ou só os seus agentes) */
+  escopo: Escopo
   setores: Setor[]
   cargosTime: CargoTime[]
   meuUso: MeuUso
@@ -227,6 +235,19 @@ export const api = {
     pede<Membro[]>('PATCH', w(ws, `/membros/${pessoa}`), { cargo }),
   mudaCargosDe: (ws: string, pessoa: string, cargos: string[]) =>
     pede<Membro[]>('PATCH', w(ws, `/membros/${pessoa}`), { cargos }),
+  mudaVisao: (ws: string, pessoa: string, d: { setores?: string[]; escopo?: Escopo | null }) =>
+    pede<Membro[]>('PATCH', w(ws, `/membros/${pessoa}`), d),
+  sso: (ws: string) =>
+    pede<{ segredoGuardado: boolean; volta: string; entrar: string }>('GET', w(ws, '/sso')),
+  ssoSegredo: (ws: string, valor: string) =>
+    pede<{ segredoGuardado: boolean }>('PUT', w(ws, '/sso/segredo'), { valor }),
+  ssoTesta: (ws: string, emissor: string) =>
+    pede<{ ok: boolean; emissor?: string; erro?: string }>('POST', w(ws, '/sso/testar'), { emissor }),
+  ssoDescobre: (email: string) =>
+    pede<{ id: string; nome: string; exigir: boolean }[]>(
+      'GET',
+      `/sso/descobrir?email=${encodeURIComponent(email)}`,
+    ),
   tiraDoTime: (ws: string, pessoa: string) => pede('DELETE', w(ws, `/membros/${pessoa}`)),
   preferencias: (ws: string) => pede<Preferencias>('GET', w(ws, '/preferencias')),
   salvaPreferencias: (ws: string, p: Preferencias) => pede<Preferencias>('PUT', w(ws, '/preferencias'), p),
@@ -285,6 +306,9 @@ export const api = {
   execucoes: (ws: string, estados?: string) =>
     pede<Execucao[]>('GET', w(ws, `/execucoes${estados ? `?estados=${estados}` : ''}`)),
   para: (ws: string, id: string) => pede<Execucao>('POST', w(ws, `/execucoes/${id}/parar`)),
+  delegacoes: (ws: string, abertas = false) =>
+    pede<Delegacao[]>('GET', w(ws, `/delegacoes${abertas ? '?abertas=1' : ''}`)),
+  cancelaDelegacao: (ws: string, id: string) => pede<Delegacao>('POST', w(ws, `/delegacoes/${id}/cancelar`)),
   aprovacoes: (ws: string, estado?: string) =>
     pede<Aprovacao[]>('GET', w(ws, `/aprovacoes${estado ? `?estado=${estado}` : ''}`)),
   decide: (ws: string, id: string, decisao: 'aprovada' | 'recusada', sempre = false) =>
@@ -478,7 +502,7 @@ export const api = {
   mudaSetor: (
     ws: string,
     id: string,
-    d: Partial<Pick<Setor, 'nome' | 'cor' | 'responsavelId' | 'substitutoId' | 'supervisorId'>>,
+    d: Partial<Pick<Setor, 'nome' | 'cor' | 'responsavelId' | 'substitutoId' | 'supervisorId' | 'autonomia'>>,
   ) => pede<Setor>('PATCH', w(ws, `/setores/${id}`), d),
   ordenaSetores: (ws: string, ids: string[]) => pede<Setor[]>('POST', w(ws, '/setores/ordem'), { ids }),
   apagaSetor: (ws: string, id: string) => pede('DELETE', w(ws, `/setores/${id}`)),
