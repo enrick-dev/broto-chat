@@ -10,6 +10,9 @@ import {
   type Evento,
   type Execucao,
   GRUPOS_FERRAMENTAS,
+  HABILIDADES_PRONTAS,
+  type Habilidade,
+  type Memoria,
   type Mensagem,
   type Parte,
   type Participante,
@@ -102,6 +105,8 @@ const entregas: Entrega[] = []
 const eventos: Evento[] = []
 /** o "computador" de cada agente: caminho → conteúdo */
 const discos = new Map<string, Map<string, string>>()
+const memorias: Memoria[] = []
+const habilidades: Habilidade[] = []
 const segredos = new Set(['ANTHROPIC_API_KEY'])
 
 // ---- tempo real
@@ -171,6 +176,7 @@ function criaAgente(d: Partial<Agente> & { nome: string }, criadoEm = agora()): 
     provedor: d.provedor ?? 'anthropic',
     modelo: d.modelo ?? 'claude-sonnet-5-5',
     esforco: d.esforco ?? 'medio',
+    reserva: d.reserva ?? null,
     acessos: { ...ACESSOS_PADRAO, ...(d.acessos ?? {}) },
     sempreAprovado: d.sempreAprovado ?? [],
     estado: d.estado ?? 'parado',
@@ -330,9 +336,14 @@ function criaRotina(d: Partial<Rotina> & Pick<Rotina, 'agenteId' | 'nome' | 'qua
     workspaceId: ws.id,
     conversaId: null,
     ativa: true,
-    proximaEm: d.quando === 'uma vez' ? null : proxima(d.quando, agora(), ws.ajustes.fuso),
+    proximaEm:
+      d.proximaEm !== undefined || d.quando === 'uma vez' || d.gatilho === 'webhook'
+        ? (d.proximaEm ?? null)
+        : proxima(d.quando, agora(), ws.ajustes.fuso),
     ultimaEm: null,
     ultimoEstado: null,
+    gatilho: 'agenda',
+    token: null,
     criadoEm: agora(),
     ...d,
   }
@@ -342,8 +353,52 @@ function criaRotina(d: Partial<Rotina> & Pick<Rotina, 'agenteId' | 'nome' | 'qua
 
 const comDescricao = (r: Rotina) => ({
   ...r,
-  descricao: r.quando === 'uma vez' ? 'uma vez' : descreve(r.quando),
+  descricao:
+    r.gatilho === 'webhook'
+      ? 'quando chamarem o endereço'
+      : r.quando === 'uma vez'
+        ? 'uma vez'
+        : descreve(r.quando),
 })
+
+function criaMemoria(a: Agente, texto: string, origem: Memoria['origem'], criadoEm = agora()) {
+  const m: Memoria = {
+    id: novoId('me'),
+    workspaceId: ws.id,
+    agenteId: a.id,
+    texto,
+    origem,
+    estado: 'ativa',
+    criadoEm,
+  }
+  memorias.push(m)
+  return m
+}
+
+const nomeDeHabilidade = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/^\/+/, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40)
+
+function criaHabilidade(d: Partial<Habilidade> & Pick<Habilidade, 'nome' | 'titulo' | 'instrucao'>) {
+  const h: Habilidade = {
+    id: novoId('hb'),
+    workspaceId: ws.id,
+    agenteId: null,
+    descricao: '',
+    usos: 0,
+    criadoEm: agora(),
+    atualizadoEm: agora(),
+    ...d,
+  }
+  habilidades.push(h)
+  return h
+}
 
 function criaEntrega(
   a: Agente,
@@ -362,9 +417,11 @@ function criaEntrega(
     formato: caminho.split('.').pop() ?? 'md',
     caminho,
     tamanho: new Blob([conteudo]).size,
+    fixada: false,
     criadoEm: agora(),
   }
   entregas.unshift(e)
+  avisa({ tipo: 'entrega', entrega: e })
   return e
 }
 
@@ -563,6 +620,101 @@ function planeja(e: Execucao, a: Agente): Plano {
     }
   }
 
+  const skill = pedido.match(/^Habilidade \/([a-z0-9-]+)/)?.[1]
+  if (skill === 'o-que-ha-de-novo' || /o que h[aá] de novo|novidades|como est[aã]o as coisas/.test(baixo)) {
+    return {
+      passos: skill
+        ? ['Segui /o-que-ha-de-novo', 'Li o que o time fez nas últimas 24 horas']
+        : ['Li o que o time fez nas últimas 24 horas'],
+      conclui: () => ({ texto: novidades(a) }),
+    }
+  }
+
+  if (/\b(lembre que|lembra que|guarde que|memorize|anote que|prefiro|sempre que)\b/.test(baixo)) {
+    if (acesso('memoria') === 'nenhum') return sem('memoria', 'memória')
+    const fato = pedido
+      .replace(/^.*?\b(lembre que|lembra que|guarde que|memorize( que)?|anote que)\s*/i, '')
+      .replace(/[.!]+$/, '')
+    return {
+      passos: ['Guardar na memória'],
+      conclui: () => {
+        const m = criaMemoria(a, fato.charAt(0).toUpperCase() + fato.slice(1), 'agente')
+        avisa({ tipo: 'memoria', memoria: m })
+        return {
+          texto: 'Anotado. Vou lembrar disso nas próximas conversas.',
+          partes: [{ tipo: 'memoria', memoriaId: m.id, texto: m.texto }],
+        }
+      },
+    }
+  }
+
+  if (/salv[ae] (isso |isto )?como habilidade|vira(r)? (uma )?habilidade/.test(baixo)) {
+    if (acesso('memoria') !== 'escrever') return sem('memoria', 'memória')
+    const nome = nomeDeHabilidade(pedido.match(/\/([a-z0-9-]+)/i)?.[1] ?? `jeito-da-${a.nome}`)
+    return {
+      passos: [`Salvar a habilidade /${nome}`],
+      conclui: () => {
+        const anterior = mensagens
+          .filter((m) => m.conversaId === e.conversaId && m.autorTipo === 'pessoa' && m.texto !== e.pedido)
+          .at(-1)
+        const h = criaHabilidade({
+          nome,
+          titulo: nome.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()),
+          descricao: `Ensinada a ${a.nome}`,
+          instrucao: anterior?.texto ?? pedido,
+        })
+        avisa({ tipo: 'habilidade', habilidade: h })
+        return {
+          texto: `Pronto: salvei como **/${h.nome}**. Chame com /${h.nome} em qualquer conversa ou use numa rotina.`,
+        }
+      },
+    }
+  }
+
+  if (skill === 'ata' || skill === 'plano-da-semana') {
+    const titulo = skill === 'ata' ? 'Ata da reunião' : 'Plano da semana'
+    const caminho = `${skill}.md`
+    const conteudo =
+      skill === 'ata'
+        ? `# Ata da reunião\n\n${a.nome} · ${new Date().toLocaleDateString('pt-BR')}\n\n## Decisões\n\n- Beta fecha na sexta\n- Ouro só para "precisa de você"\n\n## Responsáveis\n\n| Quem | O quê | Até |\n|---|---|---|\n| Teo | Arrastar e soltar | quinta |\n| Bia | Teste no celular | sexta |\n\n## Pendências\n\n- Convites por e-mail\n`
+        : documento(titulo, 'Organize a semana', a)
+    return {
+      passos: [`Segui /${skill}`, 'Li as tarefas e as conversas', `Escrevi ${caminho}`],
+      conclui: (ex) => {
+        const en = criaEntrega(a, caminho, titulo, conteudo, ex.id)
+        return {
+          texto: `Feito, seguindo /${skill}.`,
+          partes: [
+            {
+              tipo: 'entrega',
+              entregaId: en.id,
+              titulo: en.titulo,
+              formato: 'md',
+              resumo: 'Pronto para revisar.',
+            },
+          ],
+        }
+      },
+    }
+  }
+
+  if (skill) {
+    const h = habilidades.find((x) => x.nome === skill)
+    return {
+      passos: [
+        `Segui /${skill}`,
+        ...(h?.instrucao
+          .split('\n')
+          .filter(Boolean)
+          .slice(0, 3)
+          .map((l) => l.replace(/^\d+\.\s*/, '')) ?? []),
+      ],
+      conclui: () => ({
+        texto: `Segui **${h?.titulo ?? skill}** passo a passo. ${h?.descricao ? `${h.descricao}.` : ''}\n\n_Na demonstração o resultado é ilustrativo; com um provedor de IA ligado, o agente faz de verdade._`,
+      }),
+    }
+  }
+
   if (/\b(rode|roda|rodar|execute|executar|comando|instale|instalar|deploy|build|testes?)\b/.test(baixo)) {
     if (acesso('comandos') === 'nenhum') return sem('comandos', 'o terminal')
     const comando =
@@ -725,6 +877,36 @@ function planeja(e: Execucao, a: Agente): Plano {
   }
 }
 
+function novidades(a: Agente) {
+  const desde = agora() - DIA
+  const nome = (id: string) => agente(id)?.nome ?? '?'
+  const pend = aprovacoes.filter((x) => x.estado === 'pendente')
+  const feitas = execucoes.filter((x) => x.criadoEm >= desde && x.estado === 'pronta' && x.agenteId !== a.id)
+  const rodando = execucoes.filter((x) => x.estado === 'rodando' && x.agenteId !== a.id)
+  const ents = entregas.filter((x) => x.criadoEm >= desde)
+  const porAgente = new Map<string, number>()
+  for (const x of feitas) porAgente.set(x.agenteId, (porAgente.get(x.agenteId) ?? 0) + 1)
+  const linhas: string[] = []
+  if (pend.length)
+    linhas.push(`**Esperando você:** ${pend.map((x) => `${nome(x.agenteId)} (${x.titulo})`).join(', ')}.`)
+  if (porAgente.size)
+    linhas.push(
+      `**Feito nas últimas 24 h:** ${[...porAgente].map(([id, n]) => `${nome(id)} ${n} ${n === 1 ? 'pedido' : 'pedidos'}`).join(', ')}.`,
+    )
+  if (ents.length)
+    linhas.push(
+      `**Entregas:** ${ents
+        .slice(0, 4)
+        .map((x) => x.titulo)
+        .join(', ')}.`,
+    )
+  if (rodando.length)
+    linhas.push(`**Agora:** ${rodando.map((x) => `${nome(x.agenteId)} em ${x.titulo}`).join(', ')}.`)
+  return linhas.length
+    ? linhas.map((l) => `- ${l}`).join('\n')
+    : 'Tudo calmo: ninguém trabalhou nas últimas 24 horas.'
+}
+
 function respostaLivre(a: Agente, pedido: string) {
   const f = a.funcao.toLowerCase()
   if (/^(oi|olá|ola|bom dia|boa tarde|boa noite|e aí)\b/i.test(pedido.trim()))
@@ -773,6 +955,7 @@ function semeia() {
       esforco: 'alto',
       acessos: { comandos: 'escrever', web: 'ler' },
       sempreAprovado: [],
+      reserva: { provedor: 'anthropic', modelo: 'claude-sonnet-5-5' },
     },
     t0 - 35 * DIA,
   )
@@ -826,6 +1009,44 @@ function semeia() {
     },
     t0 - 6 * DIA,
   )
+
+  ws.ajustes.principalId = lia.id
+  rui.reserva = { provedor: 'anthropic', modelo: 'claude-haiku-5-5' }
+
+  // memória: o que cada um já sabe
+  criaMemoria(lia, 'Enrick prefere respostas curtas, em tópicos', 'pessoa', t0 - 30 * DIA)
+  criaMemoria(lia, 'O beta fecha na sexta; prioridade é aprovação e celular', 'agente', t0 - 2 * DIA)
+  criaMemoria(lia, 'Caio cuida do contrato com a Acme', 'agente', t0 - 26 * HORA)
+  criaMemoria(teo, 'Nunca fazer push sem pedir', 'pessoa', t0 - 34 * DIA)
+  criaMemoria(teo, 'Os testes rodam com bun test, na raiz do projeto', 'agente', t0 - 20 * DIA)
+  criaMemoria(teo, 'Ouro é só para "precisa de você"; botão principal é neutro', 'agente', t0 - 3 * DIA)
+  criaMemoria(ana, 'Sempre citar a fonte com link', 'pessoa', t0 - 29 * DIA)
+  criaMemoria(ana, 'Separar fato de opinião em seções diferentes', 'agente', t0 - 12 * DIA)
+  criaMemoria(rui, 'Custos em reais, com duas casas', 'pessoa', t0 - 19 * DIA)
+
+  // habilidades do time
+  for (const [i, h] of HABILIDADES_PRONTAS.slice(0, 3).entries())
+    criaHabilidade({ ...h, usos: [14, 6, 3][i] ?? 0, criadoEm: t0 - 40 * DIA })
+  criaHabilidade({
+    nome: 'custos-da-semana',
+    titulo: 'Custos da semana',
+    descricao: 'Ensinada ao Rui',
+    instrucao:
+      '1. Some o custo de IA por agente nos últimos 7 dias.\n2. Compare com a semana anterior.\n3. Escreva custos-semana.md com a tabela e onde economizar.\n4. Poste o resumo em #geral.',
+    agenteId: rui.id,
+    usos: 4,
+    criadoEm: t0 - 18 * DIA,
+  })
+  criaHabilidade({
+    nome: 'teste-no-celular',
+    titulo: 'Teste no celular',
+    descricao: 'Roteiro da Bia para cada tela nova',
+    instrucao:
+      '1. Abra a tela no iPhone e no Android.\n2. Teste teclado, rolagem e área segura.\n3. Abra uma tarefa por problema, com passos e print.',
+    agenteId: bia.id,
+    usos: 9,
+    criadoEm: t0 - 9 * DIA,
+  })
 
   const todos: Participante[] = pessoas.map((p) => ({ tipo: 'pessoa', id: p.id }))
   const geral = criaConversa(
@@ -1070,6 +1291,7 @@ function semeia() {
     null,
   )
   plano.criadoEm = t0 - 3 * HORA
+  plano.fixada = true
   m(dLia.id, eu, 'Organize a semana do beta num plano', 3 * HORA + 2 * MIN)
   m(dLia.id, lia, 'Pronto. O plano está aqui embaixo, com o que já mudou e os próximos passos.', 3 * HORA, {
     partes: [
@@ -1088,6 +1310,15 @@ function semeia() {
       },
     ],
   })
+  const memoBeta = memorias.find((x) => x.texto.startsWith('O beta fecha'))
+  m(dLia.id, eu, 'Lembre que o beta fecha na sexta e a prioridade é aprovação e celular', 2 * DIA + 5 * MIN)
+  if (memoBeta)
+    m(dLia.id, lia, 'Anotado. Vou lembrar disso nas próximas conversas.', 2 * DIA, {
+      partes: [
+        passos(2 * DIA, 'Guardar na memória'),
+        { tipo: 'memoria', memoriaId: memoBeta.id, texto: memoBeta.texto },
+      ],
+    })
   dLia.lidaEm = t0 - 3 * HORA - MIN
 
   const dTeo = direta(teo)
@@ -1231,6 +1462,18 @@ function semeia() {
   )
   desligada.ativa = false
   desligada.proximaEm = null
+  criaRotina({
+    agenteId: max.id,
+    nome: 'Novo contato no site',
+    quando: 'webhook',
+    gatilho: 'webhook',
+    token: 'k3J9qPz2vX8mR4tL6wYc1nB5',
+    proximaEm: null,
+    instrucao: 'Leia o contato que chegou do formulário do site e prepare uma resposta.',
+    conversaId: lancamento.id,
+    ultimaEm: t0 - 5 * HORA,
+    ultimoEstado: 'pronta',
+  })
   // um retorno que dispara durante a visita
   criaRotina({
     agenteId: lia.id,
@@ -1457,6 +1700,7 @@ function painel() {
       .map(conversaParaLista)
       .sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome)),
     aprovacoes: aprovacoes.filter((a) => a.estado === 'pendente'),
+    habilidades: [...habilidades].sort((a, b) => b.usos - a.usos || a.titulo.localeCompare(b.titulo)),
     provedores: PROVEDORES,
     grupos: GRUPOS_FERRAMENTAS,
   }
@@ -1491,8 +1735,24 @@ function enviaMensagem(conv: (typeof conversas)[number], texto: string, threadId
       adicionaParticipante(conv.id, { tipo: 'agente', id: a.id })
     }
   }
+  let pedido = texto
+  let titulo: string | undefined
+  const barra = texto.trim().match(/^\/([a-z0-9-]+)\b\s*([\s\S]*)$/)
+  const h = barra ? habilidades.find((x) => x.nome === barra[1]) : undefined
+  if (h) {
+    h.usos++
+    avisa({ tipo: 'habilidade', habilidade: h })
+    pedido = `Habilidade /${h.nome}: ${h.titulo}${barra?.[2] ? ` · ${barra[2]}` : ''}`
+    titulo = h.titulo
+  }
   for (const a of alvos.values()) {
-    const e = criaExecucao({ agenteId: a.id, conversaId: conv.id, threadId, pedido: texto })
+    const e = criaExecucao({
+      agenteId: a.id,
+      conversaId: conv.id,
+      threadId,
+      pedido,
+      ...(titulo ? { titulo } : {}),
+    })
     avisa({ tipo: 'execucao', execucao: e })
     enfileira(e)
   }
@@ -1637,12 +1897,23 @@ function trata(p: Pedido): [number, unknown] {
         ]
       }
       if (r4 === 'arquivar') {
+        if (ws.ajustes.principalId === a.id) ws.ajustes.principalId = null
         Object.assign(a, { arquivado: true, estado: 'dormindo' })
         registra('agente.arquivado', `Arquivou ${a.nome}`, { tipo: 'pessoa', id: eu.id })
         avisa({ tipo: 'agente', agente: a })
         return [200, a]
       }
       if (r4 === 'conversa') return [200, conversaParaLista(direta(a))]
+      if (r4 === 'memorias') {
+        if (m === 'POST') {
+          const texto = String(b.texto ?? '').trim()
+          if (!texto) throw new ErroPedido(400, 'Escreva o que o agente deve lembrar.')
+          const nova = criaMemoria(a, texto.slice(0, 500), 'pessoa')
+          avisa({ tipo: 'memoria', memoria: nova })
+          return [201, nova]
+        }
+        return [200, memorias.filter((x) => x.agenteId === a.id)]
+      }
       if (r4 === 'arquivos') {
         const pasta = (p.busca.get('pasta') ?? '.').replace(/^\.\/?/, '').replace(/\/$/, '')
         const pre = pasta ? `${pasta}/` : ''
@@ -1804,14 +2075,24 @@ function trata(p: Pedido): [number, unknown] {
     case 'rotinas': {
       if (!r3) {
         if (m === 'POST') {
-          const quando = String(b.quando ?? '').trim()
-          if (valida(quando) !== null)
+          const webhook = b.gatilho === 'webhook'
+          const quando = webhook ? 'webhook' : String(b.quando ?? '').trim()
+          if (!webhook && valida(quando) !== null)
             throw new ErroPedido(400, 'expressão cron inválida: use 5 campos, como 0 9 * * 1-5')
           exige(agente(String(b.agenteId)), 'Agente não encontrado.')
           const r = criaRotina({
             agenteId: String(b.agenteId),
             nome: String(b.nome ?? 'Rotina'),
             quando,
+            ...(webhook
+              ? {
+                  gatilho: 'webhook' as const,
+                  proximaEm: null,
+                  token: Array.from(crypto.getRandomValues(new Uint8Array(18)), (x) =>
+                    (x % 36).toString(36),
+                  ).join(''),
+                }
+              : {}),
             instrucao: String(b.instrucao ?? ''),
             conversaId: (b.conversaId as string | null) ?? null,
           })
@@ -1833,7 +2114,7 @@ function trata(p: Pedido): [number, unknown] {
         if (b.quando !== undefined && valida(String(b.quando)) !== null)
           throw new ErroPedido(400, 'expressão cron inválida')
         Object.assign(r, b)
-        if ((b.quando || b.ativa) && r.quando !== 'uma vez')
+        if ((b.quando || b.ativa) && r.quando !== 'uma vez' && r.gatilho === 'agenda')
           r.proximaEm = proxima(r.quando, agora(), ws.ajustes.fuso)
         if (b.ativa === false) r.proximaEm = r.quando === 'uma vez' ? r.proximaEm : null
         avisa({ tipo: 'rotina', rotina: r })
@@ -1842,8 +2123,67 @@ function trata(p: Pedido): [number, unknown] {
       break
     }
 
+    case 'memorias': {
+      const me = exige(memorias.find((x) => x.id === r3))
+      if (m === 'DELETE') {
+        memorias.splice(memorias.indexOf(me), 1)
+        avisa({ tipo: 'memoria', memoria: me, removida: true })
+        return [200, { ok: true }]
+      }
+      Object.assign(me, {
+        ...(typeof b.texto === 'string' ? { texto: b.texto } : {}),
+        ...(b.estado ? { estado: b.estado } : {}),
+      })
+      avisa({ tipo: 'memoria', memoria: me })
+      return [200, me]
+    }
+
+    case 'habilidades': {
+      if (!r3) {
+        if (m === 'POST') {
+          const nome = nomeDeHabilidade(String(b.nome ?? ''))
+          if (!nome) throw new ErroPedido(400, 'nome inválido')
+          if (habilidades.some((x) => x.nome === nome))
+            throw new ErroPedido(409, `Já existe a habilidade /${nome}.`)
+          const h = criaHabilidade({
+            nome,
+            titulo: String(b.titulo ?? nome),
+            descricao: String(b.descricao ?? ''),
+            instrucao: String(b.instrucao ?? ''),
+            agenteId: (b.agenteId as string | null) ?? null,
+          })
+          avisa({ tipo: 'habilidade', habilidade: h })
+          return [201, h]
+        }
+        return [200, habilidades]
+      }
+      const h = exige(habilidades.find((x) => x.id === r3))
+      if (m === 'DELETE') {
+        habilidades.splice(habilidades.indexOf(h), 1)
+        avisa({ tipo: 'habilidade', habilidade: h, removida: true })
+        return [200, { ok: true }]
+      }
+      const nome = b.nome !== undefined ? nomeDeHabilidade(String(b.nome)) : h.nome
+      if (nome !== h.nome && habilidades.some((x) => x.nome === nome))
+        throw new ErroPedido(409, `Já existe a habilidade /${nome}.`)
+      Object.assign(h, b, { nome, atualizadoEm: agora() })
+      avisa({ tipo: 'habilidade', habilidade: h })
+      return [200, h]
+    }
+
     case 'entregas':
-      return [200, entregas.slice(0, 50)]
+      if (r3 && r4 === 'fixar') {
+        const en = exige(entregas.find((x) => x.id === r3))
+        en.fixada = Boolean(b.fixada)
+        avisa({ tipo: 'entrega', entrega: en })
+        return [200, en]
+      }
+      return [
+        200,
+        [...entregas]
+          .sort((x, y) => Number(y.fixada) - Number(x.fixada) || y.criadoEm - x.criadoEm)
+          .slice(0, 100),
+      ]
 
     case 'provedores':
       return [
@@ -1874,6 +2214,26 @@ function trata(p: Pedido): [number, unknown] {
     }
 
     case 'uso': {
+      if (r3 === 'diario') {
+        const dias = Math.min(90, Number(p.busca.get('dias') ?? 30) || 30)
+        const desde = agora() - dias * DIA
+        const por = new Map<
+          string,
+          { dia: string; agenteId: string; execucoes: number; entrada: number; saida: number }
+        >()
+        for (const e of execucoes) {
+          if (e.criadoEm < desde) continue
+          const d = new Date(e.criadoEm)
+          const dia = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+          const k = `${dia}|${e.agenteId}`
+          const u = por.get(k) ?? { dia, agenteId: e.agenteId, execucoes: 0, entrada: 0, saida: 0 }
+          u.execucoes++
+          u.entrada += e.tokensEntrada
+          u.saida += e.tokensSaida
+          por.set(k, u)
+        }
+        return [200, [...por.values()].sort((x, y) => x.dia.localeCompare(y.dia))]
+      }
       const dias = Math.min(90, Number(p.busca.get('dias') ?? 7) || 7)
       const desde = agora() - dias * DIA
       const por = new Map<string, { agenteId: string; execucoes: number; entrada: number; saida: number }>()

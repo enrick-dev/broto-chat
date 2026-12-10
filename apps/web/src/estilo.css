@@ -2587,7 +2587,7 @@ kbd {
   }
   .barra-celular {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     position: fixed;
     inset: auto 0 0 0;
     height: 64px;
@@ -2717,4 +2717,11 @@ kbd {
 }
 .time-broto broto-pet {
   --pet-paper: var(--superficie);
+}
+.form-memoria input {
+  flex: 1;
+  width: auto;
+}
+.form-memoria .botao {
+  flex: none;
 }
