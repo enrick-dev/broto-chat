@@ -2,6 +2,7 @@ import { statfs } from 'node:fs/promises'
 import { cpus, freemem, hostname, loadavg, platform, release, totalmem, uptime } from 'node:os'
 import { type DaMaquina, type DoServidor, type Ordem, VERSAO_PROTOCOLO } from '@broto/tipos'
 import { spawn } from 'bun'
+import { Computador, recursosDoComputador } from './computador'
 import { filtroSomenteVer, recursos, Telas } from './tela'
 
 export interface OpcoesMaquina {
@@ -13,18 +14,35 @@ export interface OpcoesMaquina {
   raiz: string
   /** avisos para o terminal */
   log?: (msg: string) => void
+  /**
+   * o computador de verdade de uma pessoa (o app de Mac, Windows ou Linux), em vez de uma tela
+   * virtual por agente
+   */
+  computador?: boolean
+  /** no modo computador: avisa quem está usando agora (o app mostra e deixa parar) */
+  usa?: (agente: string, acao: string) => void
 }
 
 const LIMITE_SAIDA = 20_000
 const ws = (http: string) => http.replace(/^http/, 'ws').replace(/\/$/, '')
 
 /** Roda um comando na pasta do agente, com tempo-limite e saída cortada. */
-async function exec(o: Extract<Ordem, { tipo: 'exec' }>, pasta: string, display: number | null) {
-  const p = spawn(['bash', '-lc', o.comando], {
+async function exec(
+  o: Extract<Ordem, { tipo: 'exec' }>,
+  pasta: string,
+  display: number | null,
+  computador: boolean,
+) {
+  const cmd =
+    process.platform === 'win32'
+      ? ['powershell', '-NoProfile', '-NonInteractive', '-Command', o.comando]
+      : ['bash', '-lc', o.comando]
+  const p = spawn(cmd, {
     cwd: pasta,
     env: {
       ...process.env,
-      HOME: pasta,
+      // no computador da pessoa o HOME continua o dela (os logins do git, do Claude Code…)
+      ...(computador ? {} : { HOME: pasta }),
       ...(display !== null ? { DISPLAY: `:${display}` } : {}),
       ...(o.env ?? {}),
     },
@@ -45,7 +63,8 @@ async function exec(o: Extract<Ordem, { tipo: 'exec' }>, pasta: string, display:
  */
 export function conectaMaquina(op: OpcoesMaquina) {
   const log = op.log ?? (() => {})
-  const telas = new Telas(op.raiz)
+  const computador = Boolean(op.computador)
+  const telas = computador ? new Computador(op.raiz, op.usa) : new Telas(op.raiz)
   const streams = new Map<string, { vnc: import('node:net').Socket; canal: WebSocket }>()
   let socket: WebSocket | null = null
   let parado = false
@@ -57,7 +76,8 @@ export function conectaMaquina(op: OpcoesMaquina) {
   const obedece = async (o: Ordem): Promise<unknown> => {
     switch (o.tipo) {
       case 'exec':
-        return exec(o, telas.pasta(o.agente), telas.display(o.agente))
+        op.usa?.(o.agente, `comando: ${o.comando.slice(0, 80)}`)
+        return exec(o, telas.pasta(o.agente), telas.display(o.agente), computador)
       case 'tela':
         return telas.foto(o.agente)
       case 'mouse':
@@ -148,7 +168,7 @@ export function conectaMaquina(op: OpcoesMaquina) {
     socket = s
     s.onopen = () => {
       espera = 500
-      const r = recursos()
+      const r = computador ? recursosDoComputador() : recursos()
       manda({
         t: 'ola',
         versao: VERSAO_PROTOCOLO,
