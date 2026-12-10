@@ -217,9 +217,10 @@ export const FERRAMENTAS: Ferramenta[] = [
       `Abrir ${texto(a.url)
         .replace(/^https?:\/\//, '')
         .slice(0, 60)}`,
-    async executa(_ctx, a) {
+    async executa(ctx, a) {
       const url = texto(a.url)
       if (!/^https?:\/\//.test(url)) throw new Error('use um endereço http ou https')
+      confereSite(ctx, url)
       const r = await fetch(url, {
         signal: AbortSignal.timeout(20_000),
         headers: { 'user-agent': 'broto.chat' },
@@ -252,9 +253,10 @@ export const FERRAMENTAS: Ferramenta[] = [
       `${texto(a.metodo, 'POST').toUpperCase()} ${texto(a.url)
         .replace(/^https?:\/\//, '')
         .slice(0, 60)}`,
-    async executa(_ctx, a) {
+    async executa(ctx, a) {
       const metodo = texto(a.metodo, 'POST').toUpperCase()
       if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(metodo)) throw new Error('método inválido')
+      confereSite(ctx, texto(a.url))
       const r = await fetch(texto(a.url), {
         method: metodo,
         headers: { 'content-type': 'application/json' },
@@ -286,6 +288,29 @@ export const FERRAMENTAS: Ferramenta[] = [
       })
       ctx.avisa({ tipo: 'tarefa', tarefa: t })
       return `Tarefa #${t.numero} criada${alvo ? ` para ${alvo.nome}` : ''}.`
+    },
+  },
+  {
+    nome: 'comentar_tarefa',
+    grupo: 'tarefas',
+    nivel: 'escrever',
+    descricao: 'Deixa um comentário numa tarefa do quadro (pelo número), para quem acompanha.',
+    parametros: obj(
+      { numero: { type: 'number', description: 'número da tarefa' }, texto: str('o comentário') },
+      ['numero', 'texto'],
+    ),
+    risco: () => 'baixo',
+    titulo: (a) => `Comentar na tarefa #${Number(a.numero)}`,
+    async executa(ctx, a) {
+      const t = ctx.db.tarefas(ctx.agente.workspaceId).find((x) => x.numero === Number(a.numero))
+      if (!t) throw new Error(`não há tarefa #${Number(a.numero)}`)
+      const x = ctx.db.comentaTarefa(t.id, {
+        autorTipo: 'agente',
+        autorId: ctx.agente.id,
+        texto: texto(a.texto),
+      })
+      if (x) ctx.avisa({ tipo: 'tarefa', tarefa: x })
+      return `Comentei na tarefa #${t.numero}.`
     },
   },
   {
@@ -686,6 +711,7 @@ FERRAMENTAS.push(
       const m = maquinaLivre(ctx)
       const url = texto(a.url)
       if (!/^https?:\/\//.test(url)) throw new Error('o endereço precisa começar com http:// ou https://')
+      confereSite(ctx, url)
       await m.central.pede(m.id, { tipo: 'navegador', agente: ctx.agente.id, url }, 60_000)
       return foto(ctx, `Abri ${url}.`)
     },
@@ -787,6 +813,35 @@ async function comFoto(ctx: Contexto, t: string): Promise<Saida> {
   }
 }
 
+// ---- sites: o agente só abre os domínios liberados (se a pessoa restringiu)
+
+/** O domínio está na lista do agente (o próprio ou um subdomínio dele)? */
+export function siteLiberado(sites: string[] | null, url: string) {
+  if (!sites) return true
+  let host = ''
+  try {
+    host = new URL(url).hostname.toLowerCase()
+  } catch {
+    return false
+  }
+  return sites.some((d) => {
+    const x = d
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/.*$/, '')
+      .replace(/^\*\./, '')
+    return x !== '' && (host === x || host.endsWith(`.${x}`))
+  })
+}
+
+function confereSite(ctx: Contexto, url: string) {
+  if (!siteLiberado(ctx.agente.sitesLiberados, url))
+    throw new Error(
+      `este site não está na sua lista de sites liberados (${(ctx.agente.sitesLiberados ?? []).join(', ') || 'nenhum'}); peça a uma pessoa para liberar`,
+    )
+}
+
 // ---- cofre: logins e chaves que o agente usa sem nunca ver
 
 /** O item do cofre que este agente pode usar, pelo nome. */
@@ -795,12 +850,25 @@ function itemDoCofre(ctx: Contexto, nome: string) {
   if (!it) throw new Error(`não há "${nome}" no cofre`)
   if (it.agentes && !it.agentes.includes(ctx.agente.id))
     throw new Error(`você não tem permissão para usar "${nome}"`)
+  if (it.expiraEm && it.expiraEm < Date.now())
+    throw new Error(`"${nome}" venceu; peça a uma pessoa para trocar o valor no cofre`)
   return it
 }
 
 async function valorDoCofre(ctx: Contexto, id: Id) {
   const v = await ctx.cofre?.(id)
   if (!v) throw new Error('o cofre não está disponível neste servidor')
+  // o histórico do item guarda quem usou (uma linha por hora, para não encher a auditoria)
+  const it = ctx.db.itemCofre(id)
+  if (it && (!it.usadoEm || it.usadoEm < Date.now() - 3_600_000))
+    ctx.db.registra({
+      workspaceId: ctx.agente.workspaceId,
+      tipo: 'cofre.usado',
+      atorTipo: 'agente',
+      atorId: ctx.agente.id,
+      resumo: `Usou ${it.nome}`,
+      dados: { itemId: id },
+    })
   ctx.db.marcaUsoCofre(id)
   return v
 }
@@ -819,6 +887,7 @@ FERRAMENTAS.push(
       const itens = ctx.db
         .cofre(ctx.agente.workspaceId)
         .filter((i) => !i.agentes || i.agentes.includes(ctx.agente.id))
+        .filter((i) => !i.expiraEm || i.expiraEm > Date.now())
       if (!itens.length) return 'O cofre está vazio para você.'
       return itens
         .map((i) =>

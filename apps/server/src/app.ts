@@ -29,6 +29,7 @@ import {
   montaCaixa,
   type Pessoa,
   PROVEDORES,
+  type Preferencias,
   type Provedor,
   type Workspace,
 } from '@broto/tipos'
@@ -36,8 +37,21 @@ import { Hono } from 'hono'
 import { serveStatic } from 'hono/bun'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { abreSessao, confereSenha, fechaSessao, hashSenha, pessoaDoPedido } from './auth'
+import {
+  abreSessao,
+  confereSenha,
+  confereTotp,
+  fechaSessao,
+  hashDaSessao,
+  hashDoToken,
+  hashSenha,
+  linkTotp,
+  novoSegredoTotp,
+  novoTokenPessoal,
+  pessoaDoPedido,
+} from './auth'
 import type { Cifra } from './cifra'
+import { criaEnviador } from './email'
 import { Central } from './eventos'
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
 import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
@@ -110,6 +124,20 @@ const esquemaAgente = z.object({
     .nullable()
     .optional(),
   maquinaId: z.string().nullable().optional(),
+  pausado: z.boolean().optional(),
+  limiteMensal: z.number().positive().max(1_000_000).nullable().optional(),
+  sitesLiberados: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(253)
+        .regex(/^(\*\.)?[a-z0-9.-]+$/i, 'use só o domínio, como github.com'),
+    )
+    .max(200)
+    .nullable()
+    .optional(),
 })
 
 /**
@@ -153,13 +181,15 @@ export function criaApp(d: Dependencias) {
     enderecoInterno: () => cfg.ENDERECO_INTERNO ?? `http://localhost:${cfg.PORT}`,
     dataDir: cfg.DATA_DIR,
   })
+  // o motor nasce antes do e-mail; o aviso dele passa pelo mesmo caminho
+  let avisaDoMotor = (ws: Id, a: Aviso) => central.avisa(ws, a)
   const motor =
     d.motor ??
     new Motor({
       apps,
       db,
       dataDir: cfg.DATA_DIR,
-      avisa: (ws, a) => central.avisa(ws, a),
+      avisa: (ws, a) => avisaDoMotor(ws, a),
       chave: (ws, n) => chaves.get(`${ws}:${n}`) || ambiente[n] || undefined,
       ollamaUrl: cfg.OLLAMA_URL,
       claudeBin: cfg.CLAUDE_BIN,
@@ -170,7 +200,67 @@ export function criaApp(d: Dependencias) {
         return v ? await cifra.decifra(v) : null
       },
     })
-  const avisa = (ws: Id, a: Aviso) => central.avisa(ws, a)
+  const enviador = criaEnviador(cfg.SMTP_URL, cfg.SMTP_DE)
+
+  /** Em silêncio agora? ("22:00" a "08:00" atravessa a meia-noite.) */
+  const emSilencio = (p: Preferencias, fuso: string) => {
+    const sil = p.notificacoes.silencio
+    if (!sil) return false
+    const agora = new Date().toLocaleTimeString('en-GB', {
+      timeZone: fuso,
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    return sil.de <= sil.ate ? agora >= sil.de && agora < sil.ate : agora >= sil.de || agora < sil.ate
+  }
+
+  /** Avisos por e-mail, para quem pediu, fora do horário de silêncio. */
+  const porEmail = (wsId: Id, a: Aviso) => {
+    if (!enviador) return
+    const ws = db.workspace(wsId)
+    if (!ws) return
+    let tipo: keyof Preferencias['notificacoes']['tipos'] | null = null
+    let assunto = ''
+    let texto = ''
+    let so: Id | null = null
+    if (a.tipo === 'aprovacao' && a.aprovacao.estado === 'pendente') {
+      const ag = db.agente(a.aprovacao.agenteId)
+      tipo = 'aprovacoes'
+      assunto = `${ag?.nome ?? 'Um agente'} pede seu ok`
+      texto = `${a.aprovacao.titulo}\n\nAbra o broto.chat para aprovar ou recusar:\n${cfg.PUBLIC_URL}/w/${wsId}`
+    } else if (a.tipo === 'execucao' && a.execucao.estado === 'falhou') {
+      const ag = db.agente(a.execucao.agenteId)
+      tipo = 'falhas'
+      assunto = `${ag?.nome ?? 'Um agente'} não conseguiu: ${a.execucao.titulo}`
+      texto = `${a.execucao.erro ?? 'Algo deu errado.'}\n\n${cfg.PUBLIC_URL}/w/${wsId}`
+    } else if (a.tipo === 'entrega') {
+      tipo = 'entregas'
+      assunto = `Pronto: ${a.entrega.titulo}`
+      texto = `${a.entrega.formato.toUpperCase()} pronto na Biblioteca:\n${cfg.PUBLIC_URL}/w/${wsId}/biblioteca`
+    } else if (a.tipo === 'mensagem' && a.mensagem.autorTipo === 'agente') {
+      const ag = db.agente(a.mensagem.autorId ?? '')
+      const citado = db
+        .membros(wsId)
+        .find((m) => new RegExp(`@${m.nome.split(' ')[0]}\\b`, 'iu').test(a.mensagem.texto))
+      if (citado) {
+        tipo = 'mencoes'
+        so = citado.id
+        assunto = `${ag?.nome ?? 'Um agente'} mencionou você`
+        texto = `${a.mensagem.texto.slice(0, 2000)}\n\n${cfg.PUBLIC_URL}/w/${wsId}/c/${a.conversaId}`
+      }
+    }
+    if (!tipo) return
+    for (const m of db.quemQuerAviso(wsId, tipo)) {
+      if (so && m.id !== so) continue
+      if (emSilencio(db.preferencias(wsId, m.id), ws.ajustes.fuso)) continue
+      enviador({ para: m.email, assunto, texto }).catch((e) => console.error('e-mail:', (e as Error).message))
+    }
+  }
+  const avisa = (ws: Id, a: Aviso) => {
+    central.avisa(ws, a)
+    porEmail(ws, a)
+  }
+  avisaDoMotor = avisa
 
   const app = new Hono<{ Variables: Vars }>()
 
@@ -262,10 +352,26 @@ export function criaApp(d: Dependencias) {
         email: z.email(),
         senha: z.string().min(8, 'a senha precisa de pelo menos 8 caracteres').max(200),
         workspace: z.string().trim().min(1).max(80).optional(),
+        convite: z.string().optional(),
       }),
     )
     if (db.pessoaPorEmail(b.email)) throw new ErroPedido(409, 'Já existe uma conta com esse e-mail.')
+    const convite = b.convite ? db.convitePorToken(b.convite) : null
+    if (b.convite && !convite) throw new ErroPedido(404, 'Este convite já foi usado ou foi cancelado.')
     const p = db.criaPessoa(b.email, b.nome, await hashSenha(b.senha))
+    if (convite) {
+      db.aceitaConvite(convite.token, p.id)
+      db.registra({
+        workspaceId: convite.workspaceId,
+        tipo: 'pessoa.entrou',
+        atorTipo: 'pessoa',
+        atorId: p.id,
+        resumo: `${p.nome} entrou no workspace`,
+        dados: { conviteId: convite.id },
+      })
+      abreSessao(c, db, p, seguro)
+      return c.json({ pessoa: p, workspaces: db.workspacesDe(p.id) }, 201)
+    }
     const w = db.criaWorkspace(b.workspace ?? `Time de ${b.nome.split(' ')[0]}`, p.id)
     await semeia(w, p)
     db.registra({
@@ -281,13 +387,150 @@ export function criaApp(d: Dependencias) {
   })
 
   app.post('/api/conta/entrar', async (c) => {
-    const b = await corpo(c, z.object({ email: z.string(), senha: z.string() }))
+    const b = await corpo(
+      c,
+      z.object({ email: z.string(), senha: z.string(), codigo: z.string().optional() }),
+    )
     const p = db.pessoaPorEmail(b.email)
     if (!p || !(await confereSenha(b.senha, p.senhaHash)))
       throw new ErroPedido(401, 'E-mail ou senha não conferem.')
-    const { senhaHash: _, ...pessoa } = p
+    if (p.totp) {
+      if (!b.codigo)
+        return c.json({ erro: 'Digite o código do seu app autenticador.', precisaCodigo: true }, 401)
+      const segredo = await cifra.decifra(p.totp).catch(() => '')
+      if (!confereTotp(segredo, b.codigo))
+        return c.json({ erro: 'Esse código não confere. Use o mais recente.', precisaCodigo: true }, 401)
+    }
+    const { senhaHash: _, totp: __, ...pessoa } = p
     abreSessao(c, db, pessoa, seguro)
     return c.json({ pessoa, workspaces: db.workspacesDe(p.id) })
+  })
+
+  /** A pessoa do pedido, ou 401. */
+  const eu = (c: Parameters<typeof pessoaDoPedido>[0]) => {
+    const p = pessoaDoPedido(c, db)
+    if (!p) throw new ErroPedido(401, 'Entre na sua conta.')
+    return p
+  }
+
+  app.patch('/api/conta', async (c) => {
+    const p = eu(c)
+    const b = await corpo(
+      c,
+      z.object({
+        nome: nome.optional(),
+        foto: z
+          .string()
+          .max(400_000, 'a foto precisa ter menos de 300 KB')
+          .regex(/^data:image\/(png|jpeg|webp);base64,/, 'use uma imagem PNG, JPEG ou WebP')
+          .nullable()
+          .optional(),
+        idioma: z.enum(['pt-BR', 'en', 'es']).optional(),
+      }),
+    )
+    return c.json(db.atualizaPessoa(p.id, b))
+  })
+
+  app.post('/api/conta/senha', async (c) => {
+    const p = eu(c)
+    const b = await corpo(
+      c,
+      z.object({
+        atual: z.string(),
+        nova: z.string().min(8, 'a senha precisa de pelo menos 8 caracteres').max(200),
+      }),
+    )
+    const cred = db.credenciais(p.id)
+    if (!cred || !(await confereSenha(b.atual, cred.senhaHash)))
+      throw new ErroPedido(403, 'A senha atual não confere.')
+    db.atualizaPessoa(p.id, { senhaHash: await hashSenha(b.nova) })
+    // quem tinha a senha antiga em outro navegador sai
+    db.fechaOutrasSessoes(p.id, hashDaSessao(c))
+    return c.json({ ok: true })
+  })
+
+  app.get('/api/conta/sessoes', (c) => {
+    const p = eu(c)
+    return c.json(db.sessoesDe(p.id, hashDaSessao(c)))
+  })
+
+  app.delete('/api/conta/sessoes/:id', (c) => {
+    const p = eu(c)
+    if (!db.fechaSessaoPorId(p.id, c.req.param('id'))) throw new ErroPedido(404, 'Sessão não encontrada.')
+    return c.json({ ok: true })
+  })
+
+  app.post('/api/conta/tokens', async (c) => {
+    const p = eu(c)
+    const b = await corpo(c, z.object({ nome: z.string().trim().min(1).max(80) }))
+    const token = novoTokenPessoal()
+    // tokens não vencem sozinhos: valem até a pessoa apagar
+    db.criaSessao(hashDoToken(token), p.id, 100 * 365 * 86_400_000, 'token', b.nome)
+    return c.json({ token }, 201)
+  })
+
+  app.post('/api/conta/dois-fatores/iniciar', (c) => {
+    const p = eu(c)
+    const segredo = novoSegredoTotp()
+    return c.json({ segredo, link: linkTotp(segredo, p.email) })
+  })
+
+  app.post('/api/conta/dois-fatores/ligar', async (c) => {
+    const p = eu(c)
+    const b = await corpo(c, z.object({ segredo: z.string().min(16).max(64), codigo: z.string() }))
+    if (!confereTotp(b.segredo, b.codigo))
+      throw new ErroPedido(400, 'Esse código não confere. Tente o próximo.')
+    return c.json(db.atualizaPessoa(p.id, { totp: await cifra.cifra(b.segredo) }))
+  })
+
+  app.post('/api/conta/dois-fatores/desligar', async (c) => {
+    const p = eu(c)
+    const b = await corpo(c, z.object({ senha: z.string() }))
+    const cred = db.credenciais(p.id)
+    if (!cred || !(await confereSenha(b.senha, cred.senhaHash)))
+      throw new ErroPedido(403, 'A senha não confere.')
+    return c.json(db.atualizaPessoa(p.id, { totp: null }))
+  })
+
+  /** Outro workspace, para quem já tem conta. */
+  app.post('/api/workspaces', async (c) => {
+    const p = eu(c)
+    const b = await corpo(c, z.object({ nome }))
+    const w = db.criaWorkspace(b.nome, p.id)
+    await semeia(w, p)
+    db.registra({
+      workspaceId: w.id,
+      tipo: 'workspace.criado',
+      atorTipo: 'pessoa',
+      atorId: p.id,
+      resumo: `Criou o workspace ${w.nome}`,
+      dados: {},
+    })
+    return c.json(w, 201)
+  })
+
+  // ---- convites: o link é público (mostra de quem é); aceitar pede conta
+
+  app.get('/api/convite/:token', (c) => {
+    const cv = db.convitePorToken(c.req.param('token'))
+    if (!cv) throw new ErroPedido(404, 'Este convite já foi usado ou foi cancelado.')
+    const ws = db.workspace(cv.workspaceId)
+    return c.json({ workspace: ws?.nome ?? '', email: cv.email, cargo: cv.cargo })
+  })
+
+  app.post('/api/convite/:token/aceitar', (c) => {
+    const p = eu(c)
+    const cv = db.aceitaConvite(c.req.param('token'), p.id)
+    if (!cv) throw new ErroPedido(404, 'Este convite já foi usado ou foi cancelado.')
+    db.registra({
+      workspaceId: cv.workspaceId,
+      tipo: 'pessoa.entrou',
+      atorTipo: 'pessoa',
+      atorId: p.id,
+      resumo: `${p.nome} entrou no workspace`,
+      dados: { conviteId: cv.id },
+    })
+    return c.json({ workspaceId: cv.workspaceId, workspaces: db.workspacesDe(p.id) })
   })
 
   app.post('/api/conta/sair', (c) => {
@@ -416,6 +659,11 @@ export function criaApp(d: Dependencias) {
                 modelo: z.string().min(1).max(120),
               })
               .nullable(),
+            tetoMensal: z.number().positive().max(1_000_000).nullable(),
+            precos: z.record(
+              z.string().min(1).max(120),
+              z.object({ entrada: z.number().min(0).max(1000), saida: z.number().min(0).max(1000) }),
+            ),
             fuso: z.string().refine((f) => {
               try {
                 new Intl.DateTimeFormat('pt-BR', { timeZone: f })
@@ -432,6 +680,176 @@ export function criaApp(d: Dependencias) {
     if (b.ajustes?.principalId) doWs(db.agente(b.ajustes.principalId), c.get('workspace'))
     const ws = db.atualizaWorkspace(c.get('workspace').id, b)
     return c.json(ws)
+  })
+
+  // ---- pessoas do time e convites
+
+  w.get('/pessoas', (c) => {
+    const ws = c.get('workspace')
+    return c.json({
+      membros: db.membros(ws.id),
+      convites: c.get('cargo') === 'membro' ? [] : db.convites(ws.id),
+      email: Boolean(enviador),
+    })
+  })
+
+  w.post('/convites', async (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
+    const b = await corpo(
+      c,
+      z.object({ email: z.email(), cargo: z.enum(['admin', 'membro']).default('membro') }),
+    )
+    const ja = db.pessoaPorEmail(b.email)
+    if (ja && db.cargo(ws.id, ja.id)) throw new ErroPedido(409, `${ja.nome} já está no time.`)
+    const cv = db.criaConvite({ workspaceId: ws.id, email: b.email, cargo: b.cargo, criadoPor: p.id })
+    const link = `${cfg.PUBLIC_URL}/convite/${cv.token}`
+    let enviado = false
+    if (enviador) {
+      await enviador({
+        para: cv.email,
+        assunto: `${p.nome} chamou você para o ${ws.nome} no broto.chat`,
+        texto: `${p.nome} chamou você para o time ${ws.nome}, onde pessoas e agentes trabalham juntos.\n\nEntre por aqui:\n${link}`,
+      })
+        .then(() => {
+          enviado = true
+        })
+        .catch((e) => console.error('convite:', (e as Error).message))
+    }
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'pessoa.convidada',
+      atorTipo: 'pessoa',
+      atorId: p.id,
+      resumo: `Convidou ${cv.email}`,
+      dados: { conviteId: cv.id },
+    })
+    return c.json({ convite: cv, link, enviado }, 201)
+  })
+
+  w.delete('/convites/:id', (c) => {
+    admin(c.get('cargo'))
+    db.apagaConvite(c.get('workspace').id, c.req.param('id'))
+    return c.json({ ok: true })
+  })
+
+  w.patch('/membros/:id', async (c) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
+    if (c.get('cargo') !== 'dono') throw new ErroPedido(403, 'Só quem é dono muda o papel das pessoas.')
+    const b = await corpo(c, z.object({ cargo: z.enum(['dono', 'admin', 'membro']) }))
+    const alvo = c.req.param('id')
+    const atual = db.cargo(ws.id, alvo)
+    if (!atual) throw new ErroPedido(404, 'Essa pessoa não está no time.')
+    if (
+      atual === 'dono' &&
+      b.cargo !== 'dono' &&
+      db.membros(ws.id).filter((m) => m.cargo === 'dono').length < 2
+    )
+      throw new ErroPedido(409, 'O time precisa de pelo menos um dono.')
+    db.mudaCargo(ws.id, alvo, b.cargo)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'pessoa.cargo',
+      atorTipo: 'pessoa',
+      atorId: p.id,
+      resumo: `Mudou ${db.pessoa(alvo)?.nome ?? 'alguém'} para ${b.cargo}`,
+      dados: { pessoaId: alvo, antes: atual },
+    })
+    return c.json(db.membros(ws.id))
+  })
+
+  w.delete('/membros/:id', (c) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
+    const alvo = c.req.param('id')
+    // sair do time é sempre possível; tirar outra pessoa é para donos e admins
+    if (alvo !== p.id) admin(c.get('cargo'))
+    const atual = db.cargo(ws.id, alvo)
+    if (!atual) throw new ErroPedido(404, 'Essa pessoa não está no time.')
+    if (atual === 'dono' && c.get('cargo') !== 'dono' && alvo !== p.id)
+      throw new ErroPedido(403, 'Só um dono tira outro dono.')
+    if (atual === 'dono' && db.membros(ws.id).filter((m) => m.cargo === 'dono').length < 2)
+      throw new ErroPedido(409, 'O time precisa de pelo menos um dono. Passe a posse antes de sair.')
+    db.removeMembro(ws.id, alvo)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'pessoa.saiu',
+      atorTipo: 'pessoa',
+      atorId: p.id,
+      resumo: alvo === p.id ? `${p.nome} saiu do time` : `Tirou ${db.pessoa(alvo)?.nome ?? 'alguém'} do time`,
+      dados: { pessoaId: alvo },
+    })
+    return c.json({ ok: true })
+  })
+
+  // ---- preferências desta pessoa (avisos, conversas fixadas e silenciadas)
+
+  w.get('/preferencias', (c) => c.json(db.preferencias(c.get('workspace').id, c.get('pessoa').id)))
+
+  w.put('/preferencias', async (c) => {
+    const hora = z.string().regex(/^\d{2}:\d{2}$/)
+    const b = await corpo(
+      c,
+      z.object({
+        notificacoes: z.object({
+          navegador: z.boolean(),
+          email: z.boolean(),
+          tipos: z.object({
+            aprovacoes: z.boolean(),
+            mencoes: z.boolean(),
+            falhas: z.boolean(),
+            entregas: z.boolean(),
+          }),
+          silencio: z.object({ de: hora, ate: hora }).nullable(),
+        }),
+        conversas: z.object({
+          fixadas: z.array(z.string()).max(500),
+          silenciadas: z.array(z.string()).max(500),
+          arquivadas: z.array(z.string()).max(2000),
+        }),
+      }),
+    )
+    return c.json(db.definePreferencias(c.get('workspace').id, c.get('pessoa').id, b))
+  })
+
+  // ---- exportar tudo (backup) e apagar o workspace
+
+  w.get('/exportar', (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const conversas = db.conversasDe(ws.id, c.get('pessoa').id)
+    const dados = {
+      formato: 'broto.chat/1',
+      exportadoEm: new Date().toISOString(),
+      workspace: ws,
+      membros: db.membros(ws.id),
+      agentes: db.agentes(ws.id, true).map((a) => ({ ...a, memorias: db.memorias(a.id) })),
+      conversas: conversas.map((cv) => ({ ...cv, mensagens: db.mensagens(cv.id, { limite: 100_000 }) })),
+      tarefas: db.tarefas(ws.id),
+      rotinas: db.rotinas(ws.id).map(({ token: _, ...r }) => r),
+      habilidades: db.habilidades(ws.id),
+      wiki: db.paginas(ws.id),
+      entregas: db.entregas(ws.id, 100_000),
+      // o cofre sai sem os valores: eles só existem cifrados neste servidor
+      cofre: db.cofre(ws.id),
+      auditoria: db.eventos(ws.id, 100_000),
+    }
+    c.header('content-disposition', `attachment; filename="broto-${ws.nome.replace(/[^\w-]+/g, '-')}.json"`)
+    return c.json(dados)
+  })
+
+  w.delete('/', async (c) => {
+    const ws = c.get('workspace')
+    if (c.get('cargo') !== 'dono') throw new ErroPedido(403, 'Só quem é dono apaga o workspace.')
+    const b = await corpo(c, z.object({ confirma: z.string() }))
+    if (b.confirma.trim() !== ws.nome) throw new ErroPedido(400, 'Digite o nome do workspace para confirmar.')
+    // para o que estiver rodando antes de apagar
+    for (const e of db.execucoes(ws.id, { estados: ['na_fila', 'rodando', 'esperando'], limite: 500 }))
+      motor.para(e.id)
+    db.apagaWorkspace(ws.id)
+    return c.json({ ok: true })
   })
 
   // ---- início: o que precisa de você, quem trabalha, o que saiu
@@ -564,6 +982,59 @@ export function criaApp(d: Dependencias) {
     return c.json(a)
   })
 
+  /** Uma cópia do agente: mesmo jeito, instruções, cérebro e acessos; sem memória nem conversas. */
+  w.post('/agentes/:id/duplicar', (c) => {
+    const ws = c.get('workspace')
+    const a = doWs(db.agente(c.req.param('id')), ws)
+    let n = `${a.nome} 2`
+    for (let i = 3; db.agentePorNome(ws.id, n); i++) n = `${a.nome} ${i}`
+    const novo = db.criaAgente(ws.id, {
+      nome: n,
+      funcao: a.funcao,
+      cor: a.cor,
+      expressao: a.expressao,
+      instrucoes: a.instrucoes,
+      provedor: a.provedor,
+      modelo: a.modelo,
+      esforco: a.esforco,
+      acessos: a.acessos,
+      reserva: a.reserva,
+      responsavelId: c.get('pessoa').id,
+    })
+    db.atualizaAgente(novo.id, {
+      sitesLiberados: a.sitesLiberados,
+      limiteMensal: a.limiteMensal,
+      sempreAprovado: a.sempreAprovado,
+    })
+    const pronto = db.agente(novo.id) as Agente
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'agente.criado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Duplicou ${a.nome} como ${n}`,
+      dados: { agenteId: novo.id, origem: a.id },
+    })
+    avisa(ws.id, { tipo: 'agente', agente: pronto })
+    const conversa = motor.direta(ws.id, c.get('pessoa').id, pronto)
+    return c.json({ agente: pronto, conversaId: conversa.id }, 201)
+  })
+
+  /** As versões anteriores das instruções, da mais nova para a mais antiga. */
+  w.get('/agentes/:id/versoes', (c) => {
+    const ws = c.get('workspace')
+    const a = doWs(db.agente(c.req.param('id')), ws)
+    const versoes = db
+      .eventos(ws.id, 200, { tipo: 'agente.alterado', dado: ['agenteId', a.id] })
+      .filter((e) => typeof (e.dados.antes as Record<string, unknown> | undefined)?.instrucoes === 'string')
+      .map((e) => ({
+        em: e.criadoEm,
+        por: e.atorId ? (db.pessoa(e.atorId)?.nome ?? '?') : 'Sistema',
+        instrucoes: (e.dados.antes as { instrucoes: string }).instrucoes,
+      }))
+    return c.json(versoes)
+  })
+
   w.post('/agentes/:id/arquivar', (c) => {
     const ws = c.get('workspace')
     admin(c.get('cargo'))
@@ -668,6 +1139,65 @@ export function criaApp(d: Dependencias) {
     const nova = db.atualizaConversa(conv.id, b)
     if (nova) avisa(conv.workspaceId, { tipo: 'conversa', conversa: nova })
     return c.json(nova)
+  })
+
+  w.delete('/conversas/:id', (c) => {
+    const ws = c.get('workspace')
+    const conv = conversaVisivel(c, c.req.param('id'))
+    if (conv.tipo !== 'canal') throw new ErroPedido(400, 'Só canais podem ser apagados.')
+    admin(c.get('cargo'))
+    db.apagaConversa(conv.id)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'conversa.apagada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Apagou o canal #${conv.nome}`,
+      dados: { conversaId: conv.id },
+    })
+    return c.json({ ok: true })
+  })
+
+  /** Editar uma mensagem sua; se o agente ainda não respondeu, ele lê a versão nova. */
+  w.patch('/mensagens/:id', async (c) => {
+    const ws = c.get('workspace')
+    const m = db.mensagem(c.req.param('id'))
+    if (!m) throw new ErroPedido(404, 'Mensagem não encontrada.')
+    conversaVisivel(c, m.conversaId)
+    if (m.autorTipo !== 'pessoa' || m.autorId !== c.get('pessoa').id)
+      throw new ErroPedido(403, 'Só dá para editar as suas mensagens.')
+    const b = await corpo(c, z.object({ texto: z.string().trim().min(1).max(20_000) }))
+    const nova = db.atualizaMensagem(m.id, { texto: b.texto }) as typeof m
+    avisa(ws.id, { tipo: 'mensagem-alterada', conversaId: m.conversaId, mensagem: nova })
+    return c.json(nova)
+  })
+
+  /**
+   * Refazer: o agente responde de novo ao último pedido desta conversa (ou thread), com o texto
+   * atual dele (editado ou não).
+   */
+  w.post('/conversas/:id/refazer', async (c) => {
+    const ws = c.get('workspace')
+    const conv = conversaVisivel(c, c.req.param('id'))
+    const b = await corpo(c, z.object({ threadId: z.string().nullable().default(null) }))
+    const msgs = db.mensagens(conv.id, b.threadId ? { threadId: b.threadId } : { limite: 50 })
+    const pedido = [...msgs].reverse().find((m) => m.autorTipo === 'pessoa')
+    if (!pedido) throw new ErroPedido(400, 'Não há pedido para refazer.')
+    const agenteId =
+      conv.agenteId ??
+      [...msgs].reverse().find((m) => m.autorTipo === 'agente' && m.criadoEm > pedido.criadoEm)?.autorId
+    const a = agenteId ? db.agente(agenteId) : null
+    if (!a || a.arquivado) throw new ErroPedido(400, 'Nenhum agente para refazer.')
+    const e = db.criaExecucao({
+      workspaceId: ws.id,
+      agenteId: a.id,
+      conversaId: conv.id,
+      threadId: b.threadId,
+      pedido: `${pedido.texto}\n\n(Faça de novo: a resposta anterior não serviu.)`,
+      titulo: pedido.texto.slice(0, 80),
+    })
+    motor.enfileira(e)
+    return c.json(e, 201)
   })
 
   w.post('/conversas/:id/participantes', async (c) => {
@@ -859,6 +1389,8 @@ export function criaApp(d: Dependencias) {
         titulo: z.string().trim().min(1).max(200),
         descricao: z.string().max(10_000).default(''),
         agenteId: z.string().nullable().default(null),
+        prazo: z.number().int().positive().nullable().default(null),
+        prioridade: z.enum(['baixa', 'normal', 'alta']).default('normal'),
       }),
     )
     if (b.agenteId) doWs(db.agente(b.agenteId), ws)
@@ -877,11 +1409,34 @@ export function criaApp(d: Dependencias) {
         descricao: z.string().max(10_000).optional(),
         estado: z.enum(['a_fazer', 'fazendo', 'revisao', 'feita']).optional(),
         agenteId: z.string().nullable().optional(),
+        prazo: z.number().int().positive().nullable().optional(),
+        prioridade: z.enum(['baixa', 'normal', 'alta']).optional(),
+        arquivada: z.boolean().optional(),
       }),
     )
+    if (b.agenteId) doWs(db.agente(b.agenteId), ws)
     const nova = db.atualizaTarefa(t.id, b)
     if (nova) avisa(ws.id, { tipo: 'tarefa', tarefa: nova })
     return c.json(nova)
+  })
+
+  w.post('/tarefas/:id/comentarios', async (c) => {
+    const ws = c.get('workspace')
+    const t = doWs(db.tarefa(c.req.param('id')), ws)
+    const b = await corpo(c, z.object({ texto: z.string().trim().min(1).max(5000) }))
+    const nova = db.comentaTarefa(t.id, { autorTipo: 'pessoa', autorId: c.get('pessoa').id, texto: b.texto })
+    if (nova) avisa(ws.id, { tipo: 'tarefa', tarefa: nova })
+    return c.json(nova, 201)
+  })
+
+  /** Arquiva de uma vez as tarefas feitas. */
+  w.post('/tarefas/arquivar-feitas', (c) => {
+    const ws = c.get('workspace')
+    for (const t of db.tarefas(ws.id).filter((x) => x.estado === 'feita' && !x.arquivada)) {
+      const x = db.atualizaTarefa(t.id, { arquivada: true })
+      if (x) avisa(ws.id, { tipo: 'tarefa', tarefa: x })
+    }
+    return c.json({ ok: true })
   })
 
   w.delete('/tarefas/:id', (c) => {
@@ -968,6 +1523,12 @@ export function criaApp(d: Dependencias) {
     })
     if (nova) avisa(ws.id, { tipo: 'rotina', rotina: nova })
     return c.json(nova && comDescricao(nova))
+  })
+
+  w.get('/rotinas/:id/execucoes', (c) => {
+    const ws = c.get('workspace')
+    const r = doWs(db.rotina(c.req.param('id')), ws)
+    return c.json(db.execucoes(ws.id, { rotinaId: r.id, limite: 30 }))
   })
 
   w.post('/rotinas/:id/rodar', (c) => {
@@ -1348,6 +1909,7 @@ export function criaApp(d: Dependencias) {
     descricao: z.string().trim().max(300).default(''),
     valor: z.string().min(1).max(20_000),
     agentes: z.array(z.string()).nullable().default(null),
+    expiraEm: z.number().int().positive().nullable().default(null),
   })
 
   w.get('/cofre', (c) => c.json(db.cofre(c.get('workspace').id)))
@@ -1381,13 +1943,33 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const it = doWs(db.itemCofre(c.req.param('id')), ws)
     const b = await corpo(c, esquemaCofre.omit({ tipo: true }).partial())
-    const { valor, ...resto } = b
+    // os padrões do esquema não podem sobrescrever o que não veio
+    const enviado = (await c.req.json().catch(() => ({}))) as Record<string, unknown>
+    const { valor, ...resto } = Object.fromEntries(
+      Object.entries(b).filter(([k]) => k in enviado),
+    ) as typeof b
+    for (const id of resto.agentes ?? []) doWs(db.agente(id), ws)
     const novo = db.atualizaItemCofre(it.id, {
       ...resto,
       ...(valor ? { valorCifrado: await cifra.cifra(valor) } : {}),
     })
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'cofre.alterado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: valor ? `Trocou o valor de ${it.nome}` : `Mudou ${Object.keys(resto).join(', ')} de ${it.nome}`,
+      dados: { itemId: it.id },
+    })
     if (novo) avisa(ws.id, { tipo: 'cofre', item: novo })
     return c.json(novo)
+  })
+
+  /** Quem guardou, trocou e usou este item. */
+  w.get('/cofre/:id/historico', (c) => {
+    const ws = c.get('workspace')
+    const it = doWs(db.itemCofre(c.req.param('id')), ws)
+    return c.json(db.eventos(ws.id, 100, { tipo: 'cofre.', dado: ['itemId', it.id] }))
   })
 
   w.delete('/cofre/:id', (c) => {
@@ -1657,7 +2239,17 @@ export function criaApp(d: Dependencias) {
     return c.json(db.usoDiario(c.get('workspace').id, Date.now() - dias * 86_400_000))
   })
 
-  w.get('/auditoria', (c) => c.json(db.eventos(c.get('workspace').id)))
+  w.get('/auditoria', (c) => {
+    const q = (k: string) => c.req.query(k)
+    const num = (k: string) => (q(k) ? Number(q(k)) || undefined : undefined)
+    return c.json(
+      db.eventos(c.get('workspace').id, Math.min(2000, num('limite') ?? 300), {
+        ...(num('desde') ? { desde: num('desde') } : {}),
+        ...(num('ate') ? { ate: num('ate') } : {}),
+        ...(q('ator') ? { atorId: q('ator') } : {}),
+      }),
+    )
+  })
 
   // ---- tempo real
 

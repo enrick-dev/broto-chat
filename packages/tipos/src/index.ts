@@ -9,7 +9,64 @@ export interface Pessoa {
   id: Id
   email: string
   nome: string
+  /** foto pequena (data URL); null: as iniciais */
+  foto?: string | null
+  /** língua das respostas dos agentes para esta pessoa */
+  idioma?: Idioma
+  /** entra com senha e um código do app autenticador */
+  doisFatores?: boolean
   criadoEm: number
+}
+
+export type Idioma = 'pt-BR' | 'en' | 'es'
+export const IDIOMAS: Record<Idioma, string> = { 'pt-BR': 'Português', en: 'English', es: 'Español' }
+
+/** Um convite para o workspace: chega por e-mail (se houver) e vale como link. */
+export interface Convite {
+  id: Id
+  workspaceId: Id
+  email: string
+  cargo: Cargo
+  token: string
+  criadoPor: Id | null
+  criadoEm: number
+  aceitoEm: number | null
+}
+
+/** Uma sessão aberta (navegador) ou um token pessoal (CLI, scripts). */
+export interface Sessao {
+  id: string
+  tipo: 'navegador' | 'token'
+  nome: string
+  criadoEm: number
+  usadoEm: number | null
+  expiraEm: number | null
+  atual: boolean
+}
+
+/** Preferências de uma pessoa num workspace: avisos e a arrumação das conversas. */
+export interface Preferencias {
+  notificacoes: {
+    /** aviso do navegador (com a aba aberta) */
+    navegador: boolean
+    /** e-mail (se o servidor tiver como enviar) */
+    email: boolean
+    /** o que avisa */
+    tipos: { aprovacoes: boolean; mencoes: boolean; falhas: boolean; entregas: boolean }
+    /** horário de silêncio, no fuso do workspace ("22:00" a "08:00"); null: sem silêncio */
+    silencio: { de: string; ate: string } | null
+  }
+  conversas: { fixadas: Id[]; silenciadas: Id[]; arquivadas: Id[] }
+}
+
+export const PREFERENCIAS_PADRAO: Preferencias = {
+  notificacoes: {
+    navegador: false,
+    email: false,
+    tipos: { aprovacoes: true, mencoes: true, falhas: true, entregas: false },
+    silencio: null,
+  },
+  conversas: { fixadas: [], silenciadas: [], arquivadas: [] },
 }
 
 export type Cargo = 'dono' | 'admin' | 'membro'
@@ -33,6 +90,10 @@ export interface AjustesWorkspace {
   principalId: Id | null
   /** o cérebro que um agente novo já traz; null: o melhor disponível */
   cerebroPadrao: { provedor: Provedor; modelo: string } | null
+  /** teto de gasto do mês em US$; ao passar, os agentes param e avisam; null: sem teto */
+  tetoMensal: number | null
+  /** preço por milhão de tokens dos modelos que o broto.chat não conhece (US$) */
+  precos: Record<string, { entrada: number; saida: number }>
 }
 
 export const AJUSTES_PADRAO: AjustesWorkspace = {
@@ -42,6 +103,8 @@ export const AJUSTES_PADRAO: AjustesWorkspace = {
   fuso: 'America/Sao_Paulo',
   principalId: null,
   cerebroPadrao: null,
+  tetoMensal: null,
+  precos: {},
 }
 
 /** Estado de um agente: é o estado que o Broto anima. */
@@ -137,6 +200,12 @@ export interface Agente {
   responsavelId: Id | null
   /** a máquina onde ele trabalha (tela, navegador, comandos); null: só a pasta no servidor */
   maquinaId: Id | null
+  /** pausado: não responde nem roda rotinas até voltar */
+  pausado: boolean
+  /** teto de gasto do mês deste agente em US$; null: sem teto */
+  limiteMensal: number | null
+  /** sites que o navegador do agente pode abrir (domínios); null: qualquer um */
+  sitesLiberados: string[] | null
   arquivado: boolean
   criadoEm: number
 }
@@ -243,8 +312,24 @@ export interface Tarefa {
   agenteId: Id | null
   criadaPor: Id | null
   conversaId: Id | null
+  /** prazo (meia-noite do dia, no fuso do workspace); null: sem prazo */
+  prazo: number | null
+  prioridade: Prioridade
+  /** concluída e tirada do quadro */
+  arquivada: boolean
+  comentarios: ComentarioTarefa[]
   criadoEm: number
   atualizadoEm: number
+}
+
+export type Prioridade = 'baixa' | 'normal' | 'alta'
+
+export interface ComentarioTarefa {
+  id: Id
+  autorTipo: 'pessoa' | 'agente'
+  autorId: Id | null
+  texto: string
+  em: number
 }
 
 export interface Rotina {
@@ -395,6 +480,8 @@ export interface ItemCofre {
   criadoEm: number
   atualizadoEm: number
   usadoEm: number | null
+  /** depois disso o agente não usa mais e o cofre avisa; null: não vence */
+  expiraEm: number | null
 }
 
 export interface Evento {
@@ -619,11 +706,23 @@ export const PRECOS: Record<string, [number, number]> = {
 }
 
 /** Custo em dólares, ou null quando o modelo não tem preço conhecido. */
-export function custo(provedor: Provedor, modelo: string, entrada: number, saida: number): number | null {
+export function custo(
+  provedor: Provedor,
+  modelo: string,
+  entrada: number,
+  saida: number,
+  precos?: AjustesWorkspace['precos'],
+): number | null {
   if (provedor === 'ollama' || provedor === 'demo') return 0
+  const proprio = precos?.[modelo]
+  if (proprio) return (entrada * proprio.entrada + saida * proprio.saida) / 1_000_000
   const p = PRECOS[modelo]
   return p ? (entrada * p[0] + saida * p[1]) / 1_000_000 : null
 }
+
+/** Os modelos que o broto.chat sabe quanto custam (para pedir o preço só dos outros). */
+export const temPreco = (provedor: Provedor, modelo: string) =>
+  provedor === 'ollama' || provedor === 'demo' || modelo in PRECOS
 
 /** Grupos de ferramentas e o acesso padrão de um agente novo. */
 export const GRUPOS_FERRAMENTAS: { id: string; nome: string; descricao: string; padrao: Acesso }[] = [

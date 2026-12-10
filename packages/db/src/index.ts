@@ -6,8 +6,10 @@ import {
   type AjustesWorkspace,
   type Aprovacao,
   type Cargo,
+  type ComentarioTarefa,
   type Conexao,
   type Conversa,
+  type Convite,
   type Entrega,
   type EstadoAgente,
   type EstadoExecucao,
@@ -16,6 +18,7 @@ import {
   type Execucao,
   type Habilidade,
   type Id,
+  type Idioma,
   type ItemCofre,
   type Maquina,
   type Memoria,
@@ -25,7 +28,11 @@ import {
   type Participante,
   type Passo,
   type Pessoa,
+  PREFERENCIAS_PADRAO,
+  type Preferencias,
+  type Prioridade,
   type Rotina,
+  type Sessao,
   type Tarefa,
   type Workspace,
 } from '@broto/tipos'
@@ -78,6 +85,9 @@ const paraAgente = (l: Linha): Agente => ({
   atividade: s(l.atividade),
   responsavelId: ou(l.responsavel_id),
   maquinaId: ou(l.maquina_id),
+  pausado: Boolean(l.pausado),
+  limiteMensal: l.limite_mensal === null || l.limite_mensal === undefined ? null : Number(l.limite_mensal),
+  sitesLiberados: json<string[] | null>(l.sites_liberados, null),
   arquivado: Boolean(l.arquivado),
   criadoEm: n(l.criado_em),
 })
@@ -166,6 +176,10 @@ const paraTarefa = (l: Linha): Tarefa => ({
   agenteId: ou(l.agente_id),
   criadaPor: ou(l.criada_por),
   conversaId: ou(l.conversa_id),
+  prazo: l.prazo === null || l.prazo === undefined ? null : n(l.prazo),
+  prioridade: (s(l.prioridade) || 'normal') as Prioridade,
+  arquivada: Boolean(l.arquivada),
+  comentarios: json<ComentarioTarefa[]>(l.comentarios, []),
   criadoEm: n(l.criado_em),
   atualizadoEm: n(l.atualizado_em),
 })
@@ -281,6 +295,7 @@ const paraItemCofre = (l: Linha): ItemCofre => ({
   criadoEm: n(l.criado_em),
   atualizadoEm: n(l.atualizado_em),
   usadoEm: l.usado_em === null ? null : n(l.usado_em),
+  expiraEm: l.expira_em === null || l.expira_em === undefined ? null : n(l.expira_em),
 })
 
 const paraEvento = (l: Linha): Evento => ({
@@ -335,13 +350,48 @@ export class Banco {
 
   criaPessoa(email: string, nome: string, senhaHash: string): Pessoa {
     const p = { id: novoId(), email: email.trim().toLowerCase(), nome: nome.trim(), criadoEm: Date.now() }
-    this.roda('INSERT INTO pessoas VALUES (?, ?, ?, ?, ?)', p.id, p.email, p.nome, senhaHash, p.criadoEm)
-    return p
+    this.roda(
+      'INSERT INTO pessoas (id, email, nome, senha_hash, criado_em) VALUES (?, ?, ?, ?, ?)',
+      p.id,
+      p.email,
+      p.nome,
+      senhaHash,
+      p.criadoEm,
+    )
+    return this.paraPessoa({ ...p, criado_em: p.criadoEm, idioma: 'pt-BR' })
   }
 
   pessoaPorEmail(email: string) {
     const l = this.um('SELECT * FROM pessoas WHERE email = ?', email.trim().toLowerCase())
-    return l ? { ...this.paraPessoa(l), senhaHash: s(l.senha_hash) } : null
+    return l ? { ...this.paraPessoa(l), senhaHash: s(l.senha_hash), totp: ou<string>(l.totp) } : null
+  }
+
+  /** Senha, segredo do autenticador e o resto da pessoa (para quem confere a entrada). */
+  credenciais(id: Id) {
+    const l = this.um('SELECT * FROM pessoas WHERE id = ?', id)
+    return l ? { ...this.paraPessoa(l), senhaHash: s(l.senha_hash), totp: ou<string>(l.totp) } : null
+  }
+
+  atualizaPessoa(
+    id: Id,
+    d: { nome?: string; foto?: string | null; idioma?: Idioma; senhaHash?: string; totp?: string | null },
+  ) {
+    const sets: string[] = []
+    const vals: unknown[] = []
+    const col: Record<string, string> = {
+      nome: 'nome',
+      foto: 'foto',
+      idioma: 'idioma',
+      senhaHash: 'senha_hash',
+      totp: 'totp',
+    }
+    for (const [k, v] of Object.entries(d)) {
+      if (v === undefined || !col[k]) continue
+      sets.push(`${col[k]} = ?`)
+      vals.push(v)
+    }
+    if (sets.length) this.roda(`UPDATE pessoas SET ${sets.join(', ')} WHERE id = ?`, ...vals, id)
+    return this.pessoa(id)
   }
 
   pessoa(id: Id): Pessoa | null {
@@ -350,29 +400,193 @@ export class Banco {
   }
 
   private paraPessoa(l: Linha): Pessoa {
-    return { id: s(l.id), email: s(l.email), nome: s(l.nome), criadoEm: n(l.criado_em) }
+    return {
+      id: s(l.id),
+      email: s(l.email),
+      nome: s(l.nome),
+      foto: ou<string>(l.foto),
+      idioma: (ou<string>(l.idioma) ?? 'pt-BR') as Idioma,
+      doisFatores: Boolean(l.totp),
+      criadoEm: n(l.criado_em),
+    }
   }
 
   contaPessoas() {
     return n(this.um('SELECT count(*) AS c FROM pessoas')?.c)
   }
 
-  criaSessao(tokenHash: string, pessoaId: Id, duracaoMs: number) {
+  criaSessao(
+    tokenHash: string,
+    pessoaId: Id,
+    duracaoMs: number,
+    tipo: 'navegador' | 'token' = 'navegador',
+    nome = '',
+  ) {
     const agora = Date.now()
-    this.roda('INSERT INTO sessoes VALUES (?, ?, ?, ?)', tokenHash, pessoaId, agora + duracaoMs, agora)
+    this.roda(
+      'INSERT INTO sessoes (token_hash, pessoa_id, expira_em, criado_em, tipo, nome, usado_em) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      tokenHash,
+      pessoaId,
+      agora + duracaoMs,
+      agora,
+      tipo,
+      nome.slice(0, 120),
+      agora,
+    )
   }
 
-  pessoaDaSessao(tokenHash: string): Pessoa | null {
+  pessoaDaSessao(tokenHash: string, tipo: 'navegador' | 'token' = 'navegador'): Pessoa | null {
+    const agora = Date.now()
     const l = this.um(
-      'SELECT p.* FROM sessoes s JOIN pessoas p ON p.id = s.pessoa_id WHERE s.token_hash = ? AND s.expira_em > ?',
+      `SELECT p.*, s.usado_em AS s_usado FROM sessoes s JOIN pessoas p ON p.id = s.pessoa_id
+        WHERE s.token_hash = ? AND s.tipo = ? AND s.expira_em > ?`,
       tokenHash,
-      Date.now(),
+      tipo,
+      agora,
     )
-    return l ? this.paraPessoa(l) : null
+    if (!l) return null
+    // marca o uso no máximo uma vez por minuto, para não escrever a cada pedido
+    if (n(l.s_usado) < agora - 60_000)
+      this.roda('UPDATE sessoes SET usado_em = ? WHERE token_hash = ?', agora, tokenHash)
+    return this.paraPessoa(l)
   }
 
   apagaSessao(tokenHash: string) {
     this.roda('DELETE FROM sessoes WHERE token_hash = ?', tokenHash)
+  }
+
+  /** Sessões abertas e tokens de uma pessoa; o id é o começo do hash (nunca o token). */
+  sessoesDe(pessoaId: Id, atualHash: string | null): Sessao[] {
+    return this.todos(
+      'SELECT * FROM sessoes WHERE pessoa_id = ? AND expira_em > ? ORDER BY coalesce(usado_em, criado_em) DESC',
+      pessoaId,
+      Date.now(),
+    ).map((l) => ({
+      id: s(l.token_hash).slice(0, 16),
+      tipo: (s(l.tipo) || 'navegador') as Sessao['tipo'],
+      nome: s(l.nome),
+      criadoEm: n(l.criado_em),
+      usadoEm: l.usado_em === null || l.usado_em === undefined ? null : n(l.usado_em),
+      expiraEm: s(l.tipo) === 'token' ? null : n(l.expira_em),
+      atual: s(l.token_hash) === atualHash,
+    }))
+  }
+
+  /** Fecha uma sessão ou apaga um token pelo id curto; só da própria pessoa. */
+  fechaSessaoPorId(pessoaId: Id, id: string) {
+    const r = this.sql
+      .query('DELETE FROM sessoes WHERE pessoa_id = ? AND substr(token_hash, 1, 16) = ?')
+      .run(pessoaId, id)
+    return r.changes > 0
+  }
+
+  /** Fecha as outras sessões do navegador (depois de trocar a senha, por exemplo). */
+  fechaOutrasSessoes(pessoaId: Id, manterHash: string | null) {
+    this.roda(
+      "DELETE FROM sessoes WHERE pessoa_id = ? AND tipo = 'navegador' AND token_hash != ?",
+      pessoaId,
+      manterHash ?? '',
+    )
+  }
+
+  // ---- convites
+
+  criaConvite(d: Pick<Convite, 'workspaceId' | 'email' | 'cargo' | 'criadoPor'>): Convite {
+    const c: Convite = {
+      ...d,
+      email: d.email.trim().toLowerCase(),
+      id: novoId(),
+      token: Buffer.from(crypto.getRandomValues(new Uint8Array(18))).toString('base64url'),
+      criadoEm: Date.now(),
+      aceitoEm: null,
+    }
+    this.roda(
+      'INSERT INTO convites VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      c.id,
+      c.workspaceId,
+      c.email,
+      c.cargo,
+      c.token,
+      c.criadoPor,
+      c.criadoEm,
+      null,
+    )
+    return c
+  }
+
+  private paraConvite(l: Linha): Convite {
+    return {
+      id: s(l.id),
+      workspaceId: s(l.workspace_id),
+      email: s(l.email),
+      cargo: s(l.cargo) as Cargo,
+      token: s(l.token),
+      criadoPor: ou(l.criado_por),
+      criadoEm: n(l.criado_em),
+      aceitoEm: l.aceito_em === null || l.aceito_em === undefined ? null : n(l.aceito_em),
+    }
+  }
+
+  convites(workspaceId: Id): Convite[] {
+    return this.todos(
+      'SELECT * FROM convites WHERE workspace_id = ? AND aceito_em IS NULL ORDER BY criado_em DESC',
+      workspaceId,
+    ).map((l) => this.paraConvite(l))
+  }
+
+  convitePorToken(token: string): Convite | null {
+    const l = this.um('SELECT * FROM convites WHERE token = ? AND aceito_em IS NULL', token)
+    return l ? this.paraConvite(l) : null
+  }
+
+  aceitaConvite(token: string, pessoaId: Id) {
+    const c = this.convitePorToken(token)
+    if (!c) return null
+    this.adicionaMembro(c.workspaceId, pessoaId, c.cargo)
+    this.roda('UPDATE convites SET aceito_em = ? WHERE id = ?', Date.now(), c.id)
+    return c
+  }
+
+  apagaConvite(workspaceId: Id, id: Id) {
+    this.roda('DELETE FROM convites WHERE workspace_id = ? AND id = ?', workspaceId, id)
+  }
+
+  // ---- preferências de cada pessoa no workspace
+
+  preferencias(workspaceId: Id, pessoaId: Id): Preferencias {
+    const l = this.um(
+      'SELECT dados FROM preferencias WHERE workspace_id = ? AND pessoa_id = ?',
+      workspaceId,
+      pessoaId,
+    )
+    const d = json<Partial<Preferencias>>(l?.dados, {})
+    return {
+      notificacoes: {
+        ...PREFERENCIAS_PADRAO.notificacoes,
+        ...d.notificacoes,
+        tipos: { ...PREFERENCIAS_PADRAO.notificacoes.tipos, ...d.notificacoes?.tipos },
+      },
+      conversas: { ...PREFERENCIAS_PADRAO.conversas, ...d.conversas },
+    }
+  }
+
+  definePreferencias(workspaceId: Id, pessoaId: Id, p: Preferencias) {
+    this.roda(
+      `INSERT INTO preferencias VALUES (?, ?, ?)
+        ON CONFLICT (workspace_id, pessoa_id) DO UPDATE SET dados = excluded.dados`,
+      workspaceId,
+      pessoaId,
+      JSON.stringify(p),
+    )
+    return p
+  }
+
+  /** Quem do workspace quer aviso de um tipo (para e-mail). */
+  quemQuerAviso(workspaceId: Id, tipo: keyof Preferencias['notificacoes']['tipos']) {
+    return this.membros(workspaceId).filter((m) => {
+      const p = this.preferencias(workspaceId, m.id)
+      return p.notificacoes.email && p.notificacoes.tipos[tipo]
+    })
   }
 
   // ---- workspaces e membros
@@ -440,6 +654,23 @@ export class Banco {
 
   adicionaMembro(workspaceId: Id, pessoaId: Id, cargo: Cargo) {
     this.roda('INSERT OR IGNORE INTO membros VALUES (?, ?, ?, ?)', workspaceId, pessoaId, cargo, Date.now())
+  }
+
+  mudaCargo(workspaceId: Id, pessoaId: Id, cargo: Cargo) {
+    this.roda(
+      'UPDATE membros SET cargo = ? WHERE workspace_id = ? AND pessoa_id = ?',
+      cargo,
+      workspaceId,
+      pessoaId,
+    )
+  }
+
+  removeMembro(workspaceId: Id, pessoaId: Id) {
+    this.roda('DELETE FROM membros WHERE workspace_id = ? AND pessoa_id = ?', workspaceId, pessoaId)
+  }
+
+  apagaWorkspace(id: Id) {
+    this.roda('DELETE FROM workspaces WHERE id = ?', id)
   }
 
   // ---- agentes
@@ -512,6 +743,9 @@ export class Banco {
       atividade: 'atividade',
       responsavelId: 'responsavel_id',
       maquinaId: 'maquina_id',
+      pausado: 'pausado',
+      limiteMensal: 'limite_mensal',
+      sitesLiberados: 'sites_liberados',
       arquivado: 'arquivado',
     }
     const sets: string[] = []
@@ -655,6 +889,10 @@ export class Banco {
       id,
     )
     return this.conversa(id)
+  }
+
+  apagaConversa(id: Id) {
+    this.roda('DELETE FROM conversas WHERE id = ?', id)
   }
 
   // ---- mensagens
@@ -825,10 +1063,14 @@ export class Banco {
 
   execucoes(
     workspaceId: Id,
-    filtro: { estados?: EstadoExecucao[]; agenteId?: Id; limite?: number } = {},
+    filtro: { estados?: EstadoExecucao[]; agenteId?: Id; rotinaId?: Id; limite?: number } = {},
   ): Execucao[] {
     const cond = ['workspace_id = ?']
     const p: unknown[] = [workspaceId]
+    if (filtro.rotinaId) {
+      cond.push('rotina_id = ?')
+      p.push(filtro.rotinaId)
+    }
     if (filtro.estados?.length) {
       cond.push(`estado IN (${filtro.estados.map(() => '?').join(', ')})`)
       p.push(...filtro.estados)
@@ -956,7 +1198,12 @@ export class Banco {
 
   criaTarefa(
     d: Pick<Tarefa, 'workspaceId' | 'titulo'> &
-      Partial<Pick<Tarefa, 'descricao' | 'agenteId' | 'criadaPor' | 'conversaId' | 'estado'>>,
+      Partial<
+        Pick<
+          Tarefa,
+          'descricao' | 'agenteId' | 'criadaPor' | 'conversaId' | 'estado' | 'prazo' | 'prioridade'
+        >
+      >,
   ): Tarefa {
     const id = novoId()
     const agora = Date.now()
@@ -965,7 +1212,8 @@ export class Banco {
         ?.n,
     )
     this.roda(
-      'INSERT INTO tarefas VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      `INSERT INTO tarefas (id, workspace_id, numero, titulo, descricao, estado, agente_id, criada_por, conversa_id,
+        criado_em, atualizado_em, prazo, prioridade) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       d.workspaceId,
       numero,
@@ -977,6 +1225,8 @@ export class Banco {
       d.conversaId ?? null,
       agora,
       agora,
+      d.prazo ?? null,
+      d.prioridade ?? 'normal',
     )
     return this.tarefa(id) as Tarefa
   }
@@ -992,19 +1242,40 @@ export class Banco {
     )
   }
 
-  atualizaTarefa(id: Id, d: Partial<Pick<Tarefa, 'titulo' | 'descricao' | 'estado' | 'agenteId'>>) {
+  atualizaTarefa(
+    id: Id,
+    d: Partial<
+      Pick<
+        Tarefa,
+        'titulo' | 'descricao' | 'estado' | 'agenteId' | 'prazo' | 'prioridade' | 'arquivada' | 'comentarios'
+      >
+    >,
+  ) {
     const t = this.tarefa(id)
     if (!t) return null
     this.roda(
-      'UPDATE tarefas SET titulo = ?, descricao = ?, estado = ?, agente_id = ?, atualizado_em = ? WHERE id = ?',
+      `UPDATE tarefas SET titulo = ?, descricao = ?, estado = ?, agente_id = ?, prazo = ?, prioridade = ?,
+        arquivada = ?, comentarios = ?, atualizado_em = ? WHERE id = ?`,
       d.titulo ?? t.titulo,
       d.descricao ?? t.descricao,
       d.estado ?? t.estado,
       d.agenteId === undefined ? t.agenteId : d.agenteId,
+      d.prazo === undefined ? t.prazo : d.prazo,
+      d.prioridade ?? t.prioridade,
+      Number(d.arquivada ?? t.arquivada),
+      JSON.stringify(d.comentarios ?? t.comentarios),
       Date.now(),
       id,
     )
     return this.tarefa(id)
+  }
+
+  /** Comentário numa tarefa (de pessoa ou de agente). */
+  comentaTarefa(id: Id, c: Omit<ComentarioTarefa, 'id' | 'em'>) {
+    const t = this.tarefa(id)
+    if (!t) return null
+    const novo: ComentarioTarefa = { ...c, id: novoId(), em: Date.now() }
+    return this.atualizaTarefa(id, { comentarios: [...t.comentarios, novo] })
   }
 
   apagaTarefa(id: Id) {
@@ -1485,14 +1756,15 @@ export class Banco {
     d: Pick<
       ItemCofre,
       'workspaceId' | 'tipo' | 'nome' | 'site' | 'usuario' | 'descricao' | 'agentes' | 'criadoPor'
-    >,
+    > &
+      Partial<Pick<ItemCofre, 'expiraEm'>>,
     valorCifrado: string,
   ): ItemCofre {
     const id = novoId()
     const agora = Date.now()
     this.roda(
       `INSERT INTO cofre (id, workspace_id, tipo, nome, site, usuario, descricao, valor, agentes, criado_por, criado_em,
-        atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        atualizado_em, expira_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       d.workspaceId,
       d.tipo,
@@ -1505,6 +1777,7 @@ export class Banco {
       d.criadoPor,
       agora,
       agora,
+      d.expiraEm ?? null,
     )
     return this.itemCofre(id) as ItemCofre
   }
@@ -1537,7 +1810,7 @@ export class Banco {
 
   atualizaItemCofre(
     id: Id,
-    d: Partial<Pick<ItemCofre, 'nome' | 'site' | 'usuario' | 'descricao' | 'agentes'>> & {
+    d: Partial<Pick<ItemCofre, 'nome' | 'site' | 'usuario' | 'descricao' | 'agentes' | 'expiraEm'>> & {
       valorCifrado?: string
     },
   ): ItemCofre | null {
@@ -1555,6 +1828,7 @@ export class Banco {
       id,
     )
     if (d.valorCifrado) this.roda('UPDATE cofre SET valor = ? WHERE id = ?', d.valorCifrado, id)
+    if (d.expiraEm !== undefined) this.roda('UPDATE cofre SET expira_em = ? WHERE id = ?', d.expiraEm, id)
     return this.itemCofre(id)
   }
 
@@ -1609,10 +1883,36 @@ export class Banco {
     return e
   }
 
-  eventos(workspaceId: Id, limite = 100): Evento[] {
+  eventos(
+    workspaceId: Id,
+    limite = 100,
+    f: { desde?: number; ate?: number; atorId?: Id; tipo?: string; dado?: [string, string] } = {},
+  ): Evento[] {
+    const onde = ['workspace_id = ?']
+    const vals: unknown[] = [workspaceId]
+    if (f.desde) {
+      onde.push('criado_em >= ?')
+      vals.push(f.desde)
+    }
+    if (f.ate) {
+      onde.push('criado_em < ?')
+      vals.push(f.ate)
+    }
+    if (f.atorId) {
+      onde.push('ator_id = ?')
+      vals.push(f.atorId)
+    }
+    if (f.tipo) {
+      onde.push('tipo LIKE ?')
+      vals.push(`${f.tipo}%`)
+    }
+    if (f.dado) {
+      onde.push(`json_extract(dados, '$.' || ?) = ?`)
+      vals.push(f.dado[0], f.dado[1])
+    }
     return this.todos(
-      'SELECT * FROM eventos WHERE workspace_id = ? ORDER BY criado_em DESC LIMIT ?',
-      workspaceId,
+      `SELECT * FROM eventos WHERE ${onde.join(' AND ')} ORDER BY criado_em DESC LIMIT ?`,
+      ...vals,
       limite,
     ).map(paraEvento)
   }

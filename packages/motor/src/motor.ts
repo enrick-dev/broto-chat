@@ -1,17 +1,26 @@
 import { mkdir } from 'node:fs/promises'
 import type { Banco } from '@broto/db'
-import type {
-  Agente,
-  Aviso,
-  Conversa,
-  Execucao,
-  Id,
-  Ordem,
-  Parte,
-  Passo,
-  Rotina,
-  Workspace,
+import {
+  type Agente,
+  type Aviso,
+  type Conversa,
+  custo,
+  type Execucao,
+  type Id,
+  type Idioma,
+  type Ordem,
+  type Parte,
+  type Passo,
+  type Rotina,
+  type Workspace,
 } from '@broto/tipos'
+
+const IDIOMA_RESPOSTA: Record<Idioma, string> = {
+  'pt-BR': 'Responda em português do Brasil.',
+  en: 'Answer in English.',
+  es: 'Responde en español.',
+}
+
 import type { Apps } from './apps'
 import { proxima } from './cron'
 import { type Contexto, DA_MAQUINA, disponiveis, pastaDoAgente, precisaAprovacao } from './ferramentas'
@@ -177,6 +186,39 @@ export class Motor {
     }
   }
 
+  /** A língua de quem cuida do agente (ou de quem falou por último com ele). */
+  private idiomaDe(agente: Agente) {
+    return agente.responsavelId ? this.db.pessoa(agente.responsavelId)?.idioma : undefined
+  }
+
+  /**
+   * Quanto o workspace (ou um agente) gastou neste mês, em US$, pelo preço de cada modelo.
+   * Os modelos sem preço contam zero.
+   */
+  gastoDoMes(ws: Workspace, agenteId?: Id) {
+    const inicio = new Date()
+    inicio.setDate(1)
+    inicio.setHours(0, 0, 0, 0)
+    let total = 0
+    for (const u of this.db.uso(ws.id, inicio.getTime())) {
+      if (agenteId && u.agenteId !== agenteId) continue
+      const a = this.db.agente(u.agenteId)
+      if (!a) continue
+      total += custo(a.provedor, a.modelo, u.entrada, u.saida, ws.ajustes.precos) ?? 0
+    }
+    return total
+  }
+
+  /** Por que este agente não pode trabalhar agora (pausado ou teto de gasto); null: pode. */
+  bloqueio(agente: Agente, ws: Workspace): string | null {
+    if (agente.pausado) return `${agente.nome} está pausado. Volte a ligar no perfil dele para continuar.`
+    if (agente.limiteMensal !== null && this.gastoDoMes(ws, agente.id) >= agente.limiteMensal)
+      return `${agente.nome} chegou ao limite de US$ ${agente.limiteMensal.toFixed(2)} deste mês.`
+    if (ws.ajustes.tetoMensal !== null && this.gastoDoMes(ws) >= ws.ajustes.tetoMensal)
+      return `O time chegou ao teto de US$ ${ws.ajustes.tetoMensal.toFixed(2)} deste mês. Aumente em Ajustes › Uso.`
+    return null
+  }
+
   private nomeDo(tipo: string, id: Id | null) {
     if (!id) return 'Sistema'
     return (tipo === 'agente' ? this.db.agente(id)?.nome : this.db.pessoa(id)?.nome) ?? '?'
@@ -195,7 +237,7 @@ export class Motor {
     return [
       `Você é ${agente.nome}, ${agente.funcao || 'um agente'} do time "${ws.nome}" no broto.chat.`,
       `Hoje é ${new Date().toLocaleString('pt-BR', { timeZone: ws.ajustes.fuso, dateStyle: 'full', timeStyle: 'short' })}.`,
-      'Responda em português do Brasil. Comece pelo resultado, em 2 ou 3 frases curtas; detalhes só se pedirem.',
+      `${IDIOMA_RESPOSTA[this.idiomaDe(agente) ?? 'pt-BR']} Comece pelo resultado, em 2 ou 3 frases curtas; detalhes só se pedirem.`,
       linguagem,
       agente.maquinaId
         ? 'Você tem um computador próprio, com tela de 1280×800, navegador e terminal. Para sites que pedem login ou cliques, abra no navegador (navegador_abrir); leia a página por dentro (navegador_ler) e clique ou preencha pelo nome (navegador_clicar, navegador_preencher); quando isso não bastar, olhe a tela (tela_ver) e use mouse e teclado. Os comandos rodam nele. Senhas e chaves vêm do cofre (cofre_listar, cofre_digitar, rodar_comando com segredos); se faltar uma, peça com cofre_pedir, nunca na conversa.'
@@ -291,6 +333,14 @@ export class Motor {
     const ws = db.workspace(e.workspaceId)
     if (!agente || !ws) {
       db.atualizaExecucao(e.id, { estado: 'falhou', erro: 'agente ou workspace não existe mais' })
+      return
+    }
+    // pausado ou sem verba: não começa (uma aprovação já dada continua, para não largar no meio)
+    const barrado = e.passos.length === 0 ? this.bloqueio(agente, ws) : null
+    if (barrado) {
+      const x = db.atualizaExecucao(e.id, { estado: 'falhou', erro: barrado })
+      if (x) this.avisa(ws.id, { tipo: 'execucao', execucao: x })
+      if (e.conversaId) this.posta(e, agente, '', [{ tipo: 'erro', texto: barrado }])
       return
     }
     const pasta = pastaDoAgente(this.o.dataDir, agente.id)
@@ -553,7 +603,7 @@ export class Motor {
   disparaRotina(r: Rotina, extra = '') {
     const agente = this.db.agente(r.agenteId)
     const ws = this.db.workspace(r.workspaceId)
-    if (!agente || !ws || agente.arquivado) return null
+    if (!agente || !ws || agente.arquivado || agente.pausado) return null
     let conversaId = r.conversaId
     if (!conversaId && agente.responsavelId) conversaId = this.direta(ws.id, agente.responsavelId, agente).id
     const e = this.db.criaExecucao({
@@ -577,6 +627,15 @@ export class Motor {
       const ws = this.db.workspace(r.workspaceId)
       if (!agente || !ws || agente.arquivado) {
         this.db.atualizaRotina(r.id, { ativa: false })
+        continue
+      }
+      // pausado: pula esta vez e marca a próxima
+      if (agente.pausado) {
+        let proximaEm: number | null = null
+        try {
+          proximaEm = r.quando === 'uma vez' ? null : proxima(r.quando, t, ws.ajustes.fuso)
+        } catch {}
+        this.db.atualizaRotina(r.id, { proximaEm, ...(proximaEm === null ? { ativa: false } : {}) })
         continue
       }
       let conversaId = r.conversaId
