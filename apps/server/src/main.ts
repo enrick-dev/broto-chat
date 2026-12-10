@@ -15,6 +15,7 @@ motor.inicia(c.AGENDADOR_MS)
 // as máquinas e quem assiste uma tela chegam por WebSocket; o resto é a API
 const servidor = Bun.serve({
   port: c.PORT,
+  hostname: c.HOST,
   idleTimeout: 0,
   fetch(req, srv) {
     if (maquinas.upgrade(req, srv)) return undefined

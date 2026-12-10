@@ -77,6 +77,8 @@ export interface OpcoesMaquinas {
   /** endereço que a máquina usa para falar com este servidor */
   enderecoInterno: () => string
   dataDir: string
+  /** o programa da máquina já compilado (app de computador, VPS); sem ele, o código do repositório */
+  programaMaquina?: string | undefined
 }
 
 /**
@@ -349,11 +351,11 @@ export class CentralMaquinas {
   ligaNoServidor(m: Maquina, token: string) {
     this.filhas.get(m.id)?.kill()
     const raiz = join(resolve(this.o.dataDir), 'maquinas', m.id)
-    const programa = resolve(import.meta.dir, '../../maquina/src/main.ts')
-    const filha = Bun.spawn(
-      [process.execPath, programa, '--servidor', this.o.enderecoInterno(), '--token', token, '--raiz', raiz],
-      { stdout: 'inherit', stderr: 'inherit' },
-    )
+    const args = ['--servidor', this.o.enderecoInterno(), '--token', token, '--raiz', raiz]
+    const cmd = this.o.programaMaquina
+      ? [this.o.programaMaquina, ...args]
+      : [process.execPath, resolve(import.meta.dir, '../../maquina/src/main.ts'), ...args]
+    const filha = Bun.spawn(cmd, { stdout: 'inherit', stderr: 'inherit' })
     this.filhas.set(m.id, filha)
     return filha
   }

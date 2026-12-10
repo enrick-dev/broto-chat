@@ -1,5 +1,6 @@
+import { timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { Config } from '@broto/config'
 import type { Banco } from '@broto/db'
 import {
@@ -307,6 +308,7 @@ export function criaApp(d: Dependencias) {
     avisa: (ws, a) => central.avisa(ws, a),
     enderecoInterno: () => cfg.ENDERECO_INTERNO ?? `http://localhost:${cfg.PORT}`,
     dataDir: cfg.DATA_DIR,
+    programaMaquina: cfg.MAQUINA_BIN,
   })
   // o que a gestão faz fora do banco; preenchido mais abaixo (o e-mail nasce depois do motor)
   const ganchosGestao: GanchosGestao = {}
@@ -426,7 +428,29 @@ export function criaApp(d: Dependencias) {
     return c.json({ erro: 'Algo deu errado do nosso lado.' }, 500)
   })
 
-  app.get('/api/health', (c) => c.json({ ok: true, versao: process.env.npm_package_version ?? 'dev' }))
+  app.get('/api/health', (c) =>
+    c.json({ ok: true, app: 'broto.chat', versao: process.env.npm_package_version ?? 'dev' }),
+  )
+
+  // ---- o app de computador que ligou este servidor (rotas que só ele abre, pelo APP_TOKEN)
+  const doApp = (c: Context) => {
+    const t = c.req.header('x-broto-app') ?? ''
+    const certo = cfg.APP_TOKEN ?? ''
+    if (!certo || t.length !== certo.length || !timingSafeEqual(Buffer.from(t), Buffer.from(certo)))
+      throw new ErroPedido(404, 'Não encontrado.')
+  }
+  app.get('/api/sistema/estado', (c) => {
+    doApp(c)
+    return c.json({ trabalhando: db.trabalhando() })
+  })
+  /** Cópia do banco para uma pasta que o app escolheu (backup da noite ou o "copiar agora"). */
+  app.post('/api/sistema/copia', async (c) => {
+    doApp(c)
+    const b = await corpo(c, z.object({ destino: z.string().min(1).max(1000) }))
+    if (!isAbsolute(b.destino) || !b.destino.endsWith('.db')) throw new ErroPedido(400, 'Destino inválido.')
+    db.copia(b.destino)
+    return c.json({ ok: true })
+  })
 
   // ---- instalar uma máquina: o script e o programa, num arquivo só, servidos daqui mesmo
 
@@ -3918,7 +3942,8 @@ export function criaApp(d: Dependencias) {
   if (cfg.WEB_DIR) {
     app.use('/*', serveStatic({ root: cfg.WEB_DIR }))
     // a SPA cuida das rotas: tudo o que não é arquivo vai para o index
-    app.get('*', serveStatic({ path: `${cfg.WEB_DIR}/index.html` }))
+    // (com a raiz e o caminho reescrito: um caminho absoluto em `path` vira relativo e dá 404)
+    app.get('*', serveStatic({ root: cfg.WEB_DIR, rewriteRequestPath: () => '/index.html' }))
   }
 
   /** As máquinas "neste servidor" voltam junto com ele. */
