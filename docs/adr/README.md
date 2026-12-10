@@ -28,3 +28,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0022](0022-braco-direito.md) | O braço direito: o agente principal gere o time, com histórico e desfazer |
 | [0023](0023-gestao-de-pessoas-acessos-e-recursos.md) | Gestão de pessoas, acessos e recursos pelo braço direito |
 | [0024](0024-app-de-computador-modos-e-este-computador.md) | App de computador: onde o broto roda, e este computador para os agentes |
+| [0025](0025-ponte-mcp-e-conector-da-pessoa.md) | Ponte MCP do Claude Code e conector da pessoa |
