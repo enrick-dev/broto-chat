@@ -193,9 +193,7 @@ export function ContasIaSecao() {
     <>
       <header className="ajustes-topo">
         <h2>Contas de IA</h2>
-        <p className="discreto">
-          As contas que os agentes usam. O acesso fica no cofre.
-        </p>
+        <p className="discreto">As contas que os agentes usam. O acesso fica no cofre.</p>
       </header>
       <section className="grupo-ajustes">
         {falhou ? (
