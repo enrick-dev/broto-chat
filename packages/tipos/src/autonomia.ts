@@ -67,6 +67,7 @@ export type CategoriaAcao =
   | 'arquivos'
   | 'tarefas'
   | 'conhecimento'
+  | 'gestao'
 
 export const CATEGORIAS: { id: CategoriaAcao; nome: string; descricao: string; sensivel: boolean }[] = [
   { id: 'dinheiro', nome: 'Dinheiro', descricao: 'Pagar, cobrar, reembolsar, transferir', sensivel: true },
@@ -77,6 +78,12 @@ export const CATEGORIAS: { id: CategoriaAcao; nome: string; descricao: string; s
     sensivel: true,
   },
   { id: 'apagar', nome: 'Apagar', descricao: 'Apagar arquivos, registros ou dados em apps', sensivel: true },
+  {
+    id: 'gestao',
+    nome: 'Gestão do time',
+    descricao: 'Criar e mudar agentes, ajustes e rotinas de outros agentes',
+    sensivel: true,
+  },
   {
     id: 'segredos',
     nome: 'Senhas e chaves',
@@ -141,6 +148,7 @@ export const POLITICA_WORKSPACE_PADRAO: PoliticaWorkspace = {
   regras: [
     { alvo: 'cat:dinheiro', decisao: 'perguntar' },
     { alvo: 'cat:mensagens', decisao: 'perguntar' },
+    { alvo: 'cat:gestao', decisao: 'perguntar' },
   ],
   temporario: null,
   expiraEm: null,
@@ -228,6 +236,7 @@ const POR_GRUPO: Record<string, CategoriaAcao> = {
   cofre: 'segredos',
   conversas: 'agentes',
   habilidades: 'conhecimento',
+  gestao: 'gestao',
 }
 
 /**
@@ -394,6 +403,7 @@ const PEDIU: Partial<Record<CategoriaAcao, RegExp>> = {
   apagar: /apag|exclu|remov|limp|delet|delete|remove|clean|purge/i,
   mensagens: /envi|mand|respond|publi|post|avis|comuniq|email|e-mail|mensag|send|reply|notify|tweet/i,
   segredos: /senha|login|chave|token|credencia|entr[ae] n|acess|password|key/i,
+  gestao: /agente|ajust|config|cri[ae]|alter|mud|troc|rotina|autonomi|modelo|instru|setor|paus/i,
 }
 
 /**
