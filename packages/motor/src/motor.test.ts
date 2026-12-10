@@ -379,7 +379,7 @@ describe('cron', () => {
   })
 
   test('o agente principal recebe as novidades do time no turno, não no sistema', async () => {
-    // a execução da Lia também roda; guarda todos os pedidos e olha o do agente principal
+    // a execução da Seiva também roda; guarda todos os pedidos e olha o do agente principal
     const sistemas: string[] = []
     const turnos: string[] = []
     const espia: Provedor = {
@@ -391,8 +391,8 @@ describe('cron', () => {
       },
     }
     const { db, w, motor, agente, pede, p } = prepara(espia)
-    const lia = db.criaAgente(w.id, {
-      nome: 'Lia',
+    const seiva = db.criaAgente(w.id, {
+      nome: 'Seiva',
       funcao: '',
       cor: 'ouro',
       instrucoes: '',
@@ -401,7 +401,7 @@ describe('cron', () => {
       responsavelId: p.id,
     })
     db.atualizaWorkspace(w.id, { ajustes: { principalId: agente.id } })
-    db.criaExecucao({ workspaceId: w.id, agenteId: lia.id, pedido: 'x', titulo: 'Fechar custos' })
+    db.criaExecucao({ workspaceId: w.id, agenteId: seiva.id, pedido: 'x', titulo: 'Fechar custos' })
     pede('o que há de novo?')
     await motor.ocioso()
     const sistema = sistemas.find((x) => x.includes('agente principal')) ?? ''
@@ -409,15 +409,15 @@ describe('cron', () => {
     expect(sistema).not.toContain('Fechar custos')
     expect(sistema).not.toMatch(/\d{2}:\d{2}/)
     const turno = turnos.find((x) => x.includes('o que há de novo')) ?? ''
-    expect(turno).toContain('Lia: Fechar custos')
+    expect(turno).toContain('Seiva: Fechar custos')
     expect(turno).toContain('Agora:')
   })
 })
 
 describe('comunicação entre agentes', () => {
-  const comLia = (x: ReturnType<typeof prepara>) =>
+  const comSeiva = (x: ReturnType<typeof prepara>) =>
     x.db.criaAgente(x.w.id, {
-      nome: 'Lia',
+      nome: 'Seiva',
       funcao: 'Braço direito',
       cor: 'ouro',
       instrucoes: '',
@@ -429,34 +429,34 @@ describe('comunicação entre agentes', () => {
 
   test('a resposta volta para quem pediu, que continua de onde parou', async () => {
     const x = prepara()
-    const lia = comLia(x)
-    const e = x.pede('peça à Lia para rode `echo da-lia`')
+    const seiva = comSeiva(x)
+    const e = x.pede('peça à Seiva para rode `echo da-seiva`')
     await x.motor.ocioso()
-    // Lia precisa de ok para o comando: a delegação fica esperando informação
+    // Seiva precisa de ok para o comando: a delegação fica esperando informação
     const [d] = x.db.delegacoesDaOrigem(e.id)
-    expect(d?.paraAgenteId).toBe(lia.id)
+    expect(d?.paraAgenteId).toBe(seiva.id)
     expect(d?.estado).toBe('precisa_info')
     expect(x.db.execucao(e.id)?.estado).toBe('esperando')
     const [ap] = x.db.aprovacoes(x.w.id, 'pendente')
     x.motor.decide(ap?.id ?? '', 'aprovada', x.p.id)
     await x.motor.ocioso()
     expect(x.db.delegacao(d?.id ?? '')?.estado).toBe('concluida')
-    expect(x.db.delegacao(d?.id ?? '')?.resultado).toContain('da-lia')
+    expect(x.db.delegacao(d?.id ?? '')?.resultado).toContain('da-seiva')
     expect(x.db.execucao(e.id)?.estado).toBe('pronta')
     const ultima = x.db.mensagens(x.conversa.id).at(-1)
     expect(ultima?.autorId).toBe(x.agente.id)
-    expect(ultima?.texto).toContain('Resposta de Lia')
+    expect(ultima?.texto).toContain('Resposta de Seiva')
   })
 
   test('ciclo e agente que não existe voltam como erro, sem travar', async () => {
     const x = prepara()
-    comLia(x)
+    comSeiva(x)
     const e = x.pede('peça ao Zeca para olhar o deploy')
     await x.motor.ocioso()
     expect(x.db.execucao(e.id)?.estado).toBe('pronta')
     expect(x.db.mensagens(x.conversa.id).at(-1)?.texto).toContain('não existe agente chamado Zeca')
-    // Lia, a pedido de Teo, tenta pedir de volta ao Teo
-    const e2 = x.pede('peça à Lia para pedir ao Teo que veja os testes')
+    // Seiva, a pedido de Teo, tenta pedir de volta ao Teo
+    const e2 = x.pede('peça à Seiva para pedir ao Teo que veja os testes')
     await x.motor.ocioso()
     const [d] = x.db.delegacoesDaOrigem(e2.id)
     expect(d?.estado).toBe('concluida')
@@ -466,8 +466,8 @@ describe('comunicação entre agentes', () => {
 
   test('prazo vencido: quem pediu segue sabendo que não veio resposta', async () => {
     const x = prepara()
-    comLia(x)
-    const e = x.pede('peça à Lia para rode `echo demora`')
+    comSeiva(x)
+    const e = x.pede('peça à Seiva para rode `echo demora`')
     await x.motor.ocioso()
     const [d] = x.db.delegacoesDaOrigem(e.id)
     x.motor.verificaPrazos((d?.prazoEm ?? 0) + 1)
@@ -480,8 +480,8 @@ describe('comunicação entre agentes', () => {
 
   test('parar quem pediu cancela quem estava trabalhando para ele', async () => {
     const x = prepara()
-    comLia(x)
-    const e = x.pede('peça à Lia para rode `echo x`')
+    comSeiva(x)
+    const e = x.pede('peça à Seiva para rode `echo x`')
     await x.motor.ocioso()
     const [d] = x.db.delegacoesDaOrigem(e.id)
     x.motor.para(e.id)

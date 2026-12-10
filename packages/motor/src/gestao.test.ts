@@ -58,14 +58,14 @@ function cena(provedor: Provedor) {
       modelo: 'demo',
       responsavelId: dona.id,
     })
-  const lia = novo('Lia')
+  const seiva = novo('Seiva')
   const teo = novo('Teo')
-  db.atualizaWorkspace(w.id, { ajustes: { principalId: lia.id } })
-  const conversa = motor.direta(w.id, dona.id, lia)
+  db.atualizaWorkspace(w.id, { ajustes: { principalId: seiva.id } })
+  const conversa = motor.direta(w.id, dona.id, seiva)
   const pede = (texto: string, pessoaId = dona.id) => {
     const e = db.criaExecucao({
       workspaceId: w.id,
-      agenteId: lia.id,
+      agenteId: seiva.id,
       conversaId: conversa.id,
       pessoaId,
       pedido: texto,
@@ -73,7 +73,7 @@ function cena(provedor: Provedor) {
     motor.enfileira(e)
     return e
   }
-  return { db, w, dona, lia, teo, motor, conversa, pede }
+  return { db, w, dona, seiva, teo, motor, conversa, pede }
 }
 
 describe('braço direito', () => {

@@ -79,7 +79,7 @@ export function demo(): Provedor {
         )
         return r('', [chamada('memorizar', { texto: fato.charAt(0).toUpperCase() + fato.slice(1) })])
       }
-      // "peça ao Teo para ...", "pergunte à Lia se ...": delega e espera a resposta
+      // "peça ao Teo para ...", "pergunte à Seiva se ...": delega e espera a resposta
       const delegar = (pedido.split('\n')[0] ?? '').match(
         /^(?:.*?\bpediu: )?(?:peça|pede|pedir|pergunte|pergunta)\s+(?:ao|à|a|para o|para a)\s+([A-ZÀ-Ú][\wÀ-ú]+)\s+(?:para |que |se )?(.+)$/is,
       )
@@ -164,7 +164,7 @@ export function demo(): Provedor {
       }
       if (/\b(crie|cria|criar|monte)\b.*\bagentes?\b/.test(baixo) && tem('criar_agente')) {
         // um nome de gente que o time ainda não usa (os colegas vêm no texto do sistema)
-        const nome = NOMES_DE_AGENTE.find((n) => n !== 'Lia' && !p.sistema.includes(`${n} (`)) ?? 'Tutu'
+        const nome = NOMES_DE_AGENTE.find((n) => n !== 'Seiva' && !p.sistema.includes(`${n} (`)) ?? 'Tutu'
         const funcao = /\b(dev|c[oó]digo|programa)/.test(baixo)
           ? 'Desenvolvimento'
           : (pedido.match(/agentes? (?:de|para|que cuide de) ([^.,!?]{3,40})/i)?.[1]?.trim() ?? 'Ajuda geral')

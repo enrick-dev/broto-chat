@@ -21,7 +21,7 @@ resolvem isso com memória por agente, habilidades salvas, modelos de reserva e 
 - **Cérebro de reserva** (`agentes.reserva`): se montar o provedor ou a primeira chamada falhar,
   a execução troca uma vez para a reserva e registra o passo.
 - **Agente principal** (`ajustes.principalId`): recebe no sistema um resumo das últimas 24 h do
-  time (aprovações, execuções, entregas). A Lia é a principal de todo workspace novo.
+  time (aprovações, execuções, entregas). A Lia é a principal de todo workspace novo. _(Nota: renomeada para Seiva em 10/12/2026, ver #41; o texto original fica como foi decidido.)_
 - **Gatilho por webhook** (`rotinas.gatilho`, `rotinas.token`): `POST /api/gatilho/:token`, sem
   sessão, dispara a rotina com o corpo como dado. O segredo tem 24 bytes aleatórios.
 - **Biblioteca**: entregas ganham `fixada`; uso diário por agente em `/uso/diario`; custo

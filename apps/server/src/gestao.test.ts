@@ -45,7 +45,7 @@ const navegador = () => {
 const dona = navegador()
 const caio = navegador()
 let ws = ''
-let lia: Json
+let seiva: Json
 let teo: Json
 
 describe('histórico de mudanças e propostas', () => {
@@ -59,7 +59,7 @@ describe('histórico de mudanças e propostas', () => {
       senha: '12345678',
       convite: cv.dados.link.split('/convite/')[1],
     })
-    lia = (await dona('GET', `/api/w/${ws}`)).dados.agentes[0]
+    seiva = (await dona('GET', `/api/w/${ws}`)).dados.agentes[0]
     teo = (await dona('POST', `/api/w/${ws}/agentes`, { nome: 'Teo', funcao: 'Dev' })).dados.agente
     await dona('PATCH', `/api/w/${ws}/agentes/${teo.id}`, { funcao: 'Dev e QA', instrucoes: 'Teste tudo.' })
     await dona('PATCH', `/api/w/${ws}`, { ajustes: { linguagem: 'tecnica' } })
@@ -84,7 +84,7 @@ describe('histórico de mudanças e propostas', () => {
   test('proposta: quem não pode não aplica; quem pode aplica tudo de uma vez, uma vez só', async () => {
     const p = banco.criaProposta({
       workspaceId: ws,
-      agenteId: lia.id,
+      agenteId: seiva.id,
       execucaoId: null,
       conversaId: null,
       titulo: 'Vendas',
@@ -110,7 +110,7 @@ describe('histórico de mudanças e propostas', () => {
   test('proposta com um item que não dá não aplica nenhum', async () => {
     const p = banco.criaProposta({
       workspaceId: ws,
-      agenteId: lia.id,
+      agenteId: seiva.id,
       execucaoId: null,
       conversaId: null,
       titulo: 'Dois Max',
@@ -141,7 +141,7 @@ describe('histórico de mudanças e propostas', () => {
     })
     const p = banco.criaProposta({
       workspaceId: ws,
-      agenteId: lia.id,
+      agenteId: seiva.id,
       execucaoId: null,
       conversaId: null,
       titulo: 'Organizar o time',

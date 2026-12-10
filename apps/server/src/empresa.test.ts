@@ -69,7 +69,7 @@ describe('escopo de visão', () => {
     const financas = (await dona('POST', `/api/w/${ws}/setores`, { nome: 'Finanças' })).dados.id
     const max = (await dona('POST', `/api/w/${ws}/agentes`, { nome: 'Max', setorId: vendas })).dados.agente
     const rui = (await dona('POST', `/api/w/${ws}/agentes`, { nome: 'Rui', setorId: financas })).dados.agente
-    // o principal (Lia) fica de fora dos setores; quem é restrito vê ele sempre
+    // o principal (Seiva) fica de fora dos setores; quem é restrito vê ele sempre
     await dona('PATCH', `/api/w/${ws}/agentes/${max.id}`, { setorId: vendas })
     await dona('PATCH', `/api/w/${ws}/agentes/${rui.id}`, { setorId: financas })
     await dona('PATCH', `/api/w/${ws}/membros/${caioId}`, { setores: [vendas], escopo: 'setores' })

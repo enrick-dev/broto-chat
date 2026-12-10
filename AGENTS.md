@@ -1,5 +1,7 @@
 # Notas para agentes de código
 
+> Nota de renome (10/12/2026, #41): o agente principal do produto, antes chamado Lia, passou a se chamar Seiva, para não confundir com a Lia da equipe de desenvolvimento. O histórico abaixo foi mantido como estava.
+
 Leia antes de mexer. Vale para qualquer agente (Claude Code, Codex, etc.).
 
 ## Comandos
