@@ -1,4 +1,5 @@
 import { Database } from 'bun:sqlite'
+import { chmodSync, existsSync } from 'node:fs'
 import {
   ACESSOS_PADRAO,
   type Agente,
@@ -488,6 +489,12 @@ export class Banco {
     this.sql = new Database(caminho, { create: true, strict: true })
     this.sql.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
     this.migra()
+    if (caminho !== ':memory:' && !caminho.startsWith('file:')) {
+      // Só o dono lê o banco e seus arquivos auxiliares do WAL (#137).
+      for (const sufixo of ['', '-wal', '-shm']) {
+        if (existsSync(caminho + sufixo)) chmodSync(caminho + sufixo, 0o600)
+      }
+    }
   }
 
   private migra() {
