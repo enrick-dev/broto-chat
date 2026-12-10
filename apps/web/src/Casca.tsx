@@ -207,6 +207,15 @@ export function Casca({ caminho }: { caminho: string }) {
         ? 'dormindo'
         : 'parado'
 
+  // no trilho, como os anéis do Gerenciador Local: quem está trabalhando ou esperando você agora
+  const pedeOk = new Set(painel.aprovacoes.map((x) => x.agenteId))
+  const ocupados = painel.agentes
+    .filter(
+      (a) =>
+        pedeOk.has(a.id) || a.estado === 'trabalhando' || a.estado === 'pensando' || a.estado === 'esperando',
+    )
+    .slice(0, 5)
+
   const conversaAtual = conversaAberta ? painel.conversas.find((c) => c.id === conversaAberta) : undefined
   const agenteAtual = conversaAtual?.agenteId
     ? painel.agentes.find((a) => a.id === conversaAtual.agenteId)
@@ -384,6 +393,27 @@ export function Casca({ caminho }: { caminho: string }) {
           onClick={() => ir('/uso')}
           so="largo"
         />
+        {ocupados.length > 0 && (
+          <div className="trilho-agentes so-largo">
+            {ocupados.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                className={`trilho-agente trilho-item-sem-fundo ${pedeOk.has(a.id) ? 'esperando' : ''}`}
+                aria-label={`${a.nome}: ${pedeOk.has(a.id) ? 'esperando você' : a.atividade || 'trabalhando'}`}
+                data-dica={`${a.nome} · ${pedeOk.has(a.id) ? 'esperando você' : a.atividade || 'trabalhando'}`}
+                onClick={async () => {
+                  const c =
+                    painel.conversas.find((x) => x.tipo === 'direta' && x.agenteId === a.id) ??
+                    (await api.conversaCom(ws, a.id))
+                  ir(`/c/${c.id}`)
+                }}
+              >
+                <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={26} />
+              </button>
+            ))}
+          </div>
+        )}
         <span className="trilho-espaco" />
         <ItemTrilho
           icone="loja"
@@ -552,7 +582,7 @@ function ItemTrilho({
       className={`trilho-item ${ativo ? 'ativo' : ''} ${so === 'largo' ? 'so-largo' : ''}`}
       aria-label={titulo ?? rotulo}
       aria-current={ativo ? 'page' : undefined}
-      title={titulo ?? rotulo}
+      data-dica={titulo ?? rotulo}
       onClick={onClick}
     >
       <Icone nome={icone} tamanho={19} />
