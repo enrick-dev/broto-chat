@@ -30,6 +30,7 @@ import {
 } from '@broto/tipos'
 import type { Contexto, Ferramenta } from './ferramentas'
 import { aplicaItem, confereDados, confereItem, resumoMudanca } from './gestao'
+import { itensDoModelo, MODELOS_TIME } from './modelosTime'
 
 const obj = (props: Record<string, unknown>, obrigatorios: string[] = []) => ({
   type: 'object',
@@ -388,6 +389,30 @@ const acaoEm = (a: Record<string, unknown>, mapa: Record<string, string>) => {
 
 const SEM_VOLTA =
   ' Apagar não tem volta: não faço direto; mande em propor_mudancas para uma pessoa aplicar pelo botão.'
+
+/** Grava a proposta (nada muda antes de uma pessoa aplicar) e a mostra na conversa. */
+function propoe(ctx: Contexto, titulo: string, porque: string, itens: ItemGestao[]) {
+  const p = ctx.db.criaProposta({
+    workspaceId: ctx.agente.workspaceId,
+    agenteId: ctx.agente.id,
+    execucaoId: ctx.execucao.id,
+    conversaId: ctx.execucao.conversaId,
+    titulo: titulo.trim() || 'Proposta',
+    porque,
+    itens,
+  })
+  ctx.avisa({ tipo: 'proposta', proposta: p })
+  ctx.partes.push({ tipo: 'proposta', propostaId: p.id })
+  ctx.db.registra({
+    workspaceId: p.workspaceId,
+    tipo: 'gestao.proposta',
+    atorTipo: 'agente',
+    atorId: ctx.agente.id,
+    resumo: `${ctx.agente.nome} propôs: ${p.titulo} (${itens.length} ${itens.length === 1 ? 'mudança' : 'mudanças'})`,
+    dados: { propostaId: p.id },
+  })
+  return `Proposta criada com ${itens.length} ${itens.length === 1 ? 'mudança' : 'mudanças'}. Ela aparece na conversa para uma pessoa aplicar ou recusar.`
+}
 
 export const FERRAMENTAS_GESTAO: Ferramenta[] = [
   {
@@ -768,6 +793,45 @@ export const FERRAMENTAS_GESTAO: Ferramenta[] = [
     (a) => `Renomear a máquina ${txt(a.maquina)}`,
   ),
   {
+    nome: 'propor_time',
+    grupo: 'gestao',
+    nivel: 'escrever',
+    categoria: 'tarefas',
+    descricao: `Monta um time pronto numa proposta só (setor e agentes com nome, função, instruções e acessos), para uma pessoa aplicar ou recusar. Modelos: ${MODELOS_TIME.map((m) => `${m.id} (${m.membros.map((x) => `${x.nome}, ${x.funcao}`).join('; ')})`).join(' | ')}. Quem já existe fica de fora. Para um time diferente, use propor_mudancas.`,
+    parametros: obj(
+      {
+        modelo: str(`um de: ${MODELOS_TIME.map((m) => m.id).join(', ')}`),
+        setor: str('nome do setor (opcional; o padrão é o do modelo)'),
+      },
+      ['modelo'],
+    ),
+    risco: () => 'baixo',
+    titulo: (a) => `Propor o time de ${txt(a.modelo)}`,
+    async executa(ctx, a) {
+      const m = MODELOS_TIME.find((x) => igual(x.id, txt(a.modelo)))
+      if (!m) throw new Error(`modelo: um de ${MODELOS_TIME.map((x) => x.id).join(', ')}`)
+      const ws = wsDe(ctx)
+      const setor = txt(a.setor).trim().slice(0, 40) || m.setor.nome
+      const itens = itensDoModelo(
+        m,
+        {
+          setor: (n) => ctx.db.setores(ws.id).some((s) => igual(s.nome, n)),
+          agente: (n) => Boolean(ctx.db.agentePorNome(ws.id, n)),
+        },
+        setor,
+      )
+      if (!itens.length) throw new Error('esse time já existe por inteiro')
+      for (const [i, item] of itens.entries()) {
+        try {
+          confereDados(ctx.db, ws, item)
+        } catch (erro) {
+          throw new Error(`item ${i + 1}: ${(erro as Error).message}`)
+        }
+      }
+      return propoe(ctx, m.titulo, m.porque, itens)
+    },
+  },
+  {
     nome: 'propor_mudancas',
     grupo: 'gestao',
     nivel: 'escrever',
@@ -798,26 +862,7 @@ export const FERRAMENTAS_GESTAO: Ferramenta[] = [
           throw new Error(`item ${i + 1}: ${(erro as Error).message}`)
         }
       })
-      const p = ctx.db.criaProposta({
-        workspaceId: ctx.agente.workspaceId,
-        agenteId: ctx.agente.id,
-        execucaoId: ctx.execucao.id,
-        conversaId: ctx.execucao.conversaId,
-        titulo: txt(a.titulo).trim() || 'Proposta',
-        porque: txt(a.porque),
-        itens,
-      })
-      ctx.avisa({ tipo: 'proposta', proposta: p })
-      ctx.partes.push({ tipo: 'proposta', propostaId: p.id })
-      ctx.db.registra({
-        workspaceId: p.workspaceId,
-        tipo: 'gestao.proposta',
-        atorTipo: 'agente',
-        atorId: ctx.agente.id,
-        resumo: `${ctx.agente.nome} propôs: ${p.titulo} (${itens.length} ${itens.length === 1 ? 'mudança' : 'mudanças'})`,
-        dados: { propostaId: p.id },
-      })
-      return `Proposta criada com ${itens.length} ${itens.length === 1 ? 'mudança' : 'mudanças'}. Ela aparece na conversa para uma pessoa aplicar ou recusar.`
+      return propoe(ctx, txt(a.titulo), txt(a.porque), itens)
     },
   },
   {

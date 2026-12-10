@@ -178,6 +178,48 @@ describe('braço direito', () => {
     expect(db.propostas(w.id)).toHaveLength(1)
   })
 
+  test('propor_time monta setor e agentes numa proposta só; aplicar põe cada um no setor novo', async () => {
+    const prov = roteiro([chama('propor_time', { modelo: 'marketing' }), fala('ok')])
+    const { db, w, dona, pede, motor } = cena(prov)
+    pede('monte um time de marketing')
+    await motor.ocioso()
+    const [p] = db.propostas(w.id, 'aberta')
+    expect(p?.itens.map((i) => i.tipo)).toEqual(['criar_setor', 'criar_agente', 'criar_agente'])
+    // nada muda antes de aplicar
+    expect(db.agentePorNome(w.id, 'Max')).toBeNull()
+    expect(db.setores(w.id)).toHaveLength(0)
+    const ws = db.workspace(w.id) as NonNullable<ReturnType<typeof db.workspace>>
+    for (const item of p?.itens ?? [])
+      aplicaItem(db, ws, item, { tipo: 'pessoa', id: dona.id, emNomeDe: dona.id }, () => {})
+    const setor = db.setores(w.id).find((s) => s.nome === 'Marketing')
+    expect(setor).toBeTruthy()
+    expect(db.agentePorNome(w.id, 'Max')?.setorId).toBe(setor?.id)
+    expect(db.agentePorNome(w.id, 'Rui')?.setorId).toBe(setor?.id)
+  })
+
+  test('propor_time deixa de fora quem já existe e recusa modelo desconhecido', async () => {
+    const prov = roteiro([
+      chama('propor_time', { modelo: 'circo' }),
+      chama('propor_time', { modelo: 'desenvolvimento' }),
+      fala('ok'),
+    ])
+    const { db, w, pede, motor } = cena(prov)
+    db.criaAgente(w.id, {
+      nome: 'Paula',
+      funcao: 'PM',
+      cor: 'ouro',
+      instrucoes: '',
+      provedor: 'demo',
+      modelo: 'demo',
+    })
+    pede('monte um time')
+    await motor.ocioso()
+    expect(JSON.stringify(prov.pedidos[1]?.turnos.at(-1))).toContain('modelo: um de')
+    const [p] = db.propostas(w.id, 'aberta')
+    const nomes = p?.itens.map((i) => (i.tipo === 'criar_agente' ? i.dados.nome : i.tipo))
+    expect(nomes).toEqual(['criar_setor', 'Bia'])
+  })
+
   test('mandar_fazer cria a tarefa já começada na caixa do outro agente', async () => {
     const prov = roteiro([
       chama('mandar_fazer', { agentes: ['Teo'], titulo: 'Revisar PR', pedido: 'olhe o PR 12' }),
