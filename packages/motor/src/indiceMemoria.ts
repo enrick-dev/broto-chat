@@ -113,7 +113,7 @@ export class IndiceVetores implements IndiceMemoria {
 export function fundeRankings(listas: Achado[][], limite = 10, k = 60): Achado[] {
   const soma = new Map<string, number>()
   for (const lista of listas) {
-    lista.forEach((a, i) => soma.set(a.id, (soma.get(a.id) ?? 0) + 1 / (k + i + 1)))
+    for (const [i, a] of lista.entries()) soma.set(a.id, (soma.get(a.id) ?? 0) + 1 / (k + i + 1))
   }
   return [...soma.entries()]
     .map(([id, pontos]) => ({ id, pontos }))
