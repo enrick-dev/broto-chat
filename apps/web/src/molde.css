@@ -3114,12 +3114,28 @@ button.painel-linha {
   border: 1px solid var(--linha);
 }
 .painel-recentes li {
+  display: block;
+}
+.painel-recente {
+  width: 100%;
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
+  font: inherit;
   font-size: 13px;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .painel-recente:hover {
+    background: color-mix(in srgb, var(--texto) 6%, transparent);
+  }
 }
 .painel-recentes li + li {
   border-top: 1px solid var(--linha);
@@ -5222,4 +5238,54 @@ html[data-app="mac"] .app-topo {
 }
 html[data-app="mac"] .app-topo :is(button, a, input, nav, [role="button"], .topo-busca) {
   -webkit-app-region: no-drag;
+}
+
+/* traço de uma execução: por que rodou, o que fez, o que mudou fora */
+.traco {
+  display: grid;
+  gap: 18px;
+}
+.traco h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--texto-suave);
+  font-weight: 600;
+}
+.traco-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.traco-lista li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.traco-lista li > svg {
+  flex: none;
+  align-self: center;
+}
+.traco-texto {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.traco-ferramenta {
+  flex: none;
+  font-size: 12px;
+}
+.traco-rodape {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--linha);
+  padding-top: 12px;
 }

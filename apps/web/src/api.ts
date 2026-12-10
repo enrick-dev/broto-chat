@@ -387,6 +387,13 @@ export const api = {
     ),
   usoDiario: (ws: string, dias = 30) => pede<UsoDia[]>('GET', w(ws, `/uso/diario?dias=${dias}`)),
 
+  organizaMemoria: (ws: string, agenteId: string) =>
+    pede<{ antes: number; depois: number; juntadas: number; removidas: number }>(
+      'POST',
+      w(ws, `/agentes/${agenteId}/memoria/organizar`),
+    ),
+  detalheExecucao: (ws: string, id: string) =>
+    pede<import('./ui/DetalheExecucao').DetalheDaExecucao>('GET', w(ws, `/execucoes/${id}/detalhe`)),
   memorias: (ws: string, agenteId: string) => pede<Memoria[]>('GET', w(ws, `/agentes/${agenteId}/memorias`)),
   criaMemoria: (ws: string, agenteId: string, texto: string) =>
     pede<Memoria>('POST', w(ws, `/agentes/${agenteId}/memorias`), { texto }),

@@ -35,6 +35,7 @@ import {
   type Maquina,
   type Memoria,
   type Mensagem,
+  mesmaLembranca,
   montaCaixa,
   type Ordem,
   type PaginaWiki,
@@ -3675,6 +3676,19 @@ function trata(p: Pedido): [number, unknown] {
               instrucoes: (e.dados.antes as { instrucoes: string }).instrucoes,
             })),
         ]
+      if (r4 === 'memoria' && r5 === 'organizar' && m === 'POST') {
+        // a mesma curadoria sem modelo do motor: o que se repete vira uma lembrança só
+        const minhas = memorias.filter((x) => x.agenteId === a.id && x.estado === 'ativa')
+        const antes = minhas.length
+        const vistas: typeof minhas = []
+        for (const x of minhas) {
+          const igual = vistas.find((v) => mesmaLembranca(v.texto, x.texto))
+          if (igual && x.origem === 'agente') memorias.splice(memorias.indexOf(x), 1)
+          else vistas.push(x)
+        }
+        const depois = memorias.filter((x) => x.agenteId === a.id && x.estado === 'ativa').length
+        return [200, { antes, depois, juntadas: 0, removidas: antes - depois }]
+      }
       if (r4 === 'memorias') {
         if (m === 'POST') {
           const texto = String(b.texto ?? '').trim()
@@ -3820,6 +3834,37 @@ function trata(p: Pedido): [number, unknown] {
       }
       const e = exige(execucoes.find((x) => x.id === r3))
       if (r4 === 'parar') return [200, para(e)]
+      if (r4 === 'detalhe') {
+        // a demonstração não tem caixa nem registro de efeitos: o pedido faz as vezes do evento
+        const evento = {
+          id: `ev-${e.id}`,
+          workspaceId: ws.id,
+          agenteId: e.agenteId,
+          tipo: e.rotinaId ? 'rotina' : e.tarefaId ? 'tarefa' : 'mensagem',
+          chave: null,
+          conversaId: e.conversaId,
+          threadId: e.threadId,
+          pessoaId: e.pessoaId,
+          tarefaId: e.tarefaId,
+          rotinaId: e.rotinaId,
+          texto: e.pedido,
+          titulo: e.titulo,
+          estado: 'feito',
+          execucaoId: e.id,
+          prontoEm: e.criadoEm,
+          criadoEm: e.criadoEm,
+        }
+        return [
+          200,
+          {
+            execucao: e,
+            eventos: e.delegacaoId ? [] : [evento],
+            efeitos: [],
+            delegacoes: delegacoes.filter((d) => d.origemExecucaoId === e.id),
+            origem: e.delegacaoId ? (delegacoes.find((d) => d.id === e.delegacaoId) ?? null) : null,
+          },
+        ]
+      }
       break
     }
 

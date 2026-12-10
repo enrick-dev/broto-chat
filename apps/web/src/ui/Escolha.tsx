@@ -424,7 +424,7 @@ export function DataEscolha({
         }}
       >
         <Icone nome="calendario" tamanho={14} className="escolha-icone" />
-        <span className={`escolha-texto ${escolhido ? '' : 'vazio'}`}>{texto}</span>
+        <span className={`escolha-texto ${escolhido ? '' : 'sem-valor'}`}>{texto}</span>
         <Icone nome="baixo" tamanho={14} className="escolha-seta" />
       </button>
       <Balao aberto={aberto} pos={pos} balao={balao} rotulo={rotulo} className="balao-calendario">

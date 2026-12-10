@@ -1781,6 +1781,19 @@ export function criaApp(d: Dependencias) {
     return c.json(doEscopo(c, lista, (e) => e.agenteId))
   })
 
+  /** Por que uma execução rodou e o que ela fez: eventos da caixa, passos, efeitos e pedidos. */
+  w.get('/execucoes/:id/detalhe', (c) => {
+    const e = doWs(db.execucao(c.req.param('id')), c.get('workspace'))
+    if (!visao(c).ve(e.agenteId)) throw new ErroPedido(404, 'Não encontrado.')
+    return c.json({
+      execucao: e,
+      eventos: db.eventosDaExecucao(e.id),
+      efeitos: db.efeitosDaExecucao(e.id),
+      delegacoes: db.delegacoesDaOrigem(e.id),
+      origem: e.delegacaoId ? db.delegacao(e.delegacaoId) : null,
+    })
+  })
+
   w.post('/execucoes/:id/parar', (c) => {
     const e = doWs(db.execucao(c.req.param('id')), c.get('workspace'))
     return c.json(motor.para(e.id))
@@ -2148,6 +2161,15 @@ export function criaApp(d: Dependencias) {
   })
 
   // ---- memória dos agentes
+
+  /** Organiza a memória agora (a mesma curadoria que roda sozinha uma vez por dia). */
+  w.post('/agentes/:id/memoria/organizar', async (c) => {
+    const a = doWs(db.agente(c.req.param('id')), c.get('workspace'))
+    exige(c, 'agentes.editar')
+    const r = await motor.curaMemoria(a.id, true)
+    if (!r) throw new ErroPedido(400, `A memória de ${a.nome} está desligada em Acesso.`)
+    return c.json(r)
+  })
 
   w.get('/agentes/:id/memorias', (c) => {
     const a = doWs(db.agente(c.req.param('id')), c.get('workspace'))

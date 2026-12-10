@@ -15,6 +15,7 @@ import { camadasDoAgente, Efeito, EscolheModo, heranca, Regras, Temporario } fro
 import { Broto, EscolheExpressao, reage } from '../ui/Broto'
 import { baixa } from '../ui/baixar'
 import { Botao, Campo, duracao, ESTADO_INFO, Etiqueta, quando, Segmentado, Vazio } from '../ui/base'
+import { DetalheExecucao } from '../ui/DetalheExecucao'
 import { Escolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
 import { nomeDoModelo } from '../ui/Modelo'
@@ -231,9 +232,11 @@ function Visao({
 }) {
   const ws = useEstado((e) => e.ws) as string
   const painel = useEstado((e) => e.painel)
+  const [detalhe, setDetalhe] = useState<string | null>(null)
   if (!painel) return null
   return (
     <div className="perfil-grade">
+      {detalhe && <DetalheExecucao id={detalhe} fecha={() => setDetalhe(null)} />}
       <div className="coluna">
         <section className="cartao">
           <div className="cartao-topo">
@@ -271,6 +274,9 @@ function Visao({
                       {e.erro ? ` · ${e.erro}` : ''}
                     </span>
                   </span>
+                  <button type="button" className="link-botao pequeno" onClick={() => setDetalhe(e.id)}>
+                    Detalhes
+                  </button>
                   {e.conversaId && (
                     <button
                       type="button"
@@ -900,6 +906,8 @@ export function MemoriaAba({ agente }: { agente: Ag }) {
   const [nova, setNova] = useState('')
   const [editando, setEditando] = useState<{ id: string; texto: string } | null>(null)
   const [erro, setErro] = useState('')
+  const [organizando, setOrganizando] = useState(false)
+  const [aviso, setAviso] = useState('')
   useEffect(() => {
     const carrega = () =>
       api
@@ -989,7 +997,35 @@ export function MemoriaAba({ agente }: { agente: Ag }) {
               {lista.length} {lista.length === 1 ? 'item' : 'itens'}
             </span>
           )}
+          {lista && lista.length > 1 && !semAcesso && (
+            <Botao
+              pequeno
+              tipo="fantasma"
+              disabled={organizando}
+              title="Junta o que se repete e tira o que ficou velho. Roda sozinho uma vez por dia quando a memória cresce."
+              onClick={async () => {
+                setOrganizando(true)
+                setErro('')
+                try {
+                  const r = await api.organizaMemoria(ws, agente.id)
+                  setAviso(
+                    r.antes === r.depois
+                      ? 'Nada para organizar.'
+                      : `Organizado: de ${r.antes} para ${r.depois} ${r.depois === 1 ? 'item' : 'itens'}.`,
+                  )
+                  setLista(await api.memorias(ws, agente.id))
+                } catch (x) {
+                  setErro((x as Error).message)
+                } finally {
+                  setOrganizando(false)
+                }
+              }}
+            >
+              {organizando ? 'Organizando…' : 'Organizar'}
+            </Botao>
+          )}
         </div>
+        {aviso && <p className="papel-texto-pronto pequeno">{aviso}</p>}
         {semAcesso && (
           <p className="papel-texto-risco pequeno">
             A memória está desligada em Acesso: {agente.nome} não lê nem guarda nada daqui.
