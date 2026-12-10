@@ -31,3 +31,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0023](0023-gestao-de-pessoas-acessos-e-recursos.md) | Gestão de pessoas, acessos e recursos pelo braço direito |
 | [0024](0024-app-de-computador-modos-e-este-computador.md) | App de computador: onde o broto roda, e este computador para os agentes |
 | [0025](0025-conector-mcp-da-pessoa-e-ponte-do-claude-code.md) | Conector MCP da pessoa e ponte do Claude Code |
+| [0027](0027-ponte-mcp-e-conector-da-pessoa-detalhes.md) | Ponte MCP e conector da pessoa: limites, token e riscos (detalha o 0025) |
