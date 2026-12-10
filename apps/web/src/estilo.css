@@ -4391,3 +4391,51 @@ kbd {
   align-items: center;
   gap: 5px;
 }
+
+/* ---- carregando e erro de carga (Esqueleto, Falha) */
+.esqueleto {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+}
+.esqueleto-linha {
+  height: 14px;
+  border-radius: 6px;
+  background: var(--elevada);
+  animation: esqueleto-pulso 1.4s ease-in-out infinite;
+}
+.esqueleto-linha:nth-child(2) {
+  width: 80%;
+}
+.esqueleto-linha:nth-child(3) {
+  width: 55%;
+}
+@keyframes esqueleto-pulso {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .esqueleto-linha {
+    animation: none;
+  }
+}
+.falha {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 40px 20px;
+  color: var(--texto-suave);
+}
+.falha-titulo {
+  color: var(--texto);
+  font-size: 16px;
+  font-weight: 600;
+}
+.falha-texto {
+  max-width: 360px;
+  margin-bottom: 8px;
+}
