@@ -59,6 +59,8 @@ export const esquema = z.object({
   LIMITE_TENTATIVAS: z.coerce.number().int().positive().default(10),
   /** janela do limite de tentativas, em segundos */
   LIMITE_JANELA_S: z.coerce.number().int().positive().default(900),
+  /** busca por embeddings na memória: desligada por padrão, só por escolha da pessoa */
+  MEMORIA_EMBEDDINGS: z.enum(['ligado', 'desligado']).default('desligado'),
   /** intervalo do agendador de rotinas, em ms */
   AGENDADOR_MS: z.coerce.number().int().positive().default(30_000),
 })
