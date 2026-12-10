@@ -294,7 +294,7 @@ export class Motor {
       agente.instrucoes ? `\nInstruções de quem cuida de você:\n${agente.instrucoes}` : '',
       this.memoriaDe(agente),
       this.habilidadesDe(agente),
-      this.wikiDe(agente),
+      this.cerebroDe(agente),
       ws.ajustes.principalId === agente.id ? this.novidades(ws, agente) : '',
     ]
       .filter(Boolean)
@@ -322,16 +322,56 @@ export class Motor {
       .join('\n')}`
   }
 
-  /** O índice da wiki: só os títulos; o texto vem com ler_wiki quando precisar. */
-  private wikiDe(agente: Agente) {
+  /**
+   * O índice do cérebro, curto de propósito: por tipo, só os endereços (até 6 por tipo) e as
+   * fixadas com o resumo. O resto o agente busca com buscar_cerebro e lê por seção.
+   */
+  private cerebroDe(agente: Agente) {
     const acesso = agente.acessos.wiki ?? 'nenhum'
     if (acesso === 'nenhum') return ''
-    const ps = this.db.paginas(agente.workspaceId).slice(0, 40)
-    const ler = 'Consulte a wiki com ler_wiki antes de perguntar algo que o time já pode ter registrado.'
-    const escrever =
-      acesso === 'escrever' ? ' Quando pedirem para documentar algo para o time todo, use escrever_wiki.' : ''
-    if (!ps.length) return `\nA wiki do time ainda está vazia.${escrever}`
-    return `\nPáginas da wiki do time:\n${ps.map((p) => `- ${p.slug}: ${p.titulo}`).join('\n')}\n${ler}${escrever}`
+    const ws = this.db.workspace(agente.workspaceId)
+    if (!ws) return ''
+    const r = ws.ajustes.cerebro
+    const notas = this.db
+      .paginas(agente.workspaceId)
+      .filter((n) => n.estado === 'ativa' && (!n.setorId || n.setorId === agente.setorId))
+    const linhas: string[] = []
+    for (const t of r.tipos) {
+      const deste = notas.filter((n) => n.tipo === t.id)
+      if (!deste.length) continue
+      const mostra = deste.slice(0, 6).map((n) => n.slug)
+      linhas.push(
+        `- ${t.id} (${t.nome}, ${deste.length}): ${mostra.join(', ')}${deste.length > 6 ? ', …' : ''}`,
+      )
+    }
+    const soltas = notas.filter((n) => !r.tipos.some((t) => t.id === n.tipo))
+    if (soltas.length)
+      linhas.push(
+        `- nota (sem tipo, ${soltas.length}): ${soltas
+          .slice(0, 6)
+          .map((n) => n.slug)
+          .join(', ')}`,
+      )
+    const fixadas = notas
+      .filter((n) => n.fixada)
+      .slice(0, 5)
+      .map((n) => `- ${n.slug}: ${n.titulo}${n.resumo ? ` — ${n.resumo}` : ''}`)
+    const escreve = acesso === 'escrever'
+    const tiposEscrita = r.tipos.filter((t) => t.escrita !== 'pessoas').map((t) => t.id)
+    const protocolo = [
+      r.lerAntes
+        ? 'Antes de agir num assunto do time, busque no cérebro com buscar_cerebro e leia só a seção que precisa com ler_nota.'
+        : 'Use buscar_cerebro quando precisar de algo que o time registrou.',
+      escreve && r.escreverDepois && tiposEscrita.length
+        ? `Ao terminar algo que vale para o time (regra, decisão, como fazer, problema resolvido), registre com escrever_nota num destes tipos: ${tiposEscrita.join(', ')}. Uma nota por assunto; atualize em vez de repetir.`
+        : '',
+      escreve ? 'Nunca registre senhas, chaves, documentos ou dados pessoais.' : '',
+      escreve && r.nuncaGuardar.length ? `O time também não guarda: ${r.nuncaGuardar.join(', ')}.` : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    if (!notas.length) return `\nO cérebro do time ainda está vazio. ${protocolo}`
+    return `\nCérebro do time (${notas.length} notas; tipo: endereços):\n${linhas.join('\n')}${fixadas.length ? `\nFixadas:\n${fixadas.join('\n')}` : ''}\n${protocolo}`
   }
 
   /** Para o agente principal: o que o time fez nas últimas 24 h, para responder "o que há de novo". */

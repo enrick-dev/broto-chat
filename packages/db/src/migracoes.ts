@@ -360,4 +360,20 @@ export const MIGRACOES: string[] = [
     UNIQUE (workspace_id, nome)
   );
   `,
+  `
+  ALTER TABLE paginas ADD COLUMN tipo TEXT NOT NULL DEFAULT 'nota';
+  ALTER TABLE paginas ADD COLUMN resumo TEXT NOT NULL DEFAULT '';
+  ALTER TABLE paginas ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE paginas ADD COLUMN setor_id TEXT;
+  ALTER TABLE paginas ADD COLUMN estado TEXT NOT NULL DEFAULT 'ativa';
+  ALTER TABLE paginas ADD COLUMN revisada_em INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE paginas ADD COLUMN proposta TEXT;
+  UPDATE paginas SET revisada_em = atualizado_em;
+  CREATE VIRTUAL TABLE paginas_busca USING fts5(
+    id UNINDEXED, workspace_id UNINDEXED, titulo, resumo, tags, corpo,
+    tokenize = 'unicode61 remove_diacritics 2'
+  );
+  INSERT INTO paginas_busca (id, workspace_id, titulo, resumo, tags, corpo)
+    SELECT id, workspace_id, titulo, '', '', corpo FROM paginas;
+  `,
 ]

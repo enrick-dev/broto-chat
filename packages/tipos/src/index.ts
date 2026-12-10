@@ -3,6 +3,7 @@
  * nada aqui importa Bun, Node ou o DOM.
  */
 
+import { REGRAS_CEREBRO_PADRAO, type RegrasCerebro } from './cerebro'
 import {
   type CargoTime,
   type ExcecaoCanal,
@@ -109,6 +110,8 @@ export interface AjustesWorkspace {
   permissoesTodos: Permissao[]
   /** quanto cada pessoa pode gastar por mês */
   limites: LimitesPessoa
+  /** o cérebro: tipos de nota, o que os agentes escrevem e o que nunca entra */
+  cerebro: RegrasCerebro
 }
 
 export const AJUSTES_PADRAO: AjustesWorkspace = {
@@ -122,6 +125,7 @@ export const AJUSTES_PADRAO: AjustesWorkspace = {
   precos: {},
   permissoesTodos: PERMISSOES_TODOS_PADRAO,
   limites: LIMITES_PADRAO,
+  cerebro: REGRAS_CEREBRO_PADRAO,
 }
 
 /** Estado de um agente: é o estado que o Broto anima. */
@@ -432,8 +436,21 @@ export interface PaginaWiki {
   /** endereço curto, único no workspace: guia-de-estilo */
   slug: string
   titulo: string
-  /** markdown */
+  /** markdown, em seções ## */
   corpo: string
+  /** o tipo da nota no cérebro (processo, regra, adr…); "nota" para as sem tipo */
+  tipo: string
+  /** uma linha: é o que o agente vê na busca e no índice antes de abrir */
+  resumo: string
+  tags: string[]
+  /** só os agentes deste setor (e as pessoas) veem; null: todo o time */
+  setorId: Id | null
+  /** sugerida: um agente propôs e espera uma pessoa; arquivada: fora do índice */
+  estado: 'ativa' | 'sugerida' | 'arquivada'
+  /** última vez que alguém confirmou que ainda vale */
+  revisadaEm: number
+  /** mudança proposta por um agente numa nota que pede revisão */
+  proposta: PropostaNota | null
   autorTipo: 'pessoa' | 'agente'
   autorId: Id | null
   /** quem mexeu por último */
@@ -442,6 +459,15 @@ export interface PaginaWiki {
   fixada: boolean
   criadoEm: number
   atualizadoEm: number
+}
+
+export interface PropostaNota {
+  titulo: string
+  resumo: string
+  corpo: string
+  motivo: string
+  agenteId: Id
+  em: number
 }
 
 /**
@@ -860,5 +886,6 @@ export const HABILIDADES_PRONTAS: Pick<Habilidade, 'nome' | 'titulo' | 'descrica
 ]
 
 export * from './caixa'
+export * from './cerebro'
 export * from './equipe'
 export * from './maquina'
