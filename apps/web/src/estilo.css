@@ -2049,7 +2049,7 @@ kbd {
 
 /* ---- telas estreitas: um layout de celular, não um desktop espremido */
 
-/* ---- galeria de agentes (Gerenciador Local: mascotes grandes, um palco por agente) */
+/* ---- galeria de agentes: mascotes grandes, um palco por agente */
 .galeria {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));

@@ -202,7 +202,7 @@ export function Casca({ caminho }: { caminho: string }) {
         ? 'dormindo'
         : 'parado'
 
-  // no trilho, como os anéis do Gerenciador Local: quem está trabalhando ou esperando você agora
+  // no trilho, um anel em quem está trabalhando ou esperando você agora
   const pedeOk = new Set(painel.aprovacoes.map((x) => x.agenteId))
   const ocupados = painel.agentes
     .filter(

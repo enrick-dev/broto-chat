@@ -1,7 +1,7 @@
 import type { Pedido, Provedor, Resposta } from '../historico'
 
 /**
- * Claude Code CLI na máquina de quem usa (como o Gerenciador Local faz). O CLI tem as próprias
+ * Claude Code CLI na máquina de quem usa. O CLI tem as próprias
  * ferramentas e roda na pasta do agente; aqui entra só o pedido e sai a resposta final.
  */
 export function claudeCode(bin: string): Provedor {

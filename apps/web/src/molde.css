@@ -2600,7 +2600,7 @@ button.painel-linha {
  * Padronização (dez/2026): trilho com nomes, uma página só, um cabeçalho só.
  * ===================================================================== */
 
-/* trilho: só ícones, como no Gerenciador Local; o nome aparece numa dica ao lado (e no celular, embaixo) */
+/* trilho: só ícones; o nome aparece numa dica ao lado (e no celular, embaixo) */
 @media (min-width: 64rem) {
   .trilho-item[data-dica]::after {
     content: attr(data-dica);
