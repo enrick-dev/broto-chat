@@ -89,6 +89,32 @@ describe('motor', () => {
     expect(db.mensagens(conversa.id).at(-1)?.texto).toContain('ola-broto')
   })
 
+  test('autonomia: o motivo vai no pedido de ok; autônomo não pede; negar barra sem perguntar', async () => {
+    const { db, motor, pede, w, agente } = prepara()
+    pede('rode `echo um`')
+    await motor.ocioso()
+    const [ap] = db.aprovacoes(w.id, 'pendente')
+    expect(ap?.motivo).toBe('Modo equilibrado do workspace (risco alto)')
+    expect(ap?.liberavel).toBe(true)
+
+    const st = db.criaSetor(w.id, { nome: 'Produto', cor: 'bleu' })
+    db.atualizaSetor(st.id, { autonomia: { modo: 'autonomo', regras: [], temporario: null } })
+    db.atualizaAgente(agente.id, { setorId: st.id })
+    const e2 = pede('rode `echo dois`')
+    await motor.ocioso()
+    expect(db.execucao(e2.id)?.estado).toBe('pronta')
+    expect(db.aprovacoes(w.id, 'pendente')).toHaveLength(1)
+
+    db.atualizaAgente(agente.id, {
+      autonomia: { modo: null, regras: [{ alvo: 'cat:comandos', decisao: 'negar' }], temporario: null },
+    })
+    const e3 = pede('rode `echo tres`')
+    await motor.ocioso()
+    expect(db.execucao(e3.id)?.estado).toBe('pronta')
+    expect(db.aprovacoes(w.id, 'pendente')).toHaveLength(1)
+    expect(db.execucao(e3.id)?.passos.some((x) => x.texto.endsWith('(bloqueado)'))).toBe(true)
+  })
+
   test('recusa chega ao agente', async () => {
     const { db, motor, pede, p, w } = prepara()
     const e = pede('rode `rm -rf /`')
@@ -377,5 +403,187 @@ describe('cron', () => {
     await motor.ocioso()
     const sistema = sistemas.find((x) => x.includes('agente principal')) ?? ''
     expect(sistema).toContain('Lia: Fechar custos')
+  })
+})
+
+describe('comunicação entre agentes', () => {
+  const comLia = (x: ReturnType<typeof prepara>) =>
+    x.db.criaAgente(x.w.id, {
+      nome: 'Lia',
+      funcao: 'Braço direito',
+      cor: 'ouro',
+      instrucoes: '',
+      provedor: 'demo',
+      modelo: 'demo',
+      acessos: { comandos: 'escrever' },
+      responsavelId: x.p.id,
+    })
+
+  test('a resposta volta para quem pediu, que continua de onde parou', async () => {
+    const x = prepara()
+    const lia = comLia(x)
+    const e = x.pede('peça à Lia para rode `echo da-lia`')
+    await x.motor.ocioso()
+    // Lia precisa de ok para o comando: a delegação fica esperando informação
+    const [d] = x.db.delegacoesDaOrigem(e.id)
+    expect(d?.paraAgenteId).toBe(lia.id)
+    expect(d?.estado).toBe('precisa_info')
+    expect(x.db.execucao(e.id)?.estado).toBe('esperando')
+    const [ap] = x.db.aprovacoes(x.w.id, 'pendente')
+    x.motor.decide(ap?.id ?? '', 'aprovada', x.p.id)
+    await x.motor.ocioso()
+    expect(x.db.delegacao(d?.id ?? '')?.estado).toBe('concluida')
+    expect(x.db.delegacao(d?.id ?? '')?.resultado).toContain('da-lia')
+    expect(x.db.execucao(e.id)?.estado).toBe('pronta')
+    const ultima = x.db.mensagens(x.conversa.id).at(-1)
+    expect(ultima?.autorId).toBe(x.agente.id)
+    expect(ultima?.texto).toContain('Resposta de Lia')
+  })
+
+  test('ciclo e agente que não existe voltam como erro, sem travar', async () => {
+    const x = prepara()
+    comLia(x)
+    const e = x.pede('peça ao Zeca para olhar o deploy')
+    await x.motor.ocioso()
+    expect(x.db.execucao(e.id)?.estado).toBe('pronta')
+    expect(x.db.mensagens(x.conversa.id).at(-1)?.texto).toContain('não existe agente chamado Zeca')
+    // Lia, a pedido de Teo, tenta pedir de volta ao Teo
+    const e2 = x.pede('peça à Lia para pedir ao Teo que veja os testes')
+    await x.motor.ocioso()
+    const [d] = x.db.delegacoesDaOrigem(e2.id)
+    expect(d?.estado).toBe('concluida')
+    expect(d?.resultado).toContain('já está esperando por você')
+    expect(x.db.execucao(e2.id)?.estado).toBe('pronta')
+  })
+
+  test('prazo vencido: quem pediu segue sabendo que não veio resposta', async () => {
+    const x = prepara()
+    comLia(x)
+    const e = x.pede('peça à Lia para rode `echo demora`')
+    await x.motor.ocioso()
+    const [d] = x.db.delegacoesDaOrigem(e.id)
+    x.motor.verificaPrazos((d?.prazoEm ?? 0) + 1)
+    await x.motor.ocioso()
+    expect(x.db.delegacao(d?.id ?? '')?.estado).toBe('expirou')
+    expect(x.db.execucao(d?.execucaoId ?? '')?.estado).toBe('parada')
+    expect(x.db.execucao(e.id)?.estado).toBe('pronta')
+    expect(x.db.mensagens(x.conversa.id).at(-1)?.texto).toContain('não respondeu no prazo')
+  })
+
+  test('parar quem pediu cancela quem estava trabalhando para ele', async () => {
+    const x = prepara()
+    comLia(x)
+    const e = x.pede('peça à Lia para rode `echo x`')
+    await x.motor.ocioso()
+    const [d] = x.db.delegacoesDaOrigem(e.id)
+    x.motor.para(e.id)
+    expect(x.db.delegacao(d?.id ?? '')?.estado).toBe('cancelada')
+    expect(x.db.execucao(d?.execucaoId ?? '')?.estado).toBe('parada')
+    expect(x.db.aprovacoes(x.w.id, 'pendente')).toHaveLength(0)
+  })
+})
+
+describe('resiliência', () => {
+  test('erro temporário: espera e tenta de novo, sem mensagem de erro', async () => {
+    let n = 0
+    const instavel: Provedor = {
+      async responde() {
+        n++
+        if (n === 1) throw new Error('429 rate limit')
+        return { texto: 'Voltei.', chamadas: [], uso: { entrada: 1, saida: 1 } }
+      },
+    }
+    const x = prepara(instavel)
+    const e = x.pede('oi')
+    await x.motor.ocioso()
+    const espera = x.db.execucao(e.id)
+    expect(espera?.estado).toBe('na_fila')
+    expect(espera?.tentativas).toBe(1)
+    expect(x.db.mensagens(x.conversa.id).at(-1)?.autorTipo).toBe('pessoa')
+    x.db.atualizaExecucao(e.id, { tentarEm: Date.now() - 1 })
+    x.motor.enfileira()
+    await x.motor.ocioso()
+    expect(x.db.execucao(e.id)?.estado).toBe('pronta')
+    expect(x.db.mensagens(x.conversa.id).at(-1)?.texto).toBe('Voltei.')
+  })
+
+  test('erro que não passa: falha na hora', async () => {
+    const x = prepara({
+      async responde() {
+        throw new Error('chave inválida')
+      },
+    })
+    const e = x.pede('oi')
+    await x.motor.ocioso()
+    expect(x.db.execucao(e.id)?.estado).toBe('falhou')
+  })
+
+  test('reinício no meio de uma ferramenta: retoma sem fingir que a pessoa recusou', async () => {
+    let n = 0
+    const x = prepara({
+      async responde(p) {
+        n++
+        if (n === 1)
+          return {
+            texto: '',
+            chamadas: [{ id: 'c1', nome: 'listar_arquivos', argumentos: {} }],
+            uso: { entrada: 0, saida: 0 },
+          }
+        const ult = p.turnos.at(-1)
+        return {
+          texto: ult?.papel === 'ferramenta' ? (ult.resultados[0]?.conteudo ?? '') : '?',
+          chamadas: [],
+          uso: { entrada: 0, saida: 0 },
+        }
+      },
+    })
+    const e = x.db.criaExecucao({
+      workspaceId: x.w.id,
+      agenteId: x.agente.id,
+      conversaId: x.conversa.id,
+      pedido: 'x',
+    })
+    // como se tivesse caído depois de o modelo pedir a ferramenta e antes do resultado
+    x.db.atualizaExecucao(e.id, {
+      estado: 'rodando',
+      passos: [{ texto: 'Listar arquivos', estado: 'rodando', em: Date.now() }],
+      historico: [
+        { papel: 'usuario', texto: 'Pedido: x' },
+        { papel: 'assistente', texto: '', chamadas: [{ id: 'c1', nome: 'listar_arquivos', argumentos: {} }] },
+      ],
+    })
+    n = 1
+    x.db.recuperaExecucoes()
+    x.motor.enfileira()
+    await x.motor.ocioso()
+    expect(x.db.execucao(e.id)?.estado).toBe('pronta')
+    expect(x.db.mensagens(x.conversa.id).at(-1)?.texto).toContain('interrompida por um reinício')
+  })
+})
+
+describe('memória de conversa', () => {
+  test('conversa longa: o antigo vira resumo, o recente fica inteiro, e dá para buscar', async () => {
+    const x = prepara()
+    for (let i = 1; i <= 45; i++)
+      x.db.criaMensagem({
+        conversaId: x.conversa.id,
+        autorTipo: 'pessoa',
+        autorId: x.p.id,
+        texto: i === 3 ? 'Ficou decidido: o prazo do Estúdio Norte é dia 20/12' : `mensagem ${i}`,
+      })
+    x.pede('oi')
+    await x.motor.ocioso()
+    await Bun.sleep(20)
+    const r = x.db.resumoConversa(x.conversa.id, null)
+    expect(r?.texto).toContain('Estúdio Norte')
+    expect(r?.mensagens).toBeGreaterThan(20)
+    const e = x.pede('e agora?')
+    await x.motor.ocioso()
+    const primeiro = x.db.historico<{ papel: string; texto: string }>(e.id)[0]
+    expect(primeiro?.texto).toContain('Resumo do que veio antes')
+    expect(primeiro?.texto).toContain('mensagem 45')
+    expect(primeiro?.texto.split('Conversa recente')[1]).not.toContain('mensagem 2\n')
+    expect(primeiro?.texto).toContain('buscar_na_conversa')
+    expect(x.db.buscaNaConversa(x.conversa.id, 'prazo estúdio')).toHaveLength(1)
   })
 })

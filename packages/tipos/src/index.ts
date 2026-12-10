@@ -3,6 +3,7 @@
  * nada aqui importa Bun, Node ou o DOM.
  */
 
+import { POLITICA_WORKSPACE_PADRAO, type PoliticaAutonomia, type PoliticaWorkspace } from './autonomia'
 import { REGRAS_CEREBRO_PADRAO, type RegrasCerebro } from './cerebro'
 import {
   type CargoTime,
@@ -14,6 +15,7 @@ import {
   type QuemFala,
   type Setor,
 } from './equipe'
+import type { Escopo } from './visibilidade'
 
 export type Id = string
 
@@ -91,8 +93,8 @@ export interface Workspace {
 }
 
 export interface AjustesWorkspace {
-  /** o que pede aprovação: só o arriscado (padrão), tudo o que escreve, ou nada */
-  aprovacoes: 'arriscado' | 'escrita' | 'nada'
+  /** quando os agentes pedem o ok de uma pessoa: modo, regras por categoria e teto */
+  autonomia: PoliticaWorkspace
   /** "simples" evita termos técnicos nas respostas */
   linguagem: 'simples' | 'tecnica'
   /** "Como fiz" já aberto nas mensagens */
@@ -112,10 +114,44 @@ export interface AjustesWorkspace {
   limites: LimitesPessoa
   /** o cérebro: tipos de nota, o que os agentes escrevem e o que nunca entra */
   cerebro: RegrasCerebro
+  /** o que cada membro vê por padrão (dono, admin e "Ver todo o time" veem tudo) */
+  visibilidade: Escopo
+  /** entrar com o login da empresa (OIDC) */
+  sso: AjustesSso
+}
+
+/** SSO por OIDC (Google Workspace, Microsoft Entra, Okta…). O segredo fica cifrado, fora daqui. */
+export interface AjustesSso {
+  ativo: boolean
+  /** endereço do emissor (issuer), de onde vem /.well-known/openid-configuration */
+  emissor: string
+  clienteId: string
+  /** domínios de e-mail que entram por aqui (empresa.com.br) */
+  dominios: string[]
+  /** para esses domínios, a senha deixa de valer: só o SSO */
+  exigir: boolean
+  /** quem entra pela primeira vez vira membro sozinho */
+  provisionar: boolean
+  cargoPadrao: 'admin' | 'membro'
+  /** grupo do provedor → cargo do time e/ou setor */
+  grupos: { grupo: string; cargoTimeId: Id | null; setorId: Id | null }[]
+}
+
+export const SSO_PADRAO: AjustesSso = {
+  ativo: false,
+  emissor: '',
+  clienteId: '',
+  dominios: [],
+  exigir: false,
+  provisionar: true,
+  cargoPadrao: 'membro',
+  grupos: [],
 }
 
 export const AJUSTES_PADRAO: AjustesWorkspace = {
-  aprovacoes: 'arriscado',
+  autonomia: POLITICA_WORKSPACE_PADRAO,
+  visibilidade: 'tudo',
+  sso: SSO_PADRAO,
   linguagem: 'simples',
   comoFizAberto: false,
   fuso: 'America/Sao_Paulo',
@@ -214,6 +250,8 @@ export interface Agente {
   acessos: Record<string, Acesso>
   /** ferramentas que nunca pedem aprovação para este agente */
   sempreAprovado: string[]
+  /** modo e regras só deste agente; o que não define, herda do setor e do workspace */
+  autonomia: PoliticaAutonomia
   estado: EstadoAgente
   estadoDesde: number
   /** o que está fazendo agora, em uma linha */
@@ -272,6 +310,7 @@ export type Parte =
   | { tipo: 'erro'; texto: string }
   | { tipo: 'memoria'; memoriaId: Id; texto: string }
   | { tipo: 'pagina'; paginaId: Id; titulo: string; nova: boolean }
+  | { tipo: 'delegacao'; delegacaoId: Id }
 
 export interface Passo {
   texto: string
@@ -311,6 +350,56 @@ export interface Execucao {
   tokensEntrada: number
   tokensSaida: number
   erro: string | null
+  /** a delegação que esta execução atende (outro agente pediu) */
+  delegacaoId: Id | null
+  /** novas tentativas depois de erro temporário (limite de uso, rede, provedor fora do ar) */
+  tentativas: number
+  /** não roda antes disto (espera entre tentativas) */
+  tentarEm: number | null
+  criadoEm: number
+  atualizadoEm: number
+}
+
+/**
+ * Um pedido de um agente a outro, com ciclo de vida próprio (como uma tarefa do protocolo A2A):
+ * enviada → trabalhando → precisa_info (o outro espera uma pessoa) → concluida | falhou |
+ * expirou | cancelada. Quem pediu pode esperar a resposta e continua de onde parou.
+ */
+export type EstadoDelegacao =
+  | 'enviada'
+  | 'trabalhando'
+  | 'precisa_info'
+  | 'concluida'
+  | 'falhou'
+  | 'expirou'
+  | 'cancelada'
+
+export const DELEGACAO_ABERTA: EstadoDelegacao[] = ['enviada', 'trabalhando', 'precisa_info']
+
+export interface Delegacao {
+  id: Id
+  workspaceId: Id
+  deAgenteId: Id
+  paraAgenteId: Id
+  /** a execução de quem pediu e a chamada de ferramenta que espera a resposta */
+  origemExecucaoId: Id
+  chamadaId: string
+  /** a execução de quem atende */
+  execucaoId: Id | null
+  conversaId: Id | null
+  pedido: string
+  /** o que quem pediu achou que o outro precisa saber */
+  contexto: string
+  /** quem pediu fica parado esperando a resposta */
+  espera: boolean
+  estado: EstadoDelegacao
+  resultado: string
+  erro: string | null
+  /** 0 = pedido direto de uma pessoa a quem chamou; cresce a cada repasse */
+  profundidade: number
+  /** os agentes no caminho até aqui, para barrar ciclos */
+  cadeia: Id[]
+  prazoEm: number
   criadoEm: number
   atualizadoEm: number
 }
@@ -328,6 +417,10 @@ export interface Aprovacao {
   titulo: string
   resumo: string
   risco: Risco
+  /** por que pediu: a regra ou o modo que decidiu */
+  motivo: string
+  /** "aprovar e liberar sempre" resolve (nenhuma regra de perguntar no caminho) */
+  liberavel: boolean
   estado: 'pendente' | 'aprovada' | 'recusada'
   decididaPor: Id | null
   decididaEm: number | null
@@ -738,6 +831,7 @@ export type Aviso =
   | { tipo: 'agente'; agente: Agente }
   | { tipo: 'execucao'; execucao: Execucao }
   | { tipo: 'aprovacao'; aprovacao: Aprovacao }
+  | { tipo: 'delegacao'; delegacao: Delegacao }
   | { tipo: 'tarefa'; tarefa: Tarefa }
   | { tipo: 'rotina'; rotina: Rotina }
   | { tipo: 'conversa'; conversa: Conversa }
@@ -885,7 +979,9 @@ export const HABILIDADES_PRONTAS: Pick<Habilidade, 'nome' | 'titulo' | 'descrica
   },
 ]
 
+export * from './autonomia'
 export * from './caixa'
 export * from './cerebro'
 export * from './equipe'
 export * from './maquina'
+export * from './visibilidade'

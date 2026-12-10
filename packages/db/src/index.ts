@@ -11,8 +11,11 @@ import {
   type Conexao,
   type Conversa,
   type Convite,
+  type Delegacao,
   type Entrega,
+  type Escopo,
   type EstadoAgente,
+  type EstadoDelegacao,
   type EstadoExecucao,
   type EstadoTarefa,
   type Evento,
@@ -36,11 +39,14 @@ import {
   PREFERENCIAS_PADRAO,
   type Preferencias,
   type Prioridade,
+  politicaDe,
+  politicaWorkspaceDe,
   QUEM_FALA_PADRAO,
   type QuemFala,
   type Rotina,
   type Sessao,
   type Setor,
+  SSO_PADRAO,
   type Tarefa,
   type Workspace,
 } from '@broto/tipos'
@@ -72,8 +78,18 @@ const paraWorkspace = (l: Linha): Workspace => ({
   nome: s(l.nome),
   criadoEm: n(l.criado_em),
   ajustes: (() => {
-    const a = { ...AJUSTES_PADRAO, ...json<Partial<AjustesWorkspace>>(l.ajustes, {}) }
-    return { ...a, limites: { ...LIMITES_PADRAO, ...a.limites } }
+    const cru = json<Partial<AjustesWorkspace> & { aprovacoes?: 'arriscado' | 'escrita' | 'nada' }>(
+      l.ajustes,
+      {},
+    )
+    const { aprovacoes: antigo, ...resto } = cru
+    const a = { ...AJUSTES_PADRAO, ...resto }
+    return {
+      ...a,
+      limites: { ...LIMITES_PADRAO, ...a.limites },
+      autonomia: politicaWorkspaceDe(cru.autonomia, antigo),
+      sso: { ...SSO_PADRAO, ...(cru.sso ?? {}) },
+    }
   })(),
 })
 
@@ -85,6 +101,7 @@ const paraSetor = (l: Linha): Setor => ({
   responsavelId: ou(l.responsavel_id),
   substitutoId: ou(l.substituto_id),
   supervisorId: ou(l.supervisor_id),
+  autonomia: politicaDe(json(l.autonomia, null)),
   ordem: n(l.ordem),
   criadoEm: n(l.criado_em),
 })
@@ -113,6 +130,7 @@ const paraAgente = (l: Linha): Agente => ({
   reserva: json<Agente['reserva']>(l.reserva, null),
   acessos: { ...ACESSOS_PADRAO, ...json(l.acessos, {}) },
   sempreAprovado: json(l.sempre_aprovado, []),
+  autonomia: politicaDe(json(l.autonomia, null)),
   estado: s(l.estado) as EstadoAgente,
   estadoDesde: n(l.estado_desde),
   atividade: s(l.atividade),
@@ -183,6 +201,31 @@ const paraExecucao = (l: Linha): Execucao => ({
   tokensEntrada: n(l.tokens_entrada),
   tokensSaida: n(l.tokens_saida),
   erro: ou(l.erro),
+  delegacaoId: ou(l.delegacao_id),
+  tentativas: n(l.tentativas),
+  tentarEm: ou(l.tentar_em),
+  criadoEm: n(l.criado_em),
+  atualizadoEm: n(l.atualizado_em),
+})
+
+const paraDelegacao = (l: Linha): Delegacao => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  deAgenteId: s(l.de_agente_id),
+  paraAgenteId: s(l.para_agente_id),
+  origemExecucaoId: s(l.origem_execucao_id),
+  chamadaId: s(l.chamada_id),
+  execucaoId: ou(l.execucao_id),
+  conversaId: ou(l.conversa_id),
+  pedido: s(l.pedido),
+  contexto: s(l.contexto),
+  espera: Boolean(l.espera),
+  estado: s(l.estado) as EstadoDelegacao,
+  resultado: s(l.resultado),
+  erro: ou(l.erro),
+  profundidade: n(l.profundidade),
+  cadeia: json<Id[]>(l.cadeia, []),
+  prazoEm: n(l.prazo_em),
   criadoEm: n(l.criado_em),
   atualizadoEm: n(l.atualizado_em),
 })
@@ -199,6 +242,8 @@ const paraAprovacao = (l: Linha): Aprovacao & { chamadaId: string } => ({
   titulo: s(l.titulo),
   resumo: s(l.resumo),
   risco: s(l.risco) as Aprovacao['risco'],
+  motivo: s(l.motivo),
+  liberavel: l.liberavel === undefined ? true : Boolean(l.liberavel),
   estado: s(l.estado) as Aprovacao['estado'],
   decididaPor: ou(l.decidida_por),
   decididaEm: ou(l.decidida_em),
@@ -668,6 +713,13 @@ export class Banco {
     return l ? paraWorkspace(l) : null
   }
 
+  /** Workspaces com SSO ligado (para achar o de um domínio de e-mail). */
+  workspacesComSso(): Workspace[] {
+    return this.todos("SELECT * FROM workspaces WHERE json_extract(ajustes, '$.sso.ativo') = 1").map(
+      paraWorkspace,
+    )
+  }
+
   workspacesDe(pessoaId: Id): (Workspace & { cargo: Cargo })[] {
     return this.todos(
       'SELECT w.*, m.cargo FROM workspaces w JOIN membros m ON m.workspace_id = w.id WHERE m.pessoa_id = ? ORDER BY w.criado_em',
@@ -699,7 +751,7 @@ export class Banco {
 
   membros(workspaceId: Id): MembroEquipe[] {
     return this.todos(
-      'SELECT p.id, p.nome, p.email, m.cargo, m.cargos FROM membros m JOIN pessoas p ON p.id = m.pessoa_id WHERE m.workspace_id = ? ORDER BY p.nome',
+      'SELECT p.id, p.nome, p.email, m.cargo, m.cargos, m.setores, m.escopo FROM membros m JOIN pessoas p ON p.id = m.pessoa_id WHERE m.workspace_id = ? ORDER BY p.nome',
       workspaceId,
     ).map((l) => ({
       id: s(l.id),
@@ -707,11 +759,27 @@ export class Banco {
       email: s(l.email),
       cargo: s(l.cargo) as Cargo,
       cargos: json<Id[]>(l.cargos, []),
+      setores: json<Id[]>(l.setores, []),
+      escopo: (ou(l.escopo) as Escopo | null) ?? null,
     }))
   }
 
   membro(workspaceId: Id, pessoaId: Id): MembroEquipe | null {
     return this.membros(workspaceId).find((m) => m.id === pessoaId) ?? null
+  }
+
+  /** Setores de que a pessoa faz parte e o que ela vê (null: o padrão do workspace). */
+  mudaVisaoDoMembro(workspaceId: Id, pessoaId: Id, d: { setores?: Id[]; escopo?: Escopo | null }) {
+    const m = this.membro(workspaceId, pessoaId)
+    if (!m) return null
+    this.roda(
+      'UPDATE membros SET setores = ?, escopo = ? WHERE workspace_id = ? AND pessoa_id = ?',
+      JSON.stringify([...new Set(d.setores ?? m.setores)]),
+      d.escopo === undefined ? m.escopo : d.escopo,
+      workspaceId,
+      pessoaId,
+    )
+    return this.membro(workspaceId, pessoaId)
   }
 
   /** Os cargos do time que a pessoa tem. */
@@ -812,19 +880,22 @@ export class Banco {
 
   atualizaSetor(
     id: Id,
-    d: Partial<Pick<Setor, 'nome' | 'cor' | 'responsavelId' | 'substitutoId' | 'supervisorId' | 'ordem'>>,
+    d: Partial<
+      Pick<Setor, 'nome' | 'cor' | 'responsavelId' | 'substitutoId' | 'supervisorId' | 'ordem' | 'autonomia'>
+    >,
   ) {
     const st = this.setor(id)
     if (!st) return null
     const v = { ...st, ...d }
     this.roda(
-      'UPDATE setores SET nome = ?, cor = ?, responsavel_id = ?, substituto_id = ?, supervisor_id = ?, ordem = ? WHERE id = ?',
+      'UPDATE setores SET nome = ?, cor = ?, responsavel_id = ?, substituto_id = ?, supervisor_id = ?, ordem = ?, autonomia = ? WHERE id = ?',
       v.nome.trim() || st.nome,
       v.cor,
       v.responsavelId,
       v.substitutoId,
       v.supervisorId,
       v.ordem,
+      JSON.stringify(v.autonomia),
       id,
     )
     return this.setor(id)
@@ -950,6 +1021,7 @@ export class Banco {
       reserva: 'reserva',
       acessos: 'acessos',
       sempreAprovado: 'sempre_aprovado',
+      autonomia: 'autonomia',
       estado: 'estado',
       estadoDesde: 'estado_desde',
       atividade: 'atividade',
@@ -1038,6 +1110,17 @@ export class Banco {
   conversa(id: Id): Conversa | null {
     const l = this.um('SELECT * FROM conversas WHERE id = ?', id)
     return l ? paraConversa(l) : null
+  }
+
+  /** Agentes das conversas em que a pessoa está (uma consulta só, para a visibilidade). */
+  agentesDasConversasDe(workspaceId: Id, pessoaId: Id): Id[] {
+    return this.todos(
+      `SELECT DISTINCT a.ref_id FROM participantes a JOIN participantes eu ON eu.conversa_id = a.conversa_id
+       JOIN conversas c ON c.id = a.conversa_id
+       WHERE c.workspace_id = ? AND eu.tipo = 'pessoa' AND eu.ref_id = ? AND a.tipo = 'agente'`,
+      workspaceId,
+      pessoaId,
+    ).map((l) => s(l.ref_id))
   }
 
   participantes(conversaId: Id): Participante[] {
@@ -1260,7 +1343,9 @@ export class Banco {
 
   atualizaExecucao(
     id: Id,
-    d: Partial<Pick<Execucao, 'estado' | 'passos' | 'titulo' | 'erro'>> & {
+    d: Partial<
+      Pick<Execucao, 'estado' | 'passos' | 'titulo' | 'erro' | 'delegacaoId' | 'tentativas' | 'tentarEm'>
+    > & {
       historico?: unknown[]
       tokens?: { entrada: number; saida: number }
     },
@@ -1268,12 +1353,16 @@ export class Banco {
     const e = this.execucao(id)
     if (!e) return null
     this.roda(
-      `UPDATE execucoes SET estado = ?, passos = ?, titulo = ?, erro = ?, historico = coalesce(?, historico),
+      `UPDATE execucoes SET estado = ?, passos = ?, titulo = ?, erro = ?, delegacao_id = ?, tentativas = ?, tentar_em = ?,
+        historico = coalesce(?, historico),
         tokens_entrada = tokens_entrada + ?, tokens_saida = tokens_saida + ?, atualizado_em = ? WHERE id = ?`,
       d.estado ?? e.estado,
       JSON.stringify(d.passos ?? e.passos),
       d.titulo ?? e.titulo,
       d.erro === undefined ? e.erro : d.erro,
+      d.delegacaoId === undefined ? e.delegacaoId : d.delegacaoId,
+      d.tentativas ?? e.tentativas,
+      d.tentarEm === undefined ? e.tentarEm : d.tentarEm,
       d.historico ? JSON.stringify(d.historico) : null,
       d.tokens?.entrada ?? 0,
       d.tokens?.saida ?? 0,
@@ -1311,11 +1400,155 @@ export class Banco {
   /** Próxima execução na fila de um agente que não esteja rodando outra. */
   proximaNaFila(): Execucao | null {
     const l = this.um(
-      `SELECT * FROM execucoes e WHERE e.estado = 'na_fila' AND NOT EXISTS (
-         SELECT 1 FROM execucoes o WHERE o.agente_id = e.agente_id AND o.estado = 'rodando')
+      `SELECT * FROM execucoes e WHERE e.estado = 'na_fila' AND (e.tentar_em IS NULL OR e.tentar_em <= ?)
+         AND NOT EXISTS (SELECT 1 FROM execucoes o WHERE o.agente_id = e.agente_id AND o.estado = 'rodando')
        ORDER BY e.criado_em LIMIT 1`,
+      Date.now(),
     )
     return l ? paraExecucao(l) : null
+  }
+
+  // ---- delegações entre agentes
+
+  criaDelegacao(
+    d: Pick<
+      Delegacao,
+      | 'workspaceId'
+      | 'deAgenteId'
+      | 'paraAgenteId'
+      | 'origemExecucaoId'
+      | 'chamadaId'
+      | 'conversaId'
+      | 'pedido'
+      | 'contexto'
+      | 'espera'
+      | 'profundidade'
+      | 'cadeia'
+      | 'prazoEm'
+    >,
+  ): Delegacao {
+    const id = novoId()
+    const agora = Date.now()
+    this.roda(
+      `INSERT INTO delegacoes (id, workspace_id, de_agente_id, para_agente_id, origem_execucao_id, chamada_id, conversa_id,
+        pedido, contexto, espera, estado, profundidade, cadeia, prazo_em, criado_em, atualizado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'enviada', ?, ?, ?, ?, ?)`,
+      id,
+      d.workspaceId,
+      d.deAgenteId,
+      d.paraAgenteId,
+      d.origemExecucaoId,
+      d.chamadaId,
+      d.conversaId,
+      d.pedido,
+      d.contexto,
+      Number(d.espera),
+      d.profundidade,
+      JSON.stringify(d.cadeia),
+      d.prazoEm,
+      agora,
+      agora,
+    )
+    return this.delegacao(id) as Delegacao
+  }
+
+  delegacao(id: Id): Delegacao | null {
+    const l = this.um('SELECT * FROM delegacoes WHERE id = ?', id)
+    return l ? paraDelegacao(l) : null
+  }
+
+  delegacoesDaOrigem(execucaoId: Id): Delegacao[] {
+    return this.todos(
+      'SELECT * FROM delegacoes WHERE origem_execucao_id = ? ORDER BY criado_em',
+      execucaoId,
+    ).map(paraDelegacao)
+  }
+
+  delegacoes(workspaceId: Id, opcoes: { abertas?: boolean; limite?: number } = {}): Delegacao[] {
+    return this.todos(
+      `SELECT * FROM delegacoes WHERE workspace_id = ? ${
+        opcoes.abertas ? "AND estado IN ('enviada', 'trabalhando', 'precisa_info')" : ''
+      } ORDER BY criado_em DESC LIMIT ?`,
+      workspaceId,
+      opcoes.limite ?? 200,
+    ).map(paraDelegacao)
+  }
+
+  /** Delegações abertas com o prazo vencido (todas as empresas). */
+  delegacoesVencidas(t = Date.now()): Delegacao[] {
+    return this.todos(
+      `SELECT * FROM delegacoes WHERE estado IN ('enviada', 'trabalhando', 'precisa_info') AND prazo_em <= ?`,
+      t,
+    ).map(paraDelegacao)
+  }
+
+  atualizaDelegacao(
+    id: Id,
+    d: Partial<Pick<Delegacao, 'estado' | 'resultado' | 'erro' | 'execucaoId' | 'prazoEm'>>,
+  ): Delegacao | null {
+    const atual = this.delegacao(id)
+    if (!atual) return null
+    const v = { ...atual, ...d }
+    this.roda(
+      'UPDATE delegacoes SET estado = ?, resultado = ?, erro = ?, execucao_id = ?, prazo_em = ?, atualizado_em = ? WHERE id = ?',
+      v.estado,
+      v.resultado,
+      v.erro,
+      v.execucaoId,
+      v.prazoEm,
+      Date.now(),
+      id,
+    )
+    return this.delegacao(id)
+  }
+
+  // ---- resumo de conversa (memória de longo prazo de uma conversa ou thread)
+
+  resumoConversa(conversaId: Id, threadId: Id | null) {
+    const l = this.um(
+      'SELECT * FROM resumos_conversa WHERE conversa_id = ? AND thread_id = ?',
+      conversaId,
+      threadId ?? '',
+    )
+    return l ? { texto: s(l.texto), ateEm: n(l.ate_em), ateId: s(l.ate_id), mensagens: n(l.mensagens) } : null
+  }
+
+  salvaResumoConversa(
+    conversaId: Id,
+    threadId: Id | null,
+    texto: string,
+    ate: { em: number; id: Id },
+    mensagens: number,
+  ) {
+    this.roda(
+      `INSERT INTO resumos_conversa (conversa_id, thread_id, texto, ate_em, ate_id, mensagens, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (conversa_id, thread_id) DO UPDATE SET texto = excluded.texto, ate_em = excluded.ate_em,
+         ate_id = excluded.ate_id, mensagens = excluded.mensagens, atualizado_em = excluded.atualizado_em`,
+      conversaId,
+      threadId ?? '',
+      texto,
+      ate.em,
+      ate.id,
+      mensagens,
+      Date.now(),
+    )
+  }
+
+  /** Mensagens antigas de uma conversa que contêm um termo (para o agente lembrar o que já foi dito). */
+  buscaNaConversa(conversaId: Id, termo: string, limite = 8) {
+    const palavras = termo
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((p) => p.length > 2)
+      .slice(0, 5)
+    if (!palavras.length) return []
+    return this.todos(
+      `SELECT * FROM mensagens WHERE conversa_id = ? AND ${palavras.map(() => 'lower(texto) LIKE ?').join(' AND ')}
+       ORDER BY criado_em DESC LIMIT ?`,
+      conversaId,
+      ...palavras.map((p) => `%${p.replace(/[%_]/g, '')}%`),
+      limite,
+    ).map(paraMensagem)
   }
 
   /** Depois de reiniciar o servidor, o que estava rodando volta para a fila. */
@@ -1362,7 +1595,7 @@ export class Banco {
     const id = novoId()
     this.roda(
       `INSERT INTO aprovacoes (id, workspace_id, execucao_id, agente_id, conversa_id, ferramenta, argumentos, chamada_id,
-        titulo, resumo, risco, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        titulo, resumo, risco, motivo, liberavel, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       d.workspaceId,
       d.execucaoId,
@@ -1374,6 +1607,8 @@ export class Banco {
       d.titulo,
       d.resumo,
       d.risco,
+      d.motivo,
+      Number(d.liberavel),
       Date.now(),
     )
     return this.aprovacao(id) as Aprovacao & { chamadaId: string }
@@ -1397,6 +1632,13 @@ export class Banco {
             workspaceId,
           )
     ).map(paraAprovacao)
+  }
+
+  /** Pedidos de ok ainda sem resposta, de todos os workspaces (para vencer os esquecidos). */
+  aprovacoesPendentes() {
+    return this.todos("SELECT * FROM aprovacoes WHERE estado = 'pendente' ORDER BY criado_em LIMIT 500").map(
+      paraAprovacao,
+    )
   }
 
   aprovacoesDaExecucao(execucaoId: Id) {

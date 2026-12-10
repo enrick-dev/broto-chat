@@ -5,6 +5,9 @@ import {
   type Aviso,
   type Conversa,
   custo,
+  DELEGACAO_ABERTA,
+  type Delegacao,
+  decide,
   type Execucao,
   type Id,
   type Idioma,
@@ -14,6 +17,7 @@ import {
   type Parte,
   type Passo,
   type Rotina,
+  type Veredito,
   type Workspace,
 } from '@broto/tipos'
 
@@ -25,8 +29,28 @@ const IDIOMA_RESPOSTA: Record<Idioma, string> = {
 
 import type { Apps } from './apps'
 import { proxima } from './cron'
-import { type Contexto, DA_MAQUINA, disponiveis, pastaDoAgente, precisaAprovacao } from './ferramentas'
+import {
+  acaoDe,
+  type Contexto,
+  camadasDe,
+  DA_MAQUINA,
+  disponiveis,
+  type PedidoDelegacao,
+  pastaDoAgente,
+  type Saida,
+} from './ferramentas'
 import { aliviaImagens, type Chamada, type Provedor, type Resultado, type Turno } from './historico'
+import {
+  DOBRA_A_PARTIR,
+  depoisDo,
+  formata,
+  JANELA,
+  janela,
+  type LinhaConversa,
+  pedidoResumo,
+  resumoExtrativo,
+  SISTEMA_RESUMO,
+} from './memoria'
 import { anthropic } from './provedores/anthropic'
 import { claudeCode } from './provedores/claudeCode'
 import { demo } from './provedores/demo'
@@ -64,11 +88,18 @@ export interface MaquinasDoMotor {
 }
 
 const agora = () => Date.now()
+const MAX_TENTATIVAS = 3
+const MAX_PROFUNDIDADE = 4
+const MAX_ABERTAS = 6
+/** Erros que passam sozinhos: limite de uso, sobrecarga, rede, provedor fora do ar. */
+const TEMPORARIO =
+  /\b(429|500|502|503|504|529)\b|rate.?limit|overload|timed? ?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|fetch failed|socket hang up|temporar|unavailable|indispon/i
 
 export class Motor {
   private readonly o: OpcoesMotor
   private readonly emCurso = new Map<Id, AbortController>()
   private relogio: ReturnType<typeof setInterval> | null = null
+  private readonly resumindo = new Set<string>()
 
   constructor(o: OpcoesMotor) {
     this.o = o
@@ -108,6 +139,7 @@ export class Motor {
       this.emCurso.set(e.id, ctrl)
       const rodando = this.db.atualizaExecucao(e.id, { estado: 'rodando' }) as Execucao
       this.avisa(e.workspaceId, { tipo: 'execucao', execucao: rodando })
+      this.marcaDelegacao(rodando, 'trabalhando')
       this.roda(rodando, ctrl.signal)
         .catch((erro) => console.error('[motor]', erro))
         .finally(() => {
@@ -126,6 +158,14 @@ export class Motor {
     for (const ap of this.db.aprovacoesDaExecucao(execucaoId)) {
       if (ap.estado === 'pendente') this.db.decide(ap.id, 'recusada', ap.agenteId)
     }
+    // quem esta execução chamou para de trabalhar nisso; quem a chamou fica sabendo
+    for (const d of this.db.delegacoesDaOrigem(execucaoId)) {
+      if (!DELEGACAO_ABERTA.includes(d.estado)) continue
+      const x = this.db.atualizaDelegacao(d.id, { estado: 'cancelada', erro: 'quem pediu parou' })
+      if (x) this.avisa(e.workspaceId, { tipo: 'delegacao', delegacao: x })
+      if (d.execucaoId) this.para(d.execucaoId)
+    }
+    this.fechaDelegacao(e, 'cancelada', 'uma pessoa parou o trabalho')
     this.estado(e.workspaceId, e.agenteId, 'parado')
     this.avisa(e.workspaceId, { tipo: 'execucao', execucao: parada })
     return parada
@@ -144,11 +184,7 @@ export class Motor {
       resumo: `${estado === 'aprovada' ? 'Aprovou' : 'Recusou'}: ${ap.titulo}`,
       dados: { aprovacaoId: ap.id, execucaoId: ap.execucaoId },
     })
-    const faltam = this.db.aprovacoesDaExecucao(ap.execucaoId).some((a) => a.estado === 'pendente')
-    const e = this.db.execucao(ap.execucaoId)
-    if (!faltam && e?.estado === 'esperando') {
-      this.enfileira(this.db.atualizaExecucao(e.id, { estado: 'na_fila' }) as Execucao)
-    }
+    this.retomaSePronta(ap.execucaoId)
     return ap
   }
 
@@ -398,18 +434,75 @@ export class Motor {
     ].join('\n')
   }
 
+  /** As mensagens de uma conversa (ou thread) como linhas para o turno e para o resumo. */
+  private linhasDa(conversaId: Id, threadId: Id | null): LinhaConversa[] {
+    const msgs = this.db.mensagens(conversaId, threadId ? { threadId } : { limite: 300 })
+    return msgs
+      .filter((m) => m.texto)
+      .map((m) => ({ id: m.id, em: m.criadoEm, autor: this.nomeDo(m.autorTipo, m.autorId), texto: m.texto }))
+  }
+
   private primeiroTurno(e: Execucao): Turno {
     let contexto = ''
     if (e.conversaId) {
-      const msgs = this.db.mensagens(e.conversaId, e.threadId ? { threadId: e.threadId } : { limite: 15 })
-      const linhas = msgs
-        .filter((m) => m.texto)
-        .slice(-15)
-        .map((m) => `${this.nomeDo(m.autorTipo, m.autorId)}: ${m.texto.slice(0, 1500)}`)
-      if (linhas.length) contexto = `Conversa recente:\n${linhas.join('\n')}\n\n`
+      const resumo = this.db.resumoConversa(e.conversaId, e.threadId)
+      const linhas = depoisDo(this.linhasDa(e.conversaId, e.threadId), resumo)
+      const { recentes, deFora } = janela(linhas)
+      const partes = [
+        resumo ? `Resumo do que veio antes nesta conversa:\n${resumo.texto}` : '',
+        recentes.length ? `Conversa recente:\n${recentes.map(formata).join('\n')}` : '',
+        resumo || deFora > 0
+          ? '(Há mensagens mais antigas. Para achar algo específico que foi dito, use buscar_na_conversa.)'
+          : '',
+      ].filter(Boolean)
+      if (partes.length) contexto = `${partes.join('\n\n')}\n\n`
     }
     const origem = e.rotinaId ? 'Rotina agendada' : e.tarefaId ? 'Tarefa' : 'Pedido'
     return { papel: 'usuario', texto: `${contexto}${origem}: ${e.pedido}` }
+  }
+
+  /**
+   * Depois de responder: se a conversa passou da janela, dobra as mensagens antigas no resumo.
+   * Roda fora do caminho da resposta; sem IA (demo) ou se o modelo falhar, resume sem modelo.
+   */
+  private async talvezResuma(e: Execucao, agente: Agente) {
+    if (!e.conversaId) return
+    const chave = `${e.conversaId}:${e.threadId ?? ''}`
+    if (this.resumindo.has(chave)) return
+    const anterior = this.db.resumoConversa(e.conversaId, e.threadId)
+    const linhas = depoisDo(this.linhasDa(e.conversaId, e.threadId), anterior)
+    if (linhas.length < JANELA + DOBRA_A_PARTIR) return
+    const dobrar = linhas.slice(0, linhas.length - JANELA)
+    const ultima = dobrar[dobrar.length - 1]
+    if (!ultima) return
+    this.resumindo.add(chave)
+    try {
+      let texto = ''
+      if (agente.provedor !== 'demo') {
+        try {
+          const r = await this.provedor(agente).responde({
+            sistema: SISTEMA_RESUMO,
+            turnos: [{ papel: 'usuario', texto: pedidoResumo(anterior?.texto ?? '', dobrar) }],
+            ferramentas: [],
+            modelo: agente.modelo,
+            esforco: 'baixo',
+            pasta: pastaDoAgente(this.o.dataDir, agente.id),
+          })
+          texto = r.texto.trim()
+          this.db.atualizaExecucao(e.id, { tokens: r.uso })
+        } catch {}
+      }
+      if (!texto) texto = resumoExtrativo(anterior?.texto ?? '', dobrar)
+      this.db.salvaResumoConversa(
+        e.conversaId,
+        e.threadId,
+        texto.slice(0, 6000),
+        { em: ultima.em, id: ultima.id },
+        (anterior?.mensagens ?? 0) + dobrar.length,
+      )
+    } finally {
+      this.resumindo.delete(chave)
+    }
   }
 
   /** Uma execução, do começo (ou da volta de uma aprovação) até a resposta. */
@@ -448,6 +541,7 @@ export class Motor {
         : {}),
       ...(this.o.cofre ? { cofre: this.o.cofre } : {}),
     }
+    ctx.delega = (p) => this.delega(e, agente, ctx.chamadaId ?? '', p, partes)
     const salva = (d: Parameters<Banco['atualizaExecucao']>[1]) => {
       const x = db.atualizaExecucao(e.id, { passos, historico: aliviaImagens(historico), ...d })
       if (x) this.avisa(ws.id, { tipo: 'execucao', execucao: x })
@@ -470,7 +564,7 @@ export class Motor {
     ]
     const acha = (nome: string) => kit.find((f) => f.nome === nome)
 
-    const executa = async (c: Chamada): Promise<Resultado> => {
+    const executa = async (c: Chamada): Promise<Resultado & { aguarda?: Id }> => {
       const f = acha(c.nome)
       if (!f) {
         return {
@@ -483,7 +577,12 @@ export class Motor {
       passo(f.titulo(c.argumentos), 'rodando')
       this.estado(ws.id, agente.id, 'trabalhando', f.titulo(c.argumentos))
       try {
+        ctx.chamadaId = c.id
         const r = await f.executa(ctx, c.argumentos)
+        if (typeof r !== 'string' && r.aguarda) {
+          marcaUltimo('esperando')
+          return { chamadaId: c.id, nome: c.nome, conteudo: '', aguarda: r.aguarda }
+        }
         marcaUltimo('feito')
         return typeof r === 'string'
           ? { chamadaId: c.id, nome: c.nome, conteudo: r }
@@ -495,16 +594,30 @@ export class Motor {
     }
 
     try {
-      // volta de uma aprovação: resolve as chamadas que ficaram sem resultado
+      // caiu no meio de uma volta (reinício): as chamadas ficaram sem turno de resultado
+      const fimAntes = historico[historico.length - 1]
+      if (fimAntes?.papel === 'assistente' && fimAntes.chamadas.length)
+        historico.push({ papel: 'ferramenta', resultados: [] })
+      // volta de uma aprovação, de uma resposta de outro agente ou de um reinício:
+      // resolve as chamadas que ficaram sem resultado
       const ultimo = historico[historico.length - 1]
       const anterior = historico[historico.length - 2]
       if (ultimo?.papel === 'ferramenta' && anterior?.papel === 'assistente') {
         const feitos = new Set(ultimo.resultados.map((r) => r.chamadaId))
         const aps = db.aprovacoesDaExecucao(e.id)
+        const dels = db.delegacoesDaOrigem(e.id)
+        const esperando: Id[] = []
         for (const c of anterior.chamadas.filter((x) => !feitos.has(x.id))) {
           const ap = aps.find((a) => a.chamadaId === c.id)
-          if (ap?.estado === 'aprovada') ultimo.resultados.push(await executa(c))
-          else {
+          const d = dels.find((x) => x.chamadaId === c.id && x.espera)
+          if (d) {
+            if (DELEGACAO_ABERTA.includes(d.estado)) esperando.push(d.id)
+            else ultimo.resultados.push(this.respostaDe(d, c))
+          } else if (ap?.estado === 'aprovada') {
+            const r = await executa(c)
+            if (r.aguarda) esperando.push(r.aguarda)
+            else ultimo.resultados.push(r)
+          } else if (ap) {
             passos = [
               ...passos,
               {
@@ -519,7 +632,22 @@ export class Motor {
               conteudo: 'A pessoa recusou esta ação. Não tente de novo; diga o que ficou faltando.',
               erro: true,
             })
+          } else {
+            ultimo.resultados.push({
+              chamadaId: c.id,
+              nome: c.nome,
+              conteudo:
+                'Esta ação foi interrompida por um reinício antes de terminar. Confira se ela já teve efeito antes de repetir.',
+              erro: true,
+            })
           }
+        }
+        if (esperando.length) {
+          if (partes.length) this.posta(e, agente, '', partes.splice(0))
+          salva({ estado: 'esperando' })
+          this.estado(ws.id, agente.id, 'trabalhando', this.esperandoQuem(esperando))
+          this.retomaSePronta(e.id)
+          return
         }
       }
 
@@ -578,18 +706,43 @@ export class Motor {
         }
 
         const resultados: Resultado[] = []
-        const pendentes: Chamada[] = []
+        const pendentes: { c: Chamada; v: Veredito }[] = []
+        const aguardando: Id[] = []
+        const camadas = camadasDe(agente, ws, agente.setorId ? db.setor(agente.setorId) : null)
         for (const c of r.chamadas) {
           const f = acha(c.nome)
-          if (f && precisaAprovacao(f, c.argumentos, agente, ws.ajustes.aprovacoes)) {
-            pendentes.push(c)
-          } else resultados.push(await executa(c))
+          const v = f ? decide(acaoDe(f, c.argumentos), camadas) : null
+          if (f && v?.decisao === 'negar') {
+            passos = [
+              ...passos,
+              { texto: `${f.titulo(c.argumentos)} (bloqueado)`, estado: 'falhou', em: agora() },
+            ]
+            resultados.push({
+              chamadaId: c.id,
+              nome: c.nome,
+              conteudo: `Bloqueado pela política de autonomia (${v.motivo}). Não tente de novo nem contorne; diga à pessoa o que ficou faltando.`,
+              erro: true,
+            })
+          } else if (f && v?.decisao === 'perguntar') pendentes.push({ c, v })
+          else {
+            const res = await executa(c)
+            if (res.aguarda) aguardando.push(res.aguarda)
+            else resultados.push(res)
+          }
         }
         historico.push({ papel: 'ferramenta', resultados })
 
+        if (aguardando.length && !pendentes.length) {
+          if (r.texto || partes.length) this.posta(e, agente, r.texto, partes.splice(0))
+          salva({ estado: 'esperando' })
+          this.estado(ws.id, agente.id, 'trabalhando', this.esperandoQuem(aguardando))
+          this.retomaSePronta(e.id)
+          return
+        }
+
         if (pendentes.length) {
           const novas: Parte[] = []
-          for (const c of pendentes) {
+          for (const { c, v } of pendentes) {
             const f = acha(c.nome)
             if (!f) continue
             const ap = db.criaAprovacao({
@@ -603,6 +756,8 @@ export class Motor {
               titulo: f.titulo(c.argumentos),
               resumo: resumoDe(c),
               risco: f.risco(c.argumentos),
+              motivo: v.motivo,
+              liberavel: v.liberavel,
             })
             novas.push({ tipo: 'aprovacao', aprovacaoId: ap.id })
             this.avisa(ws.id, { tipo: 'aprovacao', aprovacao: ap })
@@ -610,13 +765,14 @@ export class Motor {
           }
           const texto = r.texto || 'Preciso do seu ok para continuar.'
           this.posta(e, agente, texto, [...partes.splice(0), ...novas])
-          salva({ estado: 'esperando' })
+          const esperou = salva({ estado: 'esperando' })
+          if (esperou) this.marcaDelegacao(esperou, 'precisa_info')
           this.estado(
             ws.id,
             agente.id,
             'esperando',
             pendentes.length === 1
-              ? (acha(pendentes[0]?.nome ?? '')?.titulo(pendentes[0]?.argumentos ?? {}) ?? '')
+              ? (acha(pendentes[0]?.c.nome ?? '')?.titulo(pendentes[0]?.c.argumentos ?? {}) ?? '')
               : `${pendentes.length} ações para aprovar`,
           )
           return
@@ -626,7 +782,23 @@ export class Motor {
     } catch (erro) {
       if (sinal?.aborted) return
       const msg = (erro as Error).message
-      salva({ estado: 'falhou', erro: msg })
+      // erro temporário (limite de uso, rede, provedor fora do ar): espera e tenta de novo
+      if (TEMPORARIO.test(msg) && e.tentativas < MAX_TENTATIVAS) {
+        const espera = Math.min(15_000 * 2 ** e.tentativas, 300_000) + Math.floor(Math.random() * 3000)
+        passos = [
+          ...passos,
+          {
+            texto: `Falha temporária (${msg.slice(0, 60)}); tento de novo em ${Math.round(espera / 1000)} s`,
+            estado: 'esperando',
+            em: agora(),
+          },
+        ]
+        salva({ estado: 'na_fila', erro: msg, tentativas: e.tentativas + 1, tentarEm: agora() + espera })
+        this.estado(ws.id, agente.id, 'trabalhando', 'Tentando de novo em instantes')
+        return
+      }
+      const falha = salva({ estado: 'falhou', erro: msg })
+      if (falha) this.fechaDelegacao(falha, 'falhou', msg)
       this.posta(e, agente, '', [...partes, { tipo: 'erro', texto: msg }])
       this.estado(ws.id, agente.id, 'falhou', msg.slice(0, 120))
       if (e.rotinaId) {
@@ -655,6 +827,8 @@ export class Motor {
     const comPassos: Parte[] = passos.length ? [{ tipo: 'passos', itens: passos }, ...partes] : partes
     this.posta(e, agente, texto, comPassos)
     this.estado(e.workspaceId, agente.id, 'respondeu')
+    this.fechaDelegacao(e, 'concluida', texto)
+    this.talvezResuma(e, agente).catch((erro) => console.error('[motor] resumo', erro))
     if (e.tarefaId) {
       const t = this.db.atualizaTarefa(e.tarefaId, { estado: 'revisao' })
       if (t) this.avisa(e.workspaceId, { tipo: 'tarefa', tarefa: t })
@@ -758,8 +932,192 @@ export class Motor {
   inicia(intervaloMs: number) {
     this.db.recuperaExecucoes()
     this.enfileira()
-    this.relogio = setInterval(() => this.verificaRotinas(), intervaloMs)
+    this.relogio = setInterval(() => {
+      this.verificaRotinas()
+      this.verificaPrazos()
+      // acorda quem esperava uma nova tentativa
+      this.enfileira()
+    }, intervaloMs)
     this.verificaRotinas()
+    this.verificaPrazos()
+  }
+
+  // ---- delegações entre agentes
+
+  /** Cria o pedido a outro agente, com as travas contra ciclo, repetição e cadeia longa. */
+  private delega(e: Execucao, de: Agente, chamadaId: string, p: PedidoDelegacao, partes: Parte[]): Saida {
+    const db = this.db
+    const nomes = () =>
+      db
+        .agentes(de.workspaceId)
+        .filter((a) => a.id !== de.id && !a.arquivado)
+        .map((a) => a.nome)
+        .slice(0, 12)
+        .join(', ')
+    const alvo = db.agentePorNome(de.workspaceId, p.agente.trim())
+    if (!alvo) throw new Error(`não existe agente chamado ${p.agente}. Agentes do time: ${nomes()}`)
+    if (alvo.id === de.id) throw new Error('você não pode pedir a si mesmo')
+    if (alvo.pausado) throw new Error(`${alvo.nome} está pausado; peça a outro agente ou a uma pessoa`)
+    if (!p.pedido.trim()) throw new Error('diga o que ele deve fazer')
+    const anterior = e.delegacaoId ? db.delegacao(e.delegacaoId) : null
+    const cadeia = [...(anterior?.cadeia ?? []), de.id]
+    if (cadeia.includes(alvo.id))
+      throw new Error(
+        `${alvo.nome} já está esperando por você nesta cadeia de pedidos; resolva com o que tem ou peça a uma pessoa`,
+      )
+    const profundidade = anterior ? anterior.profundidade + 1 : 0
+    if (profundidade >= MAX_PROFUNDIDADE)
+      throw new Error(
+        `a cadeia de pedidos já passou por ${MAX_PROFUNDIDADE} agentes; resolva com o que tem ou peça a uma pessoa`,
+      )
+    const abertas = db.delegacoesDaOrigem(e.id).filter((d) => DELEGACAO_ABERTA.includes(d.estado))
+    const chave = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
+    const igual = abertas.find((d) => d.paraAgenteId === alvo.id && chave(d.pedido) === chave(p.pedido))
+    if (igual) return `Já pedi isso a ${alvo.nome}; a resposta chega quando ele terminar.`
+    if (abertas.length >= MAX_ABERTAS)
+      throw new Error(`você já tem ${abertas.length} pedidos sem resposta; espere antes de pedir mais`)
+    const prazoMin = Math.min(Math.max(Math.round(p.prazoMin) || 30, 2), 24 * 60)
+    const d = db.criaDelegacao({
+      workspaceId: de.workspaceId,
+      deAgenteId: de.id,
+      paraAgenteId: alvo.id,
+      origemExecucaoId: e.id,
+      chamadaId,
+      conversaId: e.conversaId,
+      pedido: p.pedido.slice(0, 4000),
+      contexto: p.contexto.slice(0, 6000),
+      espera: p.esperar,
+      profundidade,
+      cadeia,
+      prazoEm: agora() + prazoMin * 60_000,
+    })
+    if (e.conversaId) db.adicionaParticipante(e.conversaId, { tipo: 'agente', id: alvo.id })
+    const pedido = [
+      `${de.nome} pediu: ${d.pedido}`,
+      d.contexto ? `\nO que ${de.nome} já sabe:\n${d.contexto}` : '',
+      p.esperar
+        ? `\n${de.nome} está esperando a sua resposta para continuar. Responda com o resultado completo; se não der, diga o que falta.`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n')
+    const x = db.criaExecucao({
+      workspaceId: de.workspaceId,
+      agenteId: alvo.id,
+      conversaId: e.conversaId,
+      threadId: e.threadId,
+      pessoaId: e.pessoaId,
+      pedido,
+      titulo: `Pedido de ${de.nome}`,
+    })
+    db.atualizaExecucao(x.id, { delegacaoId: d.id })
+    const ligada = db.atualizaDelegacao(d.id, { execucaoId: x.id }) as Delegacao
+    db.registra({
+      workspaceId: de.workspaceId,
+      tipo: 'agente.chamou',
+      atorTipo: 'agente',
+      atorId: de.id,
+      resumo: `${de.nome} pediu a ${alvo.nome}: ${d.pedido.slice(0, 80)}`,
+      dados: { para: alvo.id, execucaoId: x.id, delegacaoId: d.id },
+    })
+    this.avisa(de.workspaceId, { tipo: 'delegacao', delegacao: ligada })
+    partes.push({ tipo: 'delegacao', delegacaoId: d.id })
+    this.enfileira(db.execucao(x.id) as Execucao)
+    return p.esperar
+      ? { texto: '', aguarda: d.id }
+      : `${alvo.nome} vai cuidar disso e responder na conversa. Você não vai esperar.`
+  }
+
+  /** O texto que volta para quem pediu, conforme o fim da delegação. */
+  private respostaDe(d: Delegacao, c: Chamada): Resultado {
+    const nome = this.db.agente(d.paraAgenteId)?.nome ?? 'O outro agente'
+    const base = { chamadaId: c.id, nome: c.nome }
+    if (d.estado === 'concluida')
+      return { ...base, conteudo: `Resposta de ${nome}:\n${d.resultado || '(respondeu sem texto)'}` }
+    const porque =
+      d.estado === 'expirou'
+        ? `${nome} não respondeu no prazo`
+        : d.estado === 'cancelada'
+          ? `o pedido a ${nome} foi cancelado (${d.erro ?? 'sem motivo'})`
+          : `${nome} não conseguiu: ${d.erro ?? 'erro sem detalhe'}`
+    return {
+      ...base,
+      conteudo: `${porque}. Decida: tentar de outro jeito, pedir a outro agente ou dizer à pessoa o que faltou.`,
+      erro: true,
+    }
+  }
+
+  private esperandoQuem(ids: Id[]) {
+    const nomes = ids
+      .map((id) => this.db.delegacao(id))
+      .map((d) => (d ? this.db.agente(d.paraAgenteId)?.nome : null))
+      .filter(Boolean)
+    return `Esperando ${[...new Set(nomes)].join(', ') || 'outro agente'}`
+  }
+
+  /** A execução que esperava algo volta para a fila quando não espera mais nada. */
+  private retomaSePronta(execucaoId: Id) {
+    const o = this.db.execucao(execucaoId)
+    if (!o || o.estado !== 'esperando') return
+    if (this.db.aprovacoesDaExecucao(execucaoId).some((a) => a.estado === 'pendente')) return
+    if (this.db.delegacoesDaOrigem(execucaoId).some((d) => d.espera && DELEGACAO_ABERTA.includes(d.estado)))
+      return
+    this.enfileira(this.db.atualizaExecucao(execucaoId, { estado: 'na_fila' }) as Execucao)
+  }
+
+  /** Estados intermediários da delegação que esta execução atende. */
+  private marcaDelegacao(e: Execucao, estado: 'trabalhando' | 'precisa_info') {
+    if (!e.delegacaoId) return
+    const d = this.db.delegacao(e.delegacaoId)
+    if (!d || !DELEGACAO_ABERTA.includes(d.estado) || d.estado === estado) return
+    const x = this.db.atualizaDelegacao(d.id, { estado })
+    if (x) this.avisa(e.workspaceId, { tipo: 'delegacao', delegacao: x })
+  }
+
+  /** Fecha a delegação que esta execução atende e acorda quem esperava. */
+  private fechaDelegacao(
+    e: Execucao,
+    estado: 'concluida' | 'falhou' | 'cancelada' | 'expirou',
+    texto: string,
+  ) {
+    if (!e.delegacaoId) return
+    const d = this.db.delegacao(e.delegacaoId)
+    if (!d || !DELEGACAO_ABERTA.includes(d.estado)) return
+    const x = this.db.atualizaDelegacao(
+      d.id,
+      estado === 'concluida'
+        ? { estado, resultado: texto.slice(0, 8000) }
+        : { estado, erro: texto.slice(0, 500) },
+    )
+    if (!x) return
+    this.avisa(e.workspaceId, { tipo: 'delegacao', delegacao: x })
+    if (estado !== 'concluida')
+      this.db.registra({
+        workspaceId: e.workspaceId,
+        tipo: `delegacao.${estado}`,
+        atorTipo: 'agente',
+        atorId: d.paraAgenteId,
+        resumo: `Pedido de ${this.db.agente(d.deAgenteId)?.nome ?? '?'} a ${this.db.agente(d.paraAgenteId)?.nome ?? '?'}: ${estado}`,
+        dados: { delegacaoId: d.id },
+      })
+    if (d.espera) this.retomaSePronta(d.origemExecucaoId)
+  }
+
+  /** Prazos: delegações sem resposta e pedidos de ok esquecidos. */
+  verificaPrazos(t = agora()) {
+    for (const d of this.db.delegacoesVencidas(t)) {
+      const min = Math.round((d.prazoEm - d.criadoEm) / 60_000)
+      const x = this.db.atualizaDelegacao(d.id, { estado: 'expirou', erro: `sem resposta em ${min} min` })
+      if (x) this.avisa(d.workspaceId, { tipo: 'delegacao', delegacao: x })
+      if (d.execucaoId) this.para(d.execucaoId)
+      if (d.espera) this.retomaSePronta(d.origemExecucaoId)
+    }
+    for (const ap of this.db.aprovacoesPendentes()) {
+      const ws = this.db.workspace(ap.workspaceId)
+      const min = ws?.ajustes.autonomia.expiraEm
+      if (!min || t - ap.criadoEm < min * 60_000) continue
+      this.decide(ap.id, 'recusada', ap.agenteId)
+    }
   }
 
   encerra() {

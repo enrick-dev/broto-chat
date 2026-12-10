@@ -1,6 +1,8 @@
 export { Apps, type Cofre, type OpcoesApps, segredosDaConexao } from './apps'
 export { descreve, interpreta, proxima, valida } from './cron'
 export {
+  acaoDe,
+  camadasDe,
   dentro,
   disponiveis,
   FERRAMENTAS,
@@ -8,7 +10,6 @@ export {
   nomeDeHabilidade,
   nomeDeSlug,
   pastaDoAgente,
-  precisaAprovacao,
   slugLivre,
 } from './ferramentas'
 export type { Chamada, Pedido, Provedor, Resposta, Turno } from './historico'

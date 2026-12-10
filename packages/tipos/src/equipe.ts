@@ -2,7 +2,9 @@
  * Equipe e governança: setores, hierarquia, cargos próprios, permissões, exceções por canal e
  * limites de gasto por pessoa. Só tipos e regras puras: o servidor e a demo usam as mesmas.
  */
+import type { PoliticaAutonomia } from './autonomia'
 import type { Agente, Cargo, Execucao, Id } from './index'
+import type { Escopo } from './visibilidade'
 
 // ---- permissões
 
@@ -14,8 +16,10 @@ export type Permissao =
   | 'agentes.criar'
   | 'agentes.editar'
   | 'agentes.aprovar'
+  | 'autonomia.gerenciar'
   | 'rotinas.criar'
   | 'equipe.organizar'
+  | 'equipe.ver_tudo'
   | 'apps.conectar'
   | 'maquinas.gerenciar'
   | 'cofre.gerenciar'
@@ -58,6 +62,11 @@ export const GRUPOS_PERMISSOES: { titulo: string; itens: InfoPermissao[] }[] = [
       },
       { id: 'agentes.criar', titulo: 'Criar agentes', descricao: 'Quem cria vira o responsável' },
       {
+        id: 'autonomia.gerenciar',
+        titulo: 'Mudar a autonomia',
+        descricao: 'Quanto cada setor e agente age sem pedir ok (dentro do teto do workspace)',
+      },
+      {
         id: 'agentes.editar',
         titulo: 'Editar qualquer agente',
         descricao: 'O responsável sempre edita os dele; isto vale para todos',
@@ -76,6 +85,11 @@ export const GRUPOS_PERMISSOES: { titulo: string; itens: InfoPermissao[] }[] = [
         id: 'equipe.organizar',
         titulo: 'Organizar a equipe',
         descricao: 'Setores, responsáveis e a quem cada agente responde',
+      },
+      {
+        id: 'equipe.ver_tudo',
+        titulo: 'Ver todo o time',
+        descricao: 'Todos os setores e agentes, mesmo com o escopo restrito',
       },
     ],
   },
@@ -122,7 +136,7 @@ export const GRUPOS_PERMISSOES: { titulo: string; itens: InfoPermissao[] }[] = [
       {
         id: 'workspace.ajustes',
         titulo: 'Ajustes do workspace',
-        descricao: 'Nome, aprovações, limites e exportação',
+        descricao: 'Nome, autonomia do workspace, SSO, limites e exportação',
       },
     ],
   },
@@ -160,6 +174,10 @@ export interface MembroEquipe {
   cargo: Cargo
   /** cargos próprios do time */
   cargos: Id[]
+  /** setores de que a pessoa faz parte (vê o que é deles no escopo "setores") */
+  setores: Id[]
+  /** o que a pessoa vê; null: o padrão do workspace */
+  escopo: Escopo | null
 }
 
 /** Contexto para decidir o que alguém pode. */
@@ -248,6 +266,8 @@ export interface Setor {
   substitutoId: Id | null
   /** agente a quem os agentes do setor respondem */
   supervisorId: Id | null
+  /** modo e regras de autonomia do setor; o que não define, herda do workspace */
+  autonomia: PoliticaAutonomia
   ordem: number
   criadoEm: number
 }

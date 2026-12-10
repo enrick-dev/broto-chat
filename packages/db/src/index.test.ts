@@ -19,7 +19,7 @@ test('pessoa, workspace e cargo', () => {
   expect(b.pessoaPorEmail('ana@ex.com')?.id).toBe(p.id)
   expect(b.cargo(w.id, p.id)).toBe('dono')
   expect(b.workspacesDe(p.id)).toHaveLength(1)
-  expect(b.workspace(w.id)?.ajustes.aprovacoes).toBe('arriscado')
+  expect(b.workspace(w.id)?.ajustes.autonomia.modo).toBe('arriscado')
 })
 
 test('sessão expira', () => {
@@ -118,6 +118,8 @@ test('aprovação só se decide uma vez', () => {
     titulo: 'Rodar ls',
     resumo: '',
     risco: 'medio',
+    motivo: 'Modo equilibrado do workspace (risco medio)',
+    liberavel: true,
   })
   expect(b.decide(ap.id, 'aprovada', p.id)?.estado).toBe('aprovada')
   expect(b.decide(ap.id, 'recusada', p.id)).toBeNull()
