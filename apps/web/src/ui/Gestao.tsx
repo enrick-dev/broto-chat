@@ -5,6 +5,7 @@ import {
   NOME_CAMPO,
   type Parte,
   type Proposta,
+  resumoDaMudanca as resumoGeral,
   valorLegivel,
 } from '@broto/tipos'
 import { useEffect, useState } from 'react'
@@ -44,13 +45,40 @@ function usaProposta(id: string) {
   return aberta ?? outra
 }
 
-/** Os campos de um item com os valores novos, em linhas curtas. */
-function detalhes(item: ItemGestao) {
+type Nomeia = (id: string) => string
+
+/** Os campos de um item com os valores novos, em linhas curtas (ids viram nomes). */
+function detalhes(item: ItemGestao, nomeDe: Nomeia) {
+  if (!('dados' in item)) return []
   if (item.tipo === 'criar_rotina')
     return [`quando: ${item.dados.quando}`, `faz: ${valorLegivel(item.dados.instrucao)}`]
+  const legivel = (k: string, v: unknown) => {
+    if (Array.isArray(v) && ['cargos', 'setores', 'agentes'].includes(k))
+      return v.map((x) => nomeDe(String(x))).join(', ') || '—'
+    if (k === 'agentes' && v === null) return 'todos os agentes'
+    if (['setorId', 'responsavelId', 'substitutoId', 'maquinaId'].includes(k) && typeof v === 'string')
+      return nomeDe(v)
+    if (k === 'expiraEm' && typeof v === 'number') return new Date(v).toLocaleDateString('pt-BR')
+    if (k === 'permissoes' && Array.isArray(v)) return v.join(', ') || 'nenhuma'
+    return valorLegivel(v)
+  }
   return Object.entries(item.dados)
-    .filter(([k]) => item.tipo !== 'criar_agente' || k !== 'nome')
-    .map(([k, v]) => `${NOME_CAMPO[k] ?? k}: ${valorLegivel(v)}`)
+    .filter(([k]) => !(item.tipo.startsWith('criar_') && k === 'nome'))
+    .map(([k, v]) => `${NOME_CAMPO[k] ?? k}: ${legivel(k, v)}`)
+}
+
+/** Um nome para qualquer id que o painel conhece: agente, pessoa, setor, cargo, máquina, app. */
+function usaNomeia(): Nomeia {
+  const p = useEstado((e) => e.painel)
+  return (id) =>
+    [
+      ...(p?.agentes ?? []),
+      ...(p?.membros ?? []),
+      ...(p?.setores ?? []),
+      ...(p?.cargosTime ?? []),
+      ...(p?.maquinas ?? []),
+      ...(p?.conexoes ?? []),
+    ].find((x) => x.id === id)?.nome ?? id
 }
 
 const ESTADO: Record<Proposta['estado'], { texto: string; papel: 'atencao' | 'pronto' | 'neutro' | 'erro' }> =
@@ -69,6 +97,7 @@ export function CartaoProposta({ id }: { id: string }) {
   const ws = useEstado((e) => e.ws) as string
   const agentes = useEstado((e) => e.painel?.agentes ?? [])
   const p = usaProposta(id)
+  const nomeia = usaNomeia()
   const [abertos, setAbertos] = useState<Set<number>>(new Set())
   const [ocupado, setOcupado] = useState(false)
   const [erro, setErro] = useState('')
@@ -98,7 +127,7 @@ export function CartaoProposta({ id }: { id: string }) {
       {p.porque && <p className="proposta-porque">{p.porque}</p>}
       <ol className="proposta-itens">
         {p.itens.map((item, i) => {
-          const linhas = detalhes(item)
+          const linhas = detalhes(item, nomeia)
           const aberto = abertos.has(i)
           return (
             <li key={`${item.tipo}-${i}`}>
@@ -198,11 +227,5 @@ export function DesfazerMudanca({
 
 /** Uma linha do histórico, para a página de histórico de mudanças. */
 export function resumoDaMudanca(m: Mudanca) {
-  const campos = Object.keys(m.depois)
-    .map((k) => NOME_CAMPO[k] ?? k)
-    .join(', ')
-  if (m.acao === 'criar')
-    return m.alvoTipo === 'agente' ? `Criou o agente ${m.alvoNome}` : `Criou a rotina ${m.alvoNome}`
-  if (m.acao === 'desfazer') return `Desfez ${campos} de ${m.alvoNome}`
-  return m.alvoTipo === 'workspace' ? `Mudou ${campos} do workspace` : `Mudou ${campos} de ${m.alvoNome}`
+  return resumoGeral(m).replace(/^./, (x) => x.toUpperCase())
 }

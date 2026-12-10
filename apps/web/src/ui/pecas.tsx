@@ -266,9 +266,12 @@ export function CartaoMudanca({ parte }: { parte: Extract<Parte, { tipo: 'mudanc
       <span className="mudanca-titulo">
         {desfeita
           ? 'Desfeito'
-          : parte.titulo.startsWith('agente ') || parte.titulo.startsWith('rotina ')
-            ? 'Criou'
-            : 'Mudou'}
+          : parte.acao === 'apagar'
+            ? 'Removeu'
+            : parte.acao === 'criar' ||
+                (!parte.acao && (parte.titulo.startsWith('agente ') || parte.titulo.startsWith('rotina ')))
+              ? 'Criou'
+              : 'Mudou'}
         : {parte.titulo}
       </span>
       <span className="mudanca-linha antes">
