@@ -94,7 +94,7 @@ describe('máquinas na nuvem', () => {
       agentes: [],
     })
     const r = await pede('POST', `/api/w/${ws}/maquinas`, {
-      nome: 'Máquina da Lia',
+      nome: 'Máquina da Seiva',
       tipo: 'nuvem',
       provedor: 'digitalocean',
       regiao: 'nyc3',
@@ -108,7 +108,7 @@ describe('máquinas na nuvem', () => {
     expect(r.dados.token).toBeUndefined()
     const cria = chamadas.find((c) => c.metodo === 'POST')
     expect(cria?.auth).toBe('Bearer dop_v1_teste')
-    expect(cria?.corpo.name).toBe(nomeDeHost('Máquina da Lia', r.dados.maquina.id))
+    expect(cria?.corpo.name).toBe(nomeDeHost('Máquina da Seiva', r.dados.maquina.id))
     expect(cria?.corpo.user_data).toContain('https://broto.exemplo.com/api/maquina/instalar.sh')
     expect(cria?.corpo.user_data).toContain('--tela --servico')
     const del = await pede('DELETE', `/api/w/${ws}/maquinas/${r.dados.maquina.id}`)
@@ -117,6 +117,6 @@ describe('máquinas na nuvem', () => {
   })
 
   test('o nome da VPS só tem letras, números e hífen', () => {
-    expect(nomeDeHost('Máquina  da Lia!', 'abc123XYZ')).toBe('broto-maquina-da-lia-123xyz')
+    expect(nomeDeHost('Máquina  da Seiva!', 'abc123XYZ')).toBe('broto-maquina-da-seiva-123xyz')
   })
 })

@@ -38,7 +38,7 @@ bun install
 bun run dev          # servidor em :3000 e front em :5173; abra http://localhost:5173
 ```
 
-Crie a conta na primeira tela: vem com o canal `#geral` e a agente **Lia**. Sem chave, a Lia roda
+Crie a conta na primeira tela: vem com o canal `#geral` e a agente **Seiva**. Sem chave, a Seiva roda
 em modo demonstração; com `ANTHROPIC_API_KEY` no ambiente (ou um Ollama rodando) ela usa o modelo
 de verdade. As chaves também podem ser cadastradas em **Configurações → Provedores**, cifradas no
 banco.

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { Banco, novoId } from './index'
+import { MIGRACOES } from './migracoes'
 
 const prepara = () => {
   const b = new Banco()
@@ -34,7 +35,7 @@ describe('conversas', () => {
   test('não lidas contam só mensagens dos outros', () => {
     const { b, p, w } = prepara()
     const a = b.criaAgente(w.id, {
-      nome: 'Lia',
+      nome: 'Seiva',
       funcao: 'Atendimento',
       cor: 'ouro',
       instrucoes: '',
@@ -44,7 +45,7 @@ describe('conversas', () => {
     const c = b.criaConversa(
       w.id,
       'direta',
-      'Lia',
+      'Seiva',
       [
         { tipo: 'pessoa', id: p.id },
         { tipo: 'agente', id: a.id },
@@ -150,7 +151,7 @@ test('wiki: cria, busca, atualiza e ordena fixadas primeiro', () => {
     workspaceId: w.id,
     slug: 'clientes',
     titulo: 'Clientes',
-    corpo: 'Quem atende o Caio é a Lia.',
+    corpo: 'Quem atende o Caio é a Seiva.',
     autorTipo: 'pessoa',
     autorId: p.id,
   })
@@ -168,4 +169,17 @@ test('wiki: cria, busca, atualiza e ordena fixadas primeiro', () => {
   const lista = db.paginas(w.id)
   expect(lista[0]?.id).toBe(a.id)
   expect(lista[0]?.editorTipo).toBe('agente')
+})
+
+test('migração 25 renomeia a principal Lia para Seiva e deixa as outras', () => {
+  const { b, w } = prepara()
+  const mk = (nome: string) =>
+    b.criaAgente(w.id, { nome, funcao: '', cor: 'ouro', instrucoes: '', provedor: 'demo', modelo: 'demo' })
+  const principal = mk('Lia')
+  const outra = mk('Lia 2')
+  b.atualizaWorkspace(w.id, { ajustes: { principalId: principal.id } })
+  const sql = MIGRACOES[MIGRACOES.length - 1] as string
+  b.sql.exec(sql)
+  expect(b.agente(principal.id)?.nome).toBe('Seiva')
+  expect(b.agente(outra.id)?.nome).toBe('Lia 2')
 })

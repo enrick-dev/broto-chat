@@ -1,5 +1,7 @@
 # Decisões de arquitetura
 
+> Nota de renome (10/12/2026, #41): o agente principal do produto, antes chamado Lia, passou a se chamar Seiva, para não confundir com a Lia da equipe de desenvolvimento. O histórico abaixo foi mantido como estava.
+
 Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR novo e o antigo ganha "Substituído por".
 
 | # | Decisão |
