@@ -10,6 +10,7 @@ import {
   type CargoTime,
   type ComentarioTarefa,
   type Conexao,
+  type ContaIa,
   type Conversa,
   type Convite,
   type Delegacao,
@@ -17,6 +18,7 @@ import {
   type Entrega,
   type Escopo,
   type EstadoAgente,
+  type EstadoContaIa,
   type EstadoDelegacao,
   type EstadoExecucao,
   type EstadoTarefa,
@@ -449,6 +451,23 @@ const paraMaquina = (l: Linha): Maquina => ({
   erro: ou(l.erro),
   nuvem: json<Maquina['nuvem']>(l.nuvem, null),
   criadoEm: n(l.criado_em),
+})
+
+const paraContaIa = (l: Linha): ContaIa => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  provedor: s(l.provedor) as ContaIa['provedor'],
+  apelido: s(l.apelido),
+  email: s(l.email),
+  plano: s(l.plano),
+  ordem: n(l.ordem),
+  estado: s(l.estado) as EstadoContaIa,
+  limiteAte: l.limite_ate == null ? null : n(l.limite_ate),
+  ultimos4: s(l.ultimos4),
+  criadoPor: l.criado_por == null ? null : s(l.criado_por),
+  criadoEm: n(l.criado_em),
+  atualizadoEm: n(l.atualizado_em),
+  removidaEm: l.removida_em == null ? null : n(l.removida_em),
 })
 
 const paraItemCofre = (l: Linha): ItemCofre => ({
@@ -2883,6 +2902,119 @@ export class Banco {
 
   apagaItemCofre(id: Id) {
     this.roda('DELETE FROM cofre WHERE id = ?', id)
+  }
+
+  // ---- contas de IA (a credencial mora em `segredos`, nome conta-ia:<id>; aqui só os dados da conta)
+
+  criaContaIa(
+    d: Pick<ContaIa, 'workspaceId' | 'provedor' | 'apelido' | 'email' | 'plano' | 'ultimos4' | 'criadoPor'>,
+  ): ContaIa {
+    const id = novoId()
+    const agora = Date.now()
+    const ordem = n(
+      this.um(
+        'SELECT COALESCE(MAX(ordem), -1) + 1 AS o FROM contas_ia WHERE workspace_id = ? AND removida_em IS NULL',
+        d.workspaceId,
+      )?.o ?? 0,
+    )
+    this.roda(
+      `INSERT INTO contas_ia (id, workspace_id, provedor, apelido, email, plano, ordem, ultimos4, criado_por, criado_em, atualizado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      d.workspaceId,
+      d.provedor,
+      d.apelido.trim(),
+      d.email,
+      d.plano,
+      ordem,
+      d.ultimos4,
+      d.criadoPor,
+      agora,
+      agora,
+    )
+    return this.contaIa(id) as ContaIa
+  }
+
+  contaIa(id: Id): ContaIa | null {
+    const l = this.um('SELECT * FROM contas_ia WHERE id = ?', id)
+    return l ? paraContaIa(l) : null
+  }
+
+  /** As contas em uso, na ordem. As removidas (que ainda podem voltar) ficam de fora. */
+  contasIa(workspaceId: Id): ContaIa[] {
+    return this.todos(
+      'SELECT * FROM contas_ia WHERE workspace_id = ? AND removida_em IS NULL ORDER BY ordem, criado_em',
+      workspaceId,
+    ).map(paraContaIa)
+  }
+
+  atualizaContaIa(
+    id: Id,
+    d: Partial<Pick<ContaIa, 'apelido' | 'email' | 'plano' | 'estado' | 'limiteAte'>>,
+  ): ContaIa | null {
+    const c = this.contaIa(id)
+    if (!c) return null
+    const x = { ...c, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) }
+    this.roda(
+      'UPDATE contas_ia SET apelido = ?, email = ?, plano = ?, estado = ?, limite_ate = ?, atualizado_em = ? WHERE id = ?',
+      x.apelido,
+      x.email,
+      x.plano,
+      x.estado,
+      x.limiteAte,
+      Date.now(),
+      id,
+    )
+    return this.contaIa(id)
+  }
+
+  /** Reordena as contas em uso: `ids` é a ordem nova e tem de trazer todas elas, sem repetir. */
+  reordenaContasIa(workspaceId: Id, ids: Id[]): boolean {
+    const atuais = this.contasIa(workspaceId).map((c) => c.id)
+    if (
+      ids.length !== atuais.length ||
+      new Set(ids).size !== ids.length ||
+      !ids.every((i) => atuais.includes(i))
+    )
+      return false
+    ids.forEach((id, i) => {
+      this.roda('UPDATE contas_ia SET ordem = ?, atualizado_em = ? WHERE id = ?', i, Date.now(), id)
+    })
+    return true
+  }
+
+  /** Remove com volta: some da lista, a credencial só é apagada depois (purgaContasIaRemovidas). */
+  removeContaIa(id: Id) {
+    this.roda('UPDATE contas_ia SET removida_em = ? WHERE id = ?', Date.now(), id)
+  }
+
+  /** Traz de volta, para o fim da ordem. */
+  restauraContaIa(id: Id): ContaIa | null {
+    const c = this.contaIa(id)
+    if (!c) return null
+    const ordem = n(
+      this.um(
+        'SELECT COALESCE(MAX(ordem), -1) + 1 AS o FROM contas_ia WHERE workspace_id = ? AND removida_em IS NULL',
+        c.workspaceId,
+      )?.o ?? 0,
+    )
+    this.roda(
+      'UPDATE contas_ia SET removida_em = NULL, ordem = ?, atualizado_em = ? WHERE id = ?',
+      ordem,
+      Date.now(),
+      id,
+    )
+    return this.contaIa(id)
+  }
+
+  /** Apaga de vez as contas removidas antes de `antesDe`; devolve as apagadas para o servidor limpar o segredo. */
+  purgaContasIaRemovidas(antesDe: number): ContaIa[] {
+    const velhas = this.todos(
+      'SELECT * FROM contas_ia WHERE removida_em IS NOT NULL AND removida_em < ?',
+      antesDe,
+    ).map(paraContaIa)
+    for (const c of velhas) this.roda('DELETE FROM contas_ia WHERE id = ?', c.id)
+    return velhas
   }
 
   // ---- segredos (já chegam cifrados)
