@@ -1,4 +1,5 @@
 import { mkdir } from 'node:fs/promises'
+import { hostname } from 'node:os'
 import type { Banco } from '@broto/db'
 import {
   type Agente,
@@ -8,6 +9,7 @@ import {
   DELEGACAO_ABERTA,
   type Delegacao,
   decide,
+  type EventoEntrada,
   type Execucao,
   type Id,
   type Idioma,
@@ -78,7 +80,16 @@ export interface OpcoesMotor {
   maquinas?: MaquinasDoMotor
   /** o valor de um item do cofre, decifrado na hora de usar */
   cofre?: (itemId: Id) => Promise<string | null>
+  /** quem é este processo para o lease das execuções (padrão: máquina, pid e um sorteio) */
+  workerId?: string
+  /** quanto tempo uma execução fica presa a este processo sem renovar (padrão 60 s) */
+  leaseMs?: number
+  /** espera antes de consumir mensagens, para juntar as que chegam em sequência (padrão 800 ms) */
+  juntaMs?: number
 }
+
+/** O que acorda um agente, do jeito que chega na caixa de entrada. */
+export type NovoEvento = Parameters<Banco['criaEvento']>[0]
 
 /** O que o motor precisa da central de máquinas do servidor. */
 export interface MaquinasDoMotor {
@@ -100,9 +111,17 @@ export class Motor {
   private readonly emCurso = new Map<Id, AbortController>()
   private relogio: ReturnType<typeof setInterval> | null = null
   private readonly resumindo = new Set<string>()
+  private batimento: ReturnType<typeof setInterval> | null = null
+  /** identifica este processo no lease: outro servidor não pega o que está rodando aqui */
+  readonly workerId: string
+  private readonly leaseMs: number
+  private readonly juntaMs: number
 
   constructor(o: OpcoesMotor) {
     this.o = o
+    this.workerId = o.workerId ?? `${hostname()}:${process.pid}:${Math.random().toString(36).slice(2, 8)}`
+    this.leaseMs = o.leaseMs ?? 60_000
+    this.juntaMs = o.juntaMs ?? 800
   }
 
   private get db() {
@@ -120,30 +139,106 @@ export class Motor {
     queueMicrotask(() => this.processa())
   }
 
+  /**
+   * Põe um evento na caixa de entrada do agente. Com chave, o mesmo evento não entra duas vezes
+   * (webhook repetido, rotina vista por dois servidores). Mensagens esperam um pouco para que as
+   * que chegam em sequência virem uma execução só.
+   */
+  recebe(d: NovoEvento) {
+    const espera = d.tipo === 'mensagem' ? this.juntaMs : 0
+    const r = this.db.criaEvento({ ...d, prontoEm: d.prontoEm ?? agora() + espera })
+    if (r.novo) {
+      if (espera) setTimeout(() => this.enfileira(), espera + 5).unref?.()
+      else this.enfileira()
+    }
+    return r
+  }
+
+  /**
+   * Transforma eventos prontos em execuções: um lote por agente e lugar (conversa, fio, tarefa,
+   * rotina). Agente com trabalho na fila ou rodando espera: o que chega no meio vai para a próxima
+   * execução. Tudo numa transação, para dois servidores não pegarem o mesmo lote.
+   */
+  consomeEventos(t = agora()) {
+    const criadas: Execucao[] = []
+    this.db.transacao(() => {
+      const prontos = this.db.eventosProntos(t)
+      if (!prontos.length) return
+      const ocupados = this.db.agentesOcupados()
+      const lotes = new Map<string, EventoEntrada[]>()
+      for (const ev of prontos) {
+        if (ocupados.has(ev.agenteId)) continue
+        const k = [ev.agenteId, ev.tipo, ev.conversaId, ev.threadId, ev.tarefaId, ev.rotinaId].join('|')
+        lotes.set(k, [...(lotes.get(k) ?? []), ev])
+      }
+      const usados = new Set<Id>()
+      for (const lote of lotes.values()) {
+        const p = lote[0] as EventoEntrada
+        // um lote por agente nesta volta: o resto fica para depois desta execução
+        if (usados.has(p.agenteId)) continue
+        const agente = this.db.agente(p.agenteId)
+        if (!agente || agente.arquivado) {
+          for (const ev of lote) this.db.descartaEvento(ev.id)
+          continue
+        }
+        usados.add(p.agenteId)
+        const ultimo = lote.at(-1) as EventoEntrada
+        const e = this.db.criaExecucao({
+          workspaceId: p.workspaceId,
+          agenteId: p.agenteId,
+          conversaId: p.conversaId,
+          threadId: p.threadId,
+          tarefaId: p.tarefaId,
+          rotinaId: p.rotinaId,
+          pessoaId: ultimo.pessoaId,
+          pedido: pedidoDoLote(lote),
+          titulo: p.titulo || p.texto.slice(0, 80),
+        })
+        this.db.ligaEventos(
+          lote.map((ev) => ev.id),
+          e.id,
+        )
+        criadas.push(e)
+      }
+    })
+    for (const e of criadas) this.avisa(e.workspaceId, { tipo: 'execucao', execucao: e })
+    return criadas.length
+  }
+
+  /** Fecha os eventos de uma execução que terminou. */
+  private fechaEventos(execucaoId: Id) {
+    const e = this.db.execucao(execucaoId)
+    if (!e) return
+    if (e.estado === 'pronta') this.db.fechaEventos(e.id, 'feito')
+    else if (e.estado === 'falhou' || e.estado === 'parada') this.db.fechaEventos(e.id, 'falhou')
+  }
+
   /** Espera a fila esvaziar (testes). */
   async ocioso(limiteMs = 5000) {
     const fim = agora() + limiteMs
     while (agora() < fim) {
-      if (this.emCurso.size === 0 && !this.db.proximaNaFila()) return
+      if (this.emCurso.size === 0 && !this.db.proximaNaFila() && !this.db.temEventosPendentes()) return
       await Bun.sleep(10)
     }
     throw new Error('o motor não ficou ocioso a tempo')
   }
 
   private processa() {
+    this.consomeEventos()
     const max = this.o.paralelas ?? 4
     while (this.emCurso.size < max) {
-      const e = this.db.proximaNaFila()
-      if (!e) return
+      const rodando = this.db.pegaDaFila(this.workerId, this.leaseMs)
+      if (!rodando) return
+      const e = rodando
       const ctrl = new AbortController()
       this.emCurso.set(e.id, ctrl)
-      const rodando = this.db.atualizaExecucao(e.id, { estado: 'rodando' }) as Execucao
       this.avisa(e.workspaceId, { tipo: 'execucao', execucao: rodando })
       this.marcaDelegacao(rodando, 'trabalhando')
       this.roda(rodando, ctrl.signal)
         .catch((erro) => console.error('[motor]', erro))
         .finally(() => {
           this.emCurso.delete(e.id)
+          this.fechaEventos(e.id)
           this.processa()
         })
     }
@@ -166,6 +261,7 @@ export class Motor {
       if (d.execucaoId) this.para(d.execucaoId)
     }
     this.fechaDelegacao(e, 'cancelada', 'uma pessoa parou o trabalho')
+    this.db.fechaEventos(e.id, 'falhou')
     this.estado(e.workspaceId, e.agenteId, 'parado')
     this.avisa(e.workspaceId, { tipo: 'execucao', execucao: parada })
     return parada
@@ -859,28 +955,42 @@ export class Motor {
     return nova
   }
 
-  /** Dispara uma rotina agora (webhook ou "rodar agora"), com um texto extra opcional. */
-  disparaRotina(r: Rotina, extra = '') {
+  /** A conversa onde a rotina fala: a dela ou a direta com quem cuida do agente. */
+  private conversaDaRotina(r: Rotina, agente: Agente, ws: Workspace) {
+    if (r.conversaId) return r.conversaId
+    return agente.responsavelId ? this.direta(ws.id, agente.responsavelId, agente).id : null
+  }
+
+  /**
+   * Dispara uma rotina agora (webhook ou "rodar agora"), com um texto extra opcional. A chave
+   * (por exemplo o id da entrega do webhook) impede que o mesmo disparo rode duas vezes.
+   */
+  disparaRotina(r: Rotina, extra = '', chave: string | null = null) {
     const agente = this.db.agente(r.agenteId)
     const ws = this.db.workspace(r.workspaceId)
     if (!agente || !ws || agente.arquivado || agente.pausado) return null
-    let conversaId = r.conversaId
-    if (!conversaId && agente.responsavelId) conversaId = this.direta(ws.id, agente.responsavelId, agente).id
-    const e = this.db.criaExecucao({
+    const { evento, novo } = this.recebe({
       workspaceId: ws.id,
       agenteId: agente.id,
-      conversaId,
+      tipo: 'webhook',
+      chave: chave ? `webhook:${r.id}:${chave}` : null,
+      conversaId: this.conversaDaRotina(r, agente, ws),
       rotinaId: r.id,
-      pedido: extra ? `${r.instrucao}\n\nDados recebidos:\n${extra.slice(0, 8000)}` : r.instrucao,
+      pessoaId: agente.responsavelId,
+      texto: extra ? `${r.instrucao}\n\nDados recebidos:\n${extra.slice(0, 8000)}` : r.instrucao,
       titulo: r.nome,
     })
-    const atual = this.db.atualizaRotina(r.id, { ultimaEm: agora(), ultimoEstado: 'na_fila' })
-    if (atual) this.avisa(ws.id, { tipo: 'rotina', rotina: atual })
-    this.enfileira(e)
-    return e
+    if (novo) {
+      const atual = this.db.atualizaRotina(r.id, { ultimaEm: agora(), ultimoEstado: 'na_fila' })
+      if (atual) this.avisa(ws.id, { tipo: 'rotina', rotina: atual })
+    }
+    return { evento, novo }
   }
 
-  /** Dispara as rotinas vencidas. */
+  /**
+   * Dispara as rotinas vencidas. O avanço da próxima vez é uma troca condicional: com dois
+   * servidores, só um avança, e a chave do evento (rotina + horário) segura o resto.
+   */
   verificaRotinas(t = agora()) {
     for (const r of this.db.rotinasVencidas(t)) {
       const agente = this.db.agente(r.agenteId)
@@ -889,26 +999,6 @@ export class Motor {
         this.db.atualizaRotina(r.id, { ativa: false })
         continue
       }
-      // pausado: pula esta vez e marca a próxima
-      if (agente.pausado) {
-        let proximaEm: number | null = null
-        try {
-          proximaEm = r.quando === 'uma vez' ? null : proxima(r.quando, t, ws.ajustes.fuso)
-        } catch {}
-        this.db.atualizaRotina(r.id, { proximaEm, ...(proximaEm === null ? { ativa: false } : {}) })
-        continue
-      }
-      let conversaId = r.conversaId
-      if (!conversaId && agente.responsavelId)
-        conversaId = this.direta(ws.id, agente.responsavelId, agente).id
-      const e = this.db.criaExecucao({
-        workspaceId: ws.id,
-        agenteId: agente.id,
-        conversaId,
-        rotinaId: r.id,
-        pedido: r.instrucao,
-        titulo: r.nome,
-      })
       const unica = r.quando === 'uma vez'
       let proximaEm: number | null = null
       if (!unica) {
@@ -918,24 +1008,43 @@ export class Motor {
           proximaEm = null
         }
       }
-      const atual = this.db.atualizaRotina(r.id, {
-        ultimaEm: t,
-        proximaEm,
-        ultimoEstado: 'na_fila',
-        ...(unica || proximaEm === null ? { ativa: false } : {}),
+      const fim = unica || proximaEm === null ? { ativa: false } : {}
+      // pausado: pula esta vez e marca a próxima
+      if (agente.pausado) {
+        this.db.atualizaRotina(r.id, { proximaEm, ...fim })
+        continue
+      }
+      if (!this.db.avancaRotina(r.id, r.proximaEm, { proximaEm, ultimaEm: t, ...fim })) continue
+      this.recebe({
+        workspaceId: ws.id,
+        agenteId: agente.id,
+        tipo: 'rotina',
+        chave: `timer:${r.id}:${r.proximaEm}`,
+        conversaId: this.conversaDaRotina(r, agente, ws),
+        rotinaId: r.id,
+        pessoaId: agente.responsavelId,
+        texto: r.instrucao,
+        titulo: r.nome,
       })
+      const atual = this.db.rotina(r.id)
       if (atual) this.avisa(ws.id, { tipo: 'rotina', rotina: atual })
-      this.enfileira(e)
     }
   }
 
+  /** Este processo segue vivo: estende o lease do que roda aqui e recupera o de quem morreu. */
+  bate(t = agora()) {
+    this.db.renovaLeases(this.workerId, [...this.emCurso.keys()], this.leaseMs)
+    if (this.db.recuperaExecucoes(t) > 0) this.enfileira()
+  }
+
   inicia(intervaloMs: number) {
-    this.db.recuperaExecucoes()
+    this.bate()
     this.enfileira()
+    this.batimento = setInterval(() => this.bate(), Math.max(1000, Math.floor(this.leaseMs / 3)))
     this.relogio = setInterval(() => {
       this.verificaRotinas()
       this.verificaPrazos()
-      // acorda quem esperava uma nova tentativa
+      // acorda quem esperava uma nova tentativa e as mensagens que juntavam
       this.enfileira()
     }, intervaloMs)
     this.verificaRotinas()
@@ -1122,6 +1231,7 @@ export class Motor {
 
   encerra() {
     if (this.relogio) clearInterval(this.relogio)
+    if (this.batimento) clearInterval(this.batimento)
     for (const c of this.emCurso.values()) c.abort()
   }
 }
@@ -1134,4 +1244,11 @@ function resumoDe(c: Chamada) {
   return Object.entries(a)
     .map(([k, v]) => `${k}: ${String(v).slice(0, 120)}`)
     .join(' · ')
+}
+
+/** O pedido de uma execução feita de vários eventos: o mais recente por último. */
+export function pedidoDoLote(lote: EventoEntrada[]) {
+  if (lote.length === 1) return (lote[0] as EventoEntrada).texto
+  const corpo = lote.map((ev, i) => `${i + 1}. ${ev.texto}`).join('\n\n')
+  return `Chegaram ${lote.length} mensagens seguidas. Responda a todas de uma vez, numa resposta só:\n\n${corpo}`
 }

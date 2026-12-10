@@ -662,8 +662,17 @@ export function criaApp(d: Dependencias) {
     const r = db.rotinaPorToken(c.req.param('token'))
     if (!r || !r.ativa) throw new ErroPedido(404, 'Gatilho não encontrado.')
     const texto = (await c.req.text().catch(() => '')).slice(0, 8000)
-    const e = motor.disparaRotina(r, texto)
-    if (!e) throw new ErroPedido(404, 'O agente desta rotina não existe mais.')
+    // quem reenvia a mesma entrega (GitHub, Stripe, filas) manda o mesmo id: roda uma vez só
+    const entrega =
+      c.req.header('idempotency-key') ??
+      c.req.header('x-idempotency-key') ??
+      c.req.header('x-github-delivery') ??
+      c.req.header('x-event-id') ??
+      c.req.header('webhook-id') ??
+      null
+    const d = motor.disparaRotina(r, texto, entrega ? entrega.slice(0, 200) : null)
+    if (!d) throw new ErroPedido(404, 'O agente desta rotina não existe mais.')
+    if (!d.novo) return c.json({ ok: true, eventoId: d.evento.id, repetido: true }, 200)
     db.registra({
       workspaceId: r.workspaceId,
       tipo: 'rotina.gatilho',
@@ -672,7 +681,7 @@ export function criaApp(d: Dependencias) {
       resumo: `Webhook disparou ${r.nome}`,
       dados: { rotinaId: r.id },
     })
-    return c.json({ ok: true, execucaoId: e.id }, 202)
+    return c.json({ ok: true, eventoId: d.evento.id }, 202)
   })
 
   // ---- volta da entrada por OAuth de uma conexão (pública: quem volta é o navegador)
@@ -1687,18 +1696,19 @@ export function criaApp(d: Dependencias) {
         db.adicionaParticipante(conv.id, { tipo: 'agente', id: a.id })
       }
     }
+    // cada agente recebe na caixa de entrada: mensagens seguidas viram uma execução só
     for (const a of alvos.values()) {
-      motor.enfileira(
-        db.criaExecucao({
-          workspaceId: ws.id,
-          agenteId: a.id,
-          conversaId: conv.id,
-          threadId: b.threadId,
-          pessoaId: p.id,
-          pedido,
-          ...(pedido !== b.texto ? { titulo: b.texto.slice(0, 80) } : {}),
-        }),
-      )
+      motor.recebe({
+        workspaceId: ws.id,
+        agenteId: a.id,
+        tipo: 'mensagem',
+        chave: `mensagem:${m.id}:${a.id}`,
+        conversaId: conv.id,
+        threadId: b.threadId,
+        pessoaId: p.id,
+        texto: pedido,
+        titulo: b.texto.slice(0, 80),
+      })
     }
     return c.json(m, 201)
   })
@@ -2018,15 +2028,9 @@ export function criaApp(d: Dependencias) {
   w.post('/rotinas/:id/rodar', (c) => {
     const ws = c.get('workspace')
     const r = doWs(db.rotina(c.req.param('id')), ws)
-    if (r.gatilho === 'webhook') {
-      motor.disparaRotina(r, '(teste manual, sem dados)')
-      return c.json({ ok: true })
-    }
-    const antes = { proximaEm: r.proximaEm, ativa: r.ativa }
-    db.atualizaRotina(r.id, { proximaEm: Date.now(), ativa: true })
-    motor.verificaRotinas()
-    // rodar agora não muda a agenda
-    if (r.quando !== 'uma vez') db.atualizaRotina(r.id, antes)
+    // rodar agora não mexe na agenda: entra na caixa do agente como um disparo avulso
+    const d = motor.disparaRotina(r, r.gatilho === 'webhook' ? '(teste manual, sem dados)' : '')
+    if (!d) throw new ErroPedido(400, 'O agente desta rotina está pausado ou não existe mais.')
     return c.json({ ok: true })
   })
 

@@ -361,6 +361,34 @@ export interface Execucao {
 }
 
 /**
+ * Um evento na caixa de entrada de um agente: mensagem, webhook, rotina, tarefa. Tudo que acorda
+ * um agente passa por aqui: com chave, não se repete; vários seguidos viram uma execução só.
+ */
+export type TipoEvento = 'mensagem' | 'webhook' | 'rotina' | 'tarefa' | 'continuar' | 'refazer'
+export type EstadoEventoEntrada = 'pendente' | 'processando' | 'feito' | 'falhou' | 'descartado'
+
+export interface EventoEntrada {
+  id: Id
+  workspaceId: Id
+  agenteId: Id
+  tipo: TipoEvento
+  /** chave de quem mandou (id da mensagem, do webhook, da rotina e horário): não entra duas vezes */
+  chave: string | null
+  conversaId: Id | null
+  threadId: Id | null
+  pessoaId: Id | null
+  tarefaId: Id | null
+  rotinaId: Id | null
+  texto: string
+  titulo: string
+  estado: EstadoEventoEntrada
+  execucaoId: Id | null
+  /** não vira execução antes disto (junta mensagens seguidas) */
+  prontoEm: number
+  criadoEm: number
+}
+
+/**
  * Um pedido de um agente a outro, com ciclo de vida próprio (como uma tarefa do protocolo A2A):
  * enviada → trabalhando → precisa_info (o outro espera uma pessoa) → concluida | falhou |
  * expirou | cancelada. Quem pediu pode esperar a resposta e continua de onde parou.
