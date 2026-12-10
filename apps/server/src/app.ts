@@ -3256,6 +3256,18 @@ export function criaApp(d: Dependencias) {
     for (const velha of db.purgaContasIaRemovidas(Date.now() - VOLTA_CONTA_MS))
       db.apagaSegredo(velha.workspaceId, nomeSegredoConta(velha.id))
   }
+  // a credencial de uma conta removida não pode esperar alguém abrir a lista: o servidor limpa sozinho
+  setInterval(purgaContas, 60_000).unref()
+  /** só mostra os 4 últimos caracteres quando a chave é longa o bastante para não vazar demais */
+  const ultimos4De = (credencial?: string) =>
+    credencial && credencial.length >= 12 ? credencial.slice(-4) : ''
+  const exigeVagaConta = (workspaceId: Id) => {
+    if (db.contasIa(workspaceId).length >= cfg.MAX_CONTAS_IA)
+      throw new ErroPedido(
+        409,
+        `Cada espaço pode ter até ${cfg.MAX_CONTAS_IA} contas de IA. Remova alguma antes de adicionar outra.`,
+      )
+  }
   const eventoConta = (c: Context<{ Variables: Vars }>, tipo: string, resumo: string, contaId: Id) =>
     db.registra({
       workspaceId: c.get('workspace').id,
@@ -3287,11 +3299,12 @@ export function criaApp(d: Dependencias) {
       throw new ErroPedido(400, 'Falta a chave da conta.')
     if (db.contasIa(ws.id).some((x) => x.apelido.toLowerCase() === b.apelido.toLowerCase()))
       throw new ErroPedido(409, `Já existe uma conta chamada ${b.apelido}.`)
+    exigeVagaConta(ws.id)
     const { credencial, ...resto } = b
     const conta = db.criaContaIa({
       workspaceId: ws.id,
       ...resto,
-      ultimos4: credencial ? credencial.slice(-4) : '',
+      ultimos4: ultimos4De(credencial),
       criadoPor: c.get('pessoa').id,
     })
     if (credencial) db.guardaSegredo(ws.id, nomeSegredoConta(conta.id), await cifra.cifra(credencial))
@@ -3339,8 +3352,30 @@ export function criaApp(d: Dependencias) {
         .some((x) => x.id !== conta.id && x.apelido.toLowerCase() === b.apelido?.toLowerCase())
     )
       throw new ErroPedido(409, `Já existe uma conta chamada ${b.apelido}.`)
+    if (b.estado === 'ativa' && conta.estado === 'invalida')
+      throw new ErroPedido(409, 'A credencial desta conta não vale mais. Troque a credencial para reativar.')
     const nova = db.atualizaContaIa(conta.id, b)
     eventoConta(c, 'conta_ia.alterada', `Mudou a conta de IA ${conta.apelido}`, conta.id)
+    avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
+    return c.json(nova)
+  })
+
+  w.put('/contas-ia/:id/credencial', async (c) => {
+    exige(c, 'chaves.ia')
+    const ws = c.get('workspace')
+    const conta = doWs(db.contaIa(c.req.param('id')), ws)
+    if (conta.removidaEm) throw new ErroPedido(404, 'Não encontrado.')
+    if (conta.provedor === 'ollama' || conta.provedor === 'claude-code')
+      throw new ErroPedido(400, 'Esta conta não usa chave.')
+    const b = await corpo(c, z.object({ credencial: esquemaConta.shape.credencial.unwrap() }))
+    db.guardaSegredo(ws.id, nomeSegredoConta(conta.id), await cifra.cifra(b.credencial))
+    const nova = db.trocaCredencialContaIa(conta.id, ultimos4De(b.credencial))
+    eventoConta(
+      c,
+      'conta_ia.credencial_trocada',
+      `Trocou a credencial da conta de IA ${conta.apelido}`,
+      conta.id,
+    )
     avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
     return c.json(nova)
   })
@@ -3362,6 +3397,7 @@ export function criaApp(d: Dependencias) {
     const conta = doWs(db.contaIa(c.req.param('id')), ws)
     if (!conta.removidaEm || conta.removidaEm < Date.now() - VOLTA_CONTA_MS)
       throw new ErroPedido(404, 'Não encontrado.')
+    exigeVagaConta(ws.id)
     const volta = db.restauraContaIa(conta.id)
     eventoConta(c, 'conta_ia.restaurada', `Trouxe de volta a conta de IA ${conta.apelido}`, conta.id)
     avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
@@ -3625,7 +3661,9 @@ export function criaApp(d: Dependencias) {
   w.delete('/segredos/:nome', async (c) => {
     exige(c, 'chaves.ia')
     const ws = c.get('workspace')
-    db.apagaSegredo(ws.id, c.req.param('nome'))
+    const n = c.req.param('nome')
+    if (!SEGREDOS.includes(n as (typeof SEGREDOS)[number])) throw new ErroPedido(400, 'Segredo desconhecido.')
+    db.apagaSegredo(ws.id, n)
     await carregaChaves(ws.id)
     return c.json({ ok: true })
   })

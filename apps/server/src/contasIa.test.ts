@@ -19,6 +19,7 @@ const cfg = config({
   OLLAMA_URL: 'http://127.0.0.1:1',
   PUBLIC_URL: 'http://broto.test',
   LIMITE_TENTATIVAS: '1000',
+  MAX_CONTAS_IA: '5',
 })
 const banco = new Banco()
 let app: ReturnType<typeof criaApp>
@@ -54,6 +55,35 @@ const pessoa = () => {
 }
 
 const CHAVE = 'sk-ant-api03-SEGREDO-DE-TESTE-abcd1234'
+
+describe('segredos do workspace', () => {
+  test('DELETE só aceita nomes conhecidos; o resto do cofre fica intacto', async () => {
+    const u = pessoa()
+    const id = (
+      await u('POST', '/api/conta/cadastro', {
+        nome: 'Seg',
+        email: 'seg@contas.test',
+        senha: 'senha-bem-longa-1',
+      })
+    ).dados.workspaces[0].id
+    banco.guardaSegredo(id, 'conta-ia:abc', 'cifrado')
+    expect((await u('DELETE', `/api/w/${id}/segredos/conta-ia:abc`)).status).toBe(400)
+    expect(banco.segredo(id, 'conta-ia:abc')).toBe('cifrado')
+    expect((await u('DELETE', `/api/w/${id}/segredos/OPENAI_API_KEY`)).status).toBe(200)
+    const outro = pessoa()
+    const idOutro = (
+      await outro('POST', '/api/conta/cadastro', {
+        nome: 'O',
+        email: 'o2@contas.test',
+        senha: 'senha-bem-longa-1',
+      })
+    ).dados.workspaces[0].id
+    banco.guardaSegredo(id, 'OPENAI_API_KEY', 'cifrado')
+    expect((await outro('DELETE', `/api/w/${id}/segredos/OPENAI_API_KEY`)).status).toBeGreaterThanOrEqual(403)
+    expect(banco.segredo(id, 'OPENAI_API_KEY')).toBe('cifrado')
+    expect(idOutro).not.toBe(id)
+  })
+})
 
 describe('contas de IA', () => {
   const dona = pessoa()
@@ -173,6 +203,54 @@ describe('contas de IA', () => {
     expect((await outra('PATCH', `${dela}/${a.id}`, { apelido: 'invasão' })).status).toBe(404)
     expect((await outra('DELETE', `${dela}/${a.id}`)).status).toBe(404)
     expect((await outra('POST', `${dela}/${a.id}/restaurar`)).status).toBe(404)
+  })
+
+  test('chave curta não mostra os últimos 4', async () => {
+    const r = await dona('POST', base(), { provedor: 'openai', apelido: 'Curta', credencial: 'abc-1234' })
+    expect(r.status).toBe(201)
+    expect(r.dados.ultimos4).toBe('')
+    expect(r.texto).not.toContain('abc-1234')
+    await dona('DELETE', `${base()}/${r.dados.id}`)
+  })
+
+  test('conta inválida só volta a ativa trocando a credencial, que não aparece em lugar nenhum', async () => {
+    const [a] = (await dona('GET', base())).dados
+    banco.atualizaContaIa(a.id, { estado: 'invalida' })
+    const logs = [spyOn(console, 'log'), spyOn(console, 'error'), spyOn(console, 'warn')]
+    const sem = await dona('PATCH', `${base()}/${a.id}`, { estado: 'ativa' })
+    expect(sem.status).toBe(409)
+    const NOVA = 'sk-ant-api03-NOVA-CHAVE-DE-TESTE-wxyz'
+    const antes = banco.segredo(ws, `conta-ia:${a.id}`)
+    const r = await dona('PUT', `${base()}/${a.id}/credencial`, { credencial: NOVA })
+    expect(r.status).toBe(200)
+    expect(r.dados.estado).toBe('ativa')
+    expect(r.dados.ultimos4).toBe('wxyz')
+    expect(r.texto).not.toContain('NOVA-CHAVE')
+    expect(banco.segredo(ws, `conta-ia:${a.id}`)).not.toBe(antes)
+    expect(JSON.stringify(banco.eventos(ws, 100))).not.toContain('NOVA-CHAVE')
+    for (const l of logs) {
+      expect(JSON.stringify(l.mock.calls)).not.toContain('NOVA-CHAVE')
+      l.mockRestore()
+    }
+    expect(
+      (await outra('PUT', `/api/w/${wsOutra}/contas-ia/${a.id}/credencial`, { credencial: NOVA })).status,
+    ).toBe(404)
+    expect((await dona('PUT', `${base()}/${a.id}/credencial`, {})).status).toBe(400)
+  })
+
+  test('teto de contas em uso: 409 em português', async () => {
+    let r = { status: 201 } as { status: number; dados?: Json }
+    for (let i = 0; i < 6 && r.status === 201; i++)
+      r = await dona('POST', base(), { provedor: 'ollama', apelido: `Local ${i}` })
+    expect(r.status).toBe(409)
+    expect(r.dados.erro ?? r.dados.mensagem ?? JSON.stringify(r.dados)).toContain('contas de IA')
+    const lista = (await dona('GET', base())).dados
+    expect(lista.length).toBe(5)
+    // restaurar também respeita o teto
+    const alvo = lista[lista.length - 1]
+    await dona('DELETE', `${base()}/${alvo.id}`)
+    await dona('POST', base(), { provedor: 'ollama', apelido: 'Ocupa a vaga' })
+    expect((await dona('POST', `${base()}/${alvo.id}/restaurar`)).status).toBe(409)
   })
 
   test('sem login não abre', async () => {
