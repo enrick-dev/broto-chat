@@ -89,6 +89,7 @@ describe('conta, convites e preferências', () => {
     expect(s.dados[0].atual).toBe(true)
     const t = await dona('POST', '/api/conta/tokens', { nome: 'CLI do notebook' })
     expect(t.dados.token).toMatch(/^brt_/)
+    expect(t.dados.urlInsegura).toBe(false)
     const anonimo = navegador()
     const r = await anonimo('GET', `/api/w/${ws}`, undefined, { authorization: `Bearer ${t.dados.token}` })
     expect(r.status).toBe(200)
