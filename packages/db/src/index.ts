@@ -984,6 +984,16 @@ export class Banco {
     this.roda('DELETE FROM setores WHERE id = ?', id)
   }
 
+  /** Uma cópia consistente do banco inteiro num arquivo novo (o banco segue em uso). */
+  copia(destino: string) {
+    this.sql.run(`VACUUM INTO '${destino.replaceAll("'", "''")}'`)
+  }
+
+  /** Quantas execuções estão trabalhando agora, em todos os workspaces. */
+  trabalhando(): number {
+    return n(this.um("SELECT count(*) AS n FROM execucoes WHERE estado IN ('rodando', 'na_fila')")?.n)
+  }
+
   /** Execuções do mês com quem pediu, para somar o uso por pessoa. */
   execucoesDesde(workspaceId: Id, desde: number) {
     return this.todos(

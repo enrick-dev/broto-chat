@@ -7,6 +7,13 @@ import { z } from 'zod'
 export const esquema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
+  /** onde escutar: 0.0.0.0 (rede toda) ou 127.0.0.1 (só este computador, como no app) */
+  HOST: z.string().default('0.0.0.0'),
+  /**
+   * token do app de computador que ligou este servidor: abre as rotas de sistema (cópia do
+   * banco, se há agente trabalhando). Sem ele, essas rotas não existem.
+   */
+  APP_TOKEN: z.string().min(32).optional(),
   /** endereço público, usado em links e cookies */
   PUBLIC_URL: z.url().default('http://localhost:3000'),
   /** como as máquinas deste servidor falam com ele (padrão: http://localhost:PORT) */
@@ -15,6 +22,8 @@ export const esquema = z.object({
   DATA_DIR: z.string().default('.broto'),
   /** segredo-mestre: as chaves de cifra derivam dele; sem ele, um é gerado em DATA_DIR */
   BROTO_SECRET: z.string().min(32).optional(),
+  /** o programa da máquina já compilado (app de computador, VPS): liga as máquinas "neste servidor" */
+  MAQUINA_BIN: z.string().optional(),
   /** pasta do front já compilado, servida pelo servidor em produção */
   WEB_DIR: z.string().optional(),
   /** chaves de provedores usadas quando o workspace não cadastrou as suas */
