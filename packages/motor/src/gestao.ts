@@ -306,7 +306,11 @@ function aplicaNoBanco(
         acessos: { ...ACESSOS_PADRAO, ...(d.acessos ?? {}) },
         responsavelId: d.responsavelId ?? autor.emNomeDe,
         criadoPor: autor.emNomeDe,
-        setorId: d.setorId ?? null,
+        setorId:
+          d.setorId ??
+          (d.setorNome
+            ? (db.setores(ws.id).find((x) => x.nome.toLowerCase() === d.setorNome?.toLowerCase())?.id ?? null)
+            : null),
       })
       const resto = so(d, ['autonomia', 'pausado', 'limiteMensal', 'maquinaId'])
       const final = Object.keys(resto).length

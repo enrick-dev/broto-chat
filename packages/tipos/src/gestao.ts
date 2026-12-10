@@ -97,7 +97,8 @@ export type DadosAgente = Partial<Omit<Pick<Agente, CampoAgente>, 'autonomia'>> 
 }
 
 export type ItemGestao =
-  | { tipo: 'criar_agente'; dados: DadosAgente & { nome: string } }
+  /** `setorNome`: um setor criado antes, no mesmo conjunto (ainda sem id quando a proposta é feita) */
+  | { tipo: 'criar_agente'; dados: DadosAgente & { nome: string; setorNome?: string } }
   | { tipo: 'alterar_agente'; agenteId: Id; dados: DadosAgente }
   | { tipo: 'alterar_ajustes'; dados: Record<string, unknown> }
   | {
