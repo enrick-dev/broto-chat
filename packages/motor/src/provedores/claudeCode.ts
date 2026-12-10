@@ -28,7 +28,8 @@ export function claudeCode(bin: string): Provedor {
         // uma aprovação pode levar minutos: a chamada da ferramenta espera até 30
         env: { ...process.env, MCP_TOOL_TIMEOUT: String(30 * 60_000 + 30_000) },
       })
-      p.sinal?.addEventListener('abort', () => proc.kill())
+      if (p.sinal?.aborted) proc.kill()
+      else p.sinal?.addEventListener('abort', () => proc.kill(), { once: true })
       const [saida, erro, codigo] = await Promise.all([
         new Response(proc.stdout).text(),
         new Response(proc.stderr).text(),

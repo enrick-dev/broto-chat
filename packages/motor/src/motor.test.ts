@@ -8,13 +8,14 @@ import { descreve, proxima, valida } from './cron'
 import { dentro, ferramenta } from './ferramentas'
 import type { Provedor } from './historico'
 import { Motor, resumoDe } from './motor'
+import { demo } from './provedores/demo'
 
 const pastas: string[] = []
 afterEach(() => {
   for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
 })
 
-function prepara(provedor?: Provedor) {
+function prepara(provedor?: Provedor, extra: Partial<ConstructorParameters<typeof Motor>[0]> = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'broto-'))
   pastas.push(dataDir)
   const db = new Banco()
@@ -29,6 +30,7 @@ function prepara(provedor?: Provedor) {
     ollamaUrl: 'http://localhost:11434',
     claudeBin: 'claude',
     ...(provedor ? { provedorDe: () => provedor } : {}),
+    ...extra,
   })
   const agente = db.criaAgente(w.id, {
     nome: 'Teo',
@@ -344,6 +346,32 @@ describe('cron', () => {
     const outra = db.paginaPorSlug(w.id, 'deploy')
     db.atualizaPagina(outra?.id ?? '', { setorId: s.id, editorTipo: 'pessoa', editorId: null })
     expect(String(await roda('buscar_cerebro', { consulta: 'deploy' }))).toContain('Nada no cérebro')
+  })
+
+  test('provedor travado estoura o tempo e o cérebro de reserva responde', async () => {
+    let sinalVisto: AbortSignal | undefined
+    const travado: Provedor = {
+      responde: (p) =>
+        new Promise((_, no) => {
+          sinalVisto = p.sinal
+          p.sinal?.addEventListener('abort', () => no(new Error('abortado')))
+        }),
+    }
+    const { db, motor, agente, conversa, pede } = prepara(undefined, {
+      tempoProvedorMs: 40,
+      provedorDe: (a) => (a.provedor === 'anthropic' ? travado : demo()),
+    })
+    db.atualizaAgente(agente.id, {
+      provedor: 'anthropic',
+      modelo: 'claude-sonnet-5-5',
+      reserva: { provedor: 'demo', modelo: 'demo' },
+    })
+    pede('oi')
+    await motor.ocioso()
+    expect(sinalVisto?.aborted).toBe(true)
+    const ultima = db.mensagens(conversa.id).at(-1)
+    expect(ultima?.partes.some((p) => p.tipo === 'erro')).toBe(false)
+    expect(JSON.stringify(ultima?.partes.find((p) => p.tipo === 'passos'))).toContain('reserva')
   })
 
   test('cérebro de reserva entra quando o principal falha', async () => {
