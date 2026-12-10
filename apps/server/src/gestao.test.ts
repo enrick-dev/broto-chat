@@ -68,6 +68,7 @@ describe('histórico de mudanças e propostas', () => {
       'alterar:workspace',
       'alterar:agente',
       'criar:agente',
+      'criar:convite',
     ])
     expect(h[1].antes).toEqual({ funcao: 'Dev', instrucoes: '' })
     // desfazer a função do Teo
@@ -124,5 +125,58 @@ describe('histórico de mudanças e propostas', () => {
       'Dev',
     )
     expect((await dona('POST', `/api/w/${ws}/propostas/${p.id}/recusar`)).dados.estado).toBe('recusada')
+  })
+
+  test('proposta de equipe: cargo, setor e app; desfazer pede o que fazer pedia', async () => {
+    const caioId = (await dona('GET', `/api/w/${ws}`)).dados.membros.find((m: Json) => m.nome === 'Caio').id
+    const cx = banco.criaConexao({
+      workspaceId: ws,
+      app: 'mcp',
+      nome: 'Velho',
+      slug: 'velho',
+      transporte: 'http',
+      url: 'http://127.0.0.1:1',
+      args: [],
+      autenticacao: 'nenhuma',
+    })
+    const p = banco.criaProposta({
+      workspaceId: ws,
+      agenteId: lia.id,
+      execucaoId: null,
+      conversaId: null,
+      titulo: 'Organizar o time',
+      porque: 'falta um cargo e sobra um app',
+      itens: [
+        { tipo: 'criar_cargo', dados: { nome: 'Financeiro', permissoes: ['custos.ver'] } },
+        { tipo: 'criar_setor', dados: { nome: 'Produto' } },
+        { tipo: 'alterar_pessoa', pessoaId: caioId, alvo: 'Caio', dados: { escopo: 'proprio' } },
+        { tipo: 'apagar_conexao', conexaoId: cx.id, alvo: 'Velho' },
+      ],
+    })
+    // quem não conecta apps nem organiza o time não aplica
+    expect((await caio('POST', `/api/w/${ws}/propostas/${p.id}/aplicar`)).status).toBe(403)
+    const r = await dona('POST', `/api/w/${ws}/propostas/${p.id}/aplicar`)
+    expect(r.status).toBe(200)
+    const painel = (await dona('GET', `/api/w/${ws}`)).dados
+    expect(painel.cargosTime.map((c: Json) => c.nome)).toContain('Financeiro')
+    expect(painel.setores.map((s: Json) => s.nome)).toContain('Produto')
+    expect(painel.membros.find((m: Json) => m.id === caioId).escopo).toBe('proprio')
+    expect(banco.conexao(cx.id)).toBeNull()
+    const h = (await dona('GET', `/api/w/${ws}/mudancas`)).dados.filter((m: Json) => m.propostaId === p.id)
+    expect(h.map((m: Json) => `${m.acao}:${m.alvoTipo}`).sort()).toEqual([
+      'alterar:pessoa',
+      'apagar:conexao',
+      'criar:cargo',
+      'criar:setor',
+    ])
+    const cargo = h.find((m: Json) => m.alvoTipo === 'cargo')
+    const app2 = h.find((m: Json) => m.alvoTipo === 'conexao')
+    // membro não desfaz o cargo; o app apagado não volta
+    expect((await caio('POST', `/api/w/${ws}/mudancas/${cargo.id}/desfazer`)).status).toBe(403)
+    expect((await dona('POST', `/api/w/${ws}/mudancas/${app2.id}/desfazer`)).status).toBe(409)
+    expect((await dona('POST', `/api/w/${ws}/mudancas/${cargo.id}/desfazer`)).status).toBe(200)
+    expect((await dona('GET', `/api/w/${ws}`)).dados.cargosTime.map((c: Json) => c.nome)).not.toContain(
+      'Financeiro',
+    )
   })
 })
