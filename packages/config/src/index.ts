@@ -44,6 +44,8 @@ export const esquema = z.object({
     .optional(),
   /** remetente dos e-mails */
   SMTP_DE: z.string().default('broto.chat <naoresponda@broto.chat>'),
+  /** busca por embeddings na memória: desligada por padrão, só por escolha da pessoa */
+  MEMORIA_EMBEDDINGS: z.enum(['ligado', 'desligado']).default('desligado'),
   /** intervalo do agendador de rotinas, em ms */
   AGENDADOR_MS: z.coerce.number().int().positive().default(30_000),
 })
