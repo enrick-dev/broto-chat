@@ -6,6 +6,7 @@ import { useEstado } from '../store'
 import { Broto } from './Broto'
 import { Botao, Etiqueta, hora, horaMensagem, iniciais } from './base'
 import { CartaoDelegacao } from './Delegacao'
+import { CartaoProposta, DesfazerMudanca } from './Gestao'
 import { Icone } from './Icone'
 import { nomeDoModelo } from './Modelo'
 import { Texto } from './Texto'
@@ -259,10 +260,16 @@ export function CartaoPagina({ parte }: { parte: Extract<Parte, { tipo: 'pagina'
 
 /** O que um agente mudou sozinho (numa configuração, numa rotina), com antes e depois. */
 export function CartaoMudanca({ parte }: { parte: Extract<Parte, { tipo: 'mudanca' }> }) {
+  const [desfeita, setDesfeita] = useState(Boolean(parte.desfeita))
   return (
-    <div className={`cartao-mudanca ${parte.desfeita ? 'desfeita' : ''}`}>
+    <div className={`cartao-mudanca ${desfeita ? 'desfeita' : ''}`}>
       <span className="mudanca-titulo">
-        {parte.desfeita ? 'Mudança desfeita' : 'Mudou'}: {parte.titulo}
+        {desfeita
+          ? 'Desfeito'
+          : parte.titulo.startsWith('agente ') || parte.titulo.startsWith('rotina ')
+            ? 'Criou'
+            : 'Mudou'}
+        : {parte.titulo}
       </span>
       <span className="mudanca-linha antes">
         <span>antes</span>
@@ -273,6 +280,7 @@ export function CartaoMudanca({ parte }: { parte: Extract<Parte, { tipo: 'mudanc
         <code>{parte.depois}</code>
       </span>
       {parte.motivo && <span className="mudanca-motivo">{parte.motivo}</span>}
+      {!desfeita && <DesfazerMudanca parte={parte} aoDesfazer={() => setDesfeita(true)} />}
     </div>
   )
 }
@@ -380,6 +388,7 @@ export function Mensagem({
             return ap ? <CartaoAprovacao key={i} aprovacao={ap} /> : null
           }
           if (p.tipo === 'mudanca') return <CartaoMudanca key={i} parte={p} />
+          if (p.tipo === 'proposta') return <CartaoProposta key={i} id={p.propostaId} />
           if (p.tipo === 'memoria') return <CartaoMemoria key={i} parte={p} />
           if (p.tipo === 'pagina') return <CartaoPagina key={i} parte={p} />
           if (p.tipo === 'delegacao') return <CartaoDelegacao key={i} delegacaoId={p.delegacaoId} />

@@ -1,4 +1,4 @@
-import type { Conversa as Conv, Execucao, Participante } from '@broto/tipos'
+import { acessoEfetivo, type Conversa as Conv, type Execucao, type Participante } from '@broto/tipos'
 import { type ReactNode, useEffect, useState } from 'react'
 import { api, type RotinaD } from '../api'
 import { vai } from '../rota'
@@ -79,7 +79,9 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
 
   if (!agente || !painel) return null
   const perfil = (aba = '') => vai(`/w/${ws}/a/${agente.id}${aba ? `/${aba}` : ''}`)
-  const liberados = painel.grupos.filter((g) => (agente.acessos[g.id] ?? 'nenhum') !== 'nenhum').length
+  const liberados = painel.grupos.filter(
+    (g) => acessoEfetivo(agente, g.id, painel.workspace.ajustes.principalId) !== 'nenhum',
+  ).length
   const info = ESTADO_INFO[agente.estado]
   const maquina = painel.maquinas.find((m) => m.id === agente.maquinaId)
 

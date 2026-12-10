@@ -38,6 +38,7 @@ const EXEMPLO: Record<CategoriaAcao, Pick<Acao, 'risco' | 'nivel'> & { texto: st
   arquivos: { risco: 'baixo', nivel: 'escrever', texto: 'Escrever um arquivo' },
   tarefas: { risco: 'baixo', nivel: 'escrever', texto: 'Criar uma tarefa' },
   conhecimento: { risco: 'baixo', nivel: 'escrever', texto: 'Registrar no cérebro' },
+  gestao: { risco: 'alto', nivel: 'escrever', texto: 'Mudar as instruções de outro agente' },
 }
 
 export const camadasDoAgente = (a: Agente, ws: Workspace, setores: Setor[]): CamadasAutonomia => {

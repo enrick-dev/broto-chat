@@ -288,8 +288,17 @@ function aplica(a: Aviso) {
       }))
       break
     case 'membros':
-      // cargos, permissões ou limites mudaram: o painel diz de novo o que esta pessoa pode
+    case 'workspace':
+      // cargos, permissões, limites ou ajustes mudaram: o painel diz de novo o que esta pessoa pode
       recarregaPainelLogo()
+      break
+    case 'proposta':
+      mudaPainel((p) => ({
+        propostas:
+          a.proposta.estado === 'aberta'
+            ? [a.proposta, ...(p.propostas ?? []).filter((x) => x.id !== a.proposta.id)]
+            : (p.propostas ?? []).filter((x) => x.id !== a.proposta.id),
+      }))
       break
     case 'execucao':
       muda((e) => {

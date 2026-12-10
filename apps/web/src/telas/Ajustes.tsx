@@ -22,6 +22,7 @@ import { AppsSecao } from './Apps'
 import { AutonomiaSecao } from './AutonomiaSecao'
 import { AvatarPessoa, ContaSecao, Linha, NotificacoesSecao, PessoasSecao, WorkspaceSecao } from './Conta'
 import { CargosSecao } from './equipe/Cargos'
+import { HistoricoSecao } from './HistoricoSecao'
 import { CofreSecao, MaquinasSecao } from './Maquinas'
 import { SsoSecao } from './SsoSecao'
 
@@ -51,6 +52,7 @@ const GRUPOS: { titulo?: string; itens: [string, string, string][] }[] = [
       ['pessoas', 'Pessoas', 'pessoas'],
       ['cargos', 'Cargos', 'escudo'],
       ['sso', 'Login e SSO', 'cadeado'],
+      ['historico', 'Histórico de mudanças', 'desfazer'],
       ['auditoria', 'Auditoria', 'historico'],
       ['workspace', 'Workspace', 'grade'],
     ],
@@ -102,6 +104,7 @@ export function Ajustes({ secao, raiz = false }: { secao: string; raiz?: boolean
         {secao === 'pessoas' && <PessoasSecao />}
         {secao === 'cargos' && <CargosSecao />}
         {secao === 'sso' && <SsoSecao />}
+        {secao === 'historico' && <HistoricoSecao />}
         {secao === 'auditoria' && pode('auditoria') && <Auditoria />}
         {secao === 'workspace' && <WorkspaceSecao />}
       </div>

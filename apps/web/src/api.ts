@@ -21,6 +21,7 @@ import type {
   Maquina,
   Memoria,
   Mensagem,
+  Mudanca,
   OrdemRegistrada,
   PaginaWiki,
   Participante,
@@ -28,6 +29,7 @@ import type {
   Pessoa,
   PROVEDORES,
   Preferencias,
+  Proposta,
   RegrasCerebro,
   RespostaSaude,
   Rotina,
@@ -139,6 +141,8 @@ export interface Painel {
   agentes: Agente[]
   conversas: Conversa[]
   aprovacoes: Aprovacao[]
+  /** propostas do braço direito esperando uma pessoa */
+  propostas: Proposta[]
   habilidades: Habilidade[]
   conexoes: Conexao[]
   maquinas: Maquina[]
@@ -387,6 +391,12 @@ export const api = {
     ),
   usoDiario: (ws: string, dias = 30) => pede<UsoDia[]>('GET', w(ws, `/uso/diario?dias=${dias}`)),
 
+  mudancas: (ws: string, alvo?: string) =>
+    pede<Mudanca[]>('GET', w(ws, `/mudancas${alvo ? `?alvo=${encodeURIComponent(alvo)}` : ''}`)),
+  desfazMudanca: (ws: string, id: string) => pede<Mudanca>('POST', w(ws, `/mudancas/${id}/desfazer`)),
+  propostas: (ws: string) => pede<Proposta[]>('GET', w(ws, '/propostas')),
+  aplicaProposta: (ws: string, id: string) => pede<Proposta>('POST', w(ws, `/propostas/${id}/aplicar`)),
+  recusaProposta: (ws: string, id: string) => pede<Proposta>('POST', w(ws, `/propostas/${id}/recusar`)),
   organizaMemoria: (ws: string, agenteId: string) =>
     pede<{ antes: number; depois: number; juntadas: number; removidas: number }>(
       'POST',

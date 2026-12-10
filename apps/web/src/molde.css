@@ -5289,3 +5289,143 @@ html[data-app="mac"] .app-topo :is(button, a, input, nav, [role="button"], .topo
   border-top: 1px solid var(--linha);
   padding-top: 12px;
 }
+
+/* braço direito: propostas, desfazer e histórico de mudanças */
+.cartao-proposta {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--atencao) 45%, var(--linha));
+  border-radius: 12px;
+  background: var(--elevada);
+  max-width: 560px;
+}
+.proposta-titulo {
+  font-size: 14px;
+}
+.proposta-porque {
+  margin: 0;
+  color: var(--texto-suave);
+  font-size: 13px;
+}
+.proposta-itens {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.proposta-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 2px;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.proposta-item svg {
+  margin-top: 4px;
+  flex: none;
+  color: var(--texto-suave);
+}
+.proposta-detalhes {
+  list-style: none;
+  margin: 2px 0 6px 20px;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.proposta-detalhes code {
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.proposta-acoes {
+  gap: 6px;
+}
+.mudanca-acoes {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+.mudanca-acoes .link-botao {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.historico-lista {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+}
+.historico-lista > li {
+  padding: 10px 0;
+  border-top: 1px solid var(--linha);
+}
+.historico-lista > li.desfeita .historico-texto > span:first-child {
+  color: var(--texto-suave);
+}
+.historico-linha {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.historico-autor {
+  flex: none;
+  display: inline-flex;
+}
+.historico-texto {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.historico-texto > span:first-child {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.historico-diff {
+  margin: 8px 0 0 32px;
+  display: grid;
+  gap: 8px;
+}
+.historico-diff dt {
+  font-size: 12px;
+  color: var(--texto-suave);
+}
+.historico-diff dd {
+  margin: 2px 0 0;
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.historico-diff dd code {
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.historico-diff dd.antes {
+  color: var(--erro);
+}
+.historico-diff dd.depois {
+  color: var(--pronto);
+}

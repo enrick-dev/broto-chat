@@ -6,6 +6,7 @@ import { aprovo, cuidaDe } from '../telas/equipe/comum'
 import { Broto, COR_HEX } from './Broto'
 import { hora, iniciais } from './base'
 import { CartaoDelegacao } from './Delegacao'
+import { CartaoProposta } from './Gestao'
 import { Icone } from './Icone'
 import { CartaoMemoria, CartaoMudanca, CartaoPagina, FormSegredo, nomeDoAutor } from './pecas'
 import { Texto } from './Texto'
@@ -205,6 +206,7 @@ export function Bolha({
     else if (p.tipo === 'pagina') dentro.push(<CartaoPagina key={i} parte={p} />)
     else if (p.tipo === 'delegacao') dentro.push(<CartaoDelegacao key={i} delegacaoId={p.delegacaoId} />)
     else if (p.tipo === 'mudanca') dentro.push(<CartaoMudanca key={i} parte={p} />)
+    else if (p.tipo === 'proposta') dentro.push(<CartaoProposta key={i} id={p.propostaId} />)
     else if (p.tipo === 'erro')
       dentro.push(
         <p key={i} className="bolha-erro">
