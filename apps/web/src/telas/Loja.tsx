@@ -6,12 +6,14 @@ import { useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, COR_HEX, Etiqueta } from '../ui/base'
 import { Icone } from '../ui/Icone'
+import { CatalogoApps, ConectarApp } from './Apps'
 import { MODELOS } from './modelos'
 
 /** Agentes e habilidades prontos para adicionar ao time com um clique. */
 export function Loja({ novoAgente }: { novoAgente: (modelo: string) => void }) {
   const painel = useEstado((e) => e.painel)
   const [erro, setErro] = useState('')
+  const [conectar, setConectar] = useState<string | null>(null)
   if (!painel) return null
   const ws = painel.workspace.id
   const nomes = new Set(painel.habilidades.map((h) => h.nome))
@@ -111,12 +113,13 @@ export function Loja({ novoAgente }: { novoAgente: (modelo: string) => void }) {
       </section>
 
       <section className="loja-secao">
-        <h2>Conexões com apps</h2>
-        <p className="discreto">
-          Slack, Gmail, Google Drive e servidores MCP próprios estão no plano. Por enquanto os agentes
-          trabalham com o computador deles, a internet e as chaves de provedor que você cadastra.
+        <h2>Apps</h2>
+        <p className="discreto margem-baixo">
+          Conecte as ferramentas do time. Os agentes passam a buscar, ler e (com o seu ok) mudar coisas nelas.
         </p>
+        <CatalogoApps conectar={setConectar} />
       </section>
+      {conectar && <ConectarApp app={conectar} fecha={() => setConectar(null)} />}
     </div>
   )
 }
