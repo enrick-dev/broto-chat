@@ -230,7 +230,7 @@ export function CartaoMemoria({ parte }: { parte: Extract<Parte, { tipo: 'memori
   )
 }
 
-/** O agente escreveu na wiki do time; abre a página. */
+/** O agente escreveu no cérebro do time; abre a nota. */
 export function CartaoPagina({ parte }: { parte: Extract<Parte, { tipo: 'pagina' }> }) {
   const ws = useEstado((e) => e.ws) as string
   return (
@@ -241,7 +241,7 @@ export function CartaoPagina({ parte }: { parte: Extract<Parte, { tipo: 'pagina'
     >
       <Icone nome="biblioteca" tamanho={15} />
       <span className="item-textos">
-        <span className="memoria-rotulo">{parte.nova ? 'Nova página na wiki' : 'Atualizei a wiki'}</span>
+        <span className="memoria-rotulo">{parte.nova ? 'Nova nota no cérebro' : 'Atualizei o cérebro'}</span>
         <span>{parte.titulo}</span>
       </span>
       <Icone nome="direita" tamanho={14} />

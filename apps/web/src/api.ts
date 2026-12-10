@@ -26,6 +26,7 @@ import type {
   Pessoa,
   PROVEDORES,
   Preferencias,
+  RegrasCerebro,
   RespostaSaude,
   Rotina,
   Sessao,
@@ -420,13 +421,38 @@ export const api = {
   caixaVista: (ws: string) => pede<Caixa>('POST', w(ws, '/caixa/vista')),
   caixaArquiva: (ws: string, chaves: string[]) => pede<Caixa>('POST', w(ws, '/caixa/arquiva'), { chaves }),
   wiki: (ws: string) => pede<PaginaWiki[]>('GET', w(ws, '/wiki')),
-  criaPagina: (ws: string, d: { titulo: string; corpo: string }) =>
-    pede<PaginaWiki>('POST', w(ws, '/wiki'), d),
+  criaPagina: (
+    ws: string,
+    d: { titulo: string; corpo: string } & Partial<Pick<PaginaWiki, 'tipo' | 'resumo' | 'tags' | 'setorId'>>,
+  ) => pede<PaginaWiki>('POST', w(ws, '/wiki'), d),
   mudaPagina: (
     ws: string,
     id: string,
-    d: Partial<Pick<PaginaWiki, 'titulo' | 'corpo' | 'slug' | 'fixada'>>,
+    d: Partial<
+      Pick<PaginaWiki, 'titulo' | 'corpo' | 'slug' | 'fixada' | 'tipo' | 'resumo' | 'tags' | 'setorId'> & {
+        estado: 'ativa' | 'arquivada'
+      }
+    >,
   ) => pede<PaginaWiki>('PATCH', w(ws, `/wiki/${id}`), d),
+  buscaCerebro: (ws: string, q: string, tipo?: string) =>
+    pede<{ id: string; trecho: string }[]>(
+      'GET',
+      w(ws, `/cerebro/busca?q=${encodeURIComponent(q)}${tipo ? `&tipo=${encodeURIComponent(tipo)}` : ''}`),
+    ),
+  revisaNota: (ws: string, id: string, acao: 'aceitar' | 'descartar') =>
+    pede<PaginaWiki | { ok: true }>('POST', w(ws, `/wiki/${id}/revisao`), { acao }),
+  confirmaNota: (ws: string, id: string) => pede<PaginaWiki>('POST', w(ws, `/wiki/${id}/confirmar`)),
+  exportaCerebro: (ws: string) =>
+    pede<{ regras: RegrasCerebro; arquivos: { caminho: string; conteudo: string }[] }>(
+      'GET',
+      w(ws, '/cerebro/exportar'),
+    ),
+  importaCerebro: (ws: string, arquivos: { caminho: string; conteudo: string }[]) =>
+    pede<{ criadas: number; atualizadas: number; recusadas: { caminho: string; motivo: string }[] }>(
+      'POST',
+      w(ws, '/cerebro/importar'),
+      { arquivos },
+    ),
   apagaPagina: (ws: string, id: string) => pede('DELETE', w(ws, `/wiki/${id}`)),
 
   fixaEntrega: (ws: string, id: string, fixada: boolean) =>
