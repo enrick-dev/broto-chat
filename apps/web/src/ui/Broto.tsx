@@ -1,5 +1,5 @@
 import { ESTADO_BROTO, type EstadoAgente, EXPRESSOES_BROTO, NOME_EXPRESSAO } from '@broto/tipos'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { BrotoPetElement } from '../broto.d'
 
 /** A cor de cada Broto em hexadecimal, para o nome do autor e outros detalhes de texto. */
@@ -22,6 +22,50 @@ const ouvintes = new Map<string, Set<(r: string) => void>>()
 
 export function reage(agenteId: string, reacao: string) {
   for (const f of ouvintes.get(agenteId) ?? []) f(reacao)
+}
+
+/**
+ * Ocioso: sem ponteiro, teclado ou toque por 20s, os Brotos em repouso congelam numa pose.
+ * Cada <broto-pet> tem seu laço de animação (~30 quadros por segundo) e o app aberto parado
+ * gastava CPU e GPU à toa (#155). Qualquer atividade os acorda.
+ */
+const OCIOSO_MS = 20000
+let ocioso = false
+let relogioOcioso: ReturnType<typeof setTimeout> | undefined
+const assinantes = new Set<() => void>()
+
+function muda(v: boolean) {
+  if (ocioso === v) return
+  ocioso = v
+  for (const f of assinantes) f()
+}
+
+function atividade() {
+  muda(false)
+  clearTimeout(relogioOcioso)
+  relogioOcioso = setTimeout(() => muda(true), OCIOSO_MS)
+}
+
+function assina(f: () => void) {
+  if (assinantes.size === 0 && typeof window !== 'undefined') {
+    for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focus'])
+      window.addEventListener(e, atividade, { passive: true })
+    atividade()
+  }
+  assinantes.add(f)
+  return () => {
+    assinantes.delete(f)
+    if (assinantes.size === 0 && typeof window !== 'undefined') {
+      for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focus'])
+        window.removeEventListener(e, atividade)
+      clearTimeout(relogioOcioso)
+      ocioso = false
+    }
+  }
+}
+
+function useOcioso() {
+  return useSyncExternalStore(assina, () => ocioso, () => false)
 }
 
 /** O Broto animado (Web Component do broto-chat-mascot). */
@@ -52,6 +96,7 @@ export function Broto({
   reacao?: string | undefined
 }) {
   const ref = useRef<BrotoPetElement>(null)
+  const congela = useOcioso() && estado === 'parado' && !interativo
   useEffect(() => {
     if (!agenteId) return
     const f = (r: string) => ref.current?.reage?.(r)
@@ -78,7 +123,9 @@ export function Broto({
       aria-hidden="true"
     >
       <broto-pet
+        key={congela ? 'congelado' : 'vivo'}
         ref={ref}
+        frozen={congela ? 0 : undefined}
         color={cor}
         state={ESTADO_BROTO[estado] ?? 'idle'}
         size={tamanho}
