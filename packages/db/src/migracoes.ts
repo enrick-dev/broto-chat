@@ -425,4 +425,29 @@ export const MIGRACOES: string[] = [
   ALTER TABLE membros ADD COLUMN escopo TEXT;
   ALTER TABLE pessoas ADD COLUMN sso_sub TEXT;
   `,
+  `
+  CREATE TABLE eventos_entrada (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    agente_id TEXT NOT NULL REFERENCES agentes(id) ON DELETE CASCADE,
+    tipo TEXT NOT NULL,
+    chave TEXT,
+    conversa_id TEXT,
+    thread_id TEXT,
+    pessoa_id TEXT,
+    tarefa_id TEXT,
+    rotina_id TEXT,
+    texto TEXT NOT NULL,
+    titulo TEXT NOT NULL DEFAULT '',
+    estado TEXT NOT NULL DEFAULT 'pendente',
+    execucao_id TEXT,
+    pronto_em INTEGER NOT NULL,
+    criado_em INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX eventos_chave ON eventos_entrada(workspace_id, chave) WHERE chave IS NOT NULL;
+  CREATE INDEX eventos_pendentes ON eventos_entrada(estado, pronto_em);
+  CREATE INDEX eventos_execucao ON eventos_entrada(execucao_id);
+  ALTER TABLE execucoes ADD COLUMN dono TEXT;
+  ALTER TABLE execucoes ADD COLUMN lease_ate INTEGER;
+  `,
 ]

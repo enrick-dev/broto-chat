@@ -19,6 +19,7 @@ import {
   type EstadoExecucao,
   type EstadoTarefa,
   type Evento,
+  type EventoEntrada,
   type ExcecaoCanal,
   type Execucao,
   type Habilidade,
@@ -206,6 +207,25 @@ const paraExecucao = (l: Linha): Execucao => ({
   tentarEm: ou(l.tentar_em),
   criadoEm: n(l.criado_em),
   atualizadoEm: n(l.atualizado_em),
+})
+
+const paraEventoEntrada = (l: Linha): EventoEntrada => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  agenteId: s(l.agente_id),
+  tipo: s(l.tipo) as EventoEntrada['tipo'],
+  chave: ou(l.chave),
+  conversaId: ou(l.conversa_id),
+  threadId: ou(l.thread_id),
+  pessoaId: ou(l.pessoa_id),
+  tarefaId: ou(l.tarefa_id),
+  rotinaId: ou(l.rotina_id),
+  texto: s(l.texto),
+  titulo: s(l.titulo),
+  estado: s(l.estado) as EventoEntrada['estado'],
+  execucaoId: ou(l.execucao_id),
+  prontoEm: n(l.pronto_em),
+  criadoEm: n(l.criado_em),
 })
 
 const paraDelegacao = (l: Linha): Delegacao => ({
@@ -1551,9 +1571,180 @@ export class Banco {
     ).map(paraMensagem)
   }
 
-  /** Depois de reiniciar o servidor, o que estava rodando volta para a fila. */
-  recuperaExecucoes() {
-    this.roda(`UPDATE execucoes SET estado = 'na_fila' WHERE estado = 'rodando'`)
+  /**
+   * Pega a próxima execução da fila para este worker, de forma atômica: só um worker ganha, e
+   * nunca duas do mesmo agente ao mesmo tempo. O lease vence se o worker morrer.
+   */
+  pegaDaFila(dono: string, leaseMs: number): Execucao | null {
+    const agora = Date.now()
+    const l = this.um(
+      `UPDATE execucoes SET estado = 'rodando', dono = ?, lease_ate = ?, atualizado_em = ?
+       WHERE id = (
+         SELECT e.id FROM execucoes e WHERE e.estado = 'na_fila' AND (e.tentar_em IS NULL OR e.tentar_em <= ?)
+           AND NOT EXISTS (SELECT 1 FROM execucoes o WHERE o.agente_id = e.agente_id AND o.estado = 'rodando')
+         ORDER BY e.criado_em LIMIT 1
+       ) AND estado = 'na_fila'
+       RETURNING *`,
+      dono,
+      agora + leaseMs,
+      agora,
+      agora,
+    )
+    return l ? paraExecucao(l) : null
+  }
+
+  /** Roda tudo dentro de uma transação que trava a escrita desde o começo (vale entre processos). */
+  transacao<T>(fn: () => T): T {
+    return this.sql.transaction(fn).immediate()
+  }
+
+  /** Agentes com trabalho na fila ou rodando: a caixa deles espera. */
+  agentesOcupados(): Set<Id> {
+    return new Set(
+      this.todos("SELECT DISTINCT agente_id FROM execucoes WHERE estado IN ('na_fila', 'rodando')").map((l) =>
+        String(l.agente_id),
+      ),
+    )
+  }
+
+  /** O worker segue vivo: estende o lease do que está rodando com ele. */
+  renovaLeases(dono: string, ids: Id[], leaseMs: number) {
+    if (!ids.length) return
+    this.roda(
+      `UPDATE execucoes SET lease_ate = ? WHERE dono = ? AND estado = 'rodando' AND id IN (${ids.map(() => '?').join(',')})`,
+      Date.now() + leaseMs,
+      dono,
+      ...ids,
+    )
+  }
+
+  /**
+   * Execuções rodando cujo worker sumiu (lease vencido, ou sem lease) voltam para a fila. Seguro
+   * com vários workers: quem está vivo renova o lease antes de vencer.
+   */
+  recuperaExecucoes(t = Date.now()) {
+    return this.roda(
+      `UPDATE execucoes SET estado = 'na_fila', dono = NULL WHERE estado = 'rodando' AND (lease_ate IS NULL OR lease_ate < ?)`,
+      t,
+    ).changes
+  }
+
+  // ---- caixa de entrada dos agentes
+
+  /** Grava um evento; com chave repetida, devolve o que já existe e não grava de novo. */
+  criaEvento(
+    d: Pick<EventoEntrada, 'workspaceId' | 'agenteId' | 'tipo' | 'texto'> &
+      Partial<
+        Pick<
+          EventoEntrada,
+          'chave' | 'conversaId' | 'threadId' | 'pessoaId' | 'tarefaId' | 'rotinaId' | 'titulo' | 'prontoEm'
+        >
+      >,
+  ): { evento: EventoEntrada; novo: boolean } {
+    const existente = () =>
+      d.chave
+        ? this.um(
+            'SELECT * FROM eventos_entrada WHERE workspace_id = ? AND chave = ?',
+            d.workspaceId,
+            d.chave,
+          )
+        : null
+    const ja = existente()
+    if (ja) return { evento: paraEventoEntrada(ja), novo: false }
+    const id = novoId()
+    const agora = Date.now()
+    const r = this.roda(
+      `INSERT OR IGNORE INTO eventos_entrada (id, workspace_id, agente_id, tipo, chave, conversa_id, thread_id, pessoa_id,
+        tarefa_id, rotina_id, texto, titulo, pronto_em, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      d.workspaceId,
+      d.agenteId,
+      d.tipo,
+      d.chave ?? null,
+      d.conversaId ?? null,
+      d.threadId ?? null,
+      d.pessoaId ?? null,
+      d.tarefaId ?? null,
+      d.rotinaId ?? null,
+      d.texto,
+      d.titulo ?? '',
+      d.prontoEm ?? agora,
+      agora,
+    )
+    if (!r.changes) {
+      const outro = existente()
+      if (outro) return { evento: paraEventoEntrada(outro), novo: false }
+    }
+    return {
+      evento: paraEventoEntrada(this.um('SELECT * FROM eventos_entrada WHERE id = ?', id) as Linha),
+      novo: true,
+    }
+  }
+
+  /** Evento que não vai virar execução (agente arquivado). */
+  descartaEvento(id: Id) {
+    this.roda("UPDATE eventos_entrada SET estado = 'descartado' WHERE id = ? AND estado = 'pendente'", id)
+  }
+
+  /** Eventos prontos para virar execução, do mais antigo para o mais novo. */
+  eventosProntos(t = Date.now(), limite = 500): EventoEntrada[] {
+    return this.todos(
+      "SELECT * FROM eventos_entrada WHERE estado = 'pendente' AND pronto_em <= ? ORDER BY criado_em LIMIT ?",
+      t,
+      limite,
+    ).map(paraEventoEntrada)
+  }
+
+  /** Há eventos esperando (prontos ou ainda juntando). */
+  temEventosPendentes() {
+    return Boolean(this.um("SELECT 1 FROM eventos_entrada WHERE estado = 'pendente' LIMIT 1"))
+  }
+
+  /** Liga eventos pendentes a uma execução, só se ainda estiverem pendentes (outro worker pode ter pegado). */
+  ligaEventos(ids: Id[], execucaoId: Id): number {
+    if (!ids.length) return 0
+    return this.roda(
+      `UPDATE eventos_entrada SET estado = 'processando', execucao_id = ? WHERE estado = 'pendente' AND id IN (${ids.map(() => '?').join(',')})`,
+      execucaoId,
+      ...ids,
+    ).changes
+  }
+
+  fechaEventos(execucaoId: Id, estado: 'feito' | 'falhou') {
+    this.roda(
+      "UPDATE eventos_entrada SET estado = ? WHERE execucao_id = ? AND estado = 'processando'",
+      estado,
+      execucaoId,
+    )
+  }
+
+  eventosEntrada(workspaceId: Id, opcoes: { agenteId?: Id; limite?: number } = {}): EventoEntrada[] {
+    return this.todos(
+      `SELECT * FROM eventos_entrada WHERE workspace_id = ? ${opcoes.agenteId ? 'AND agente_id = ?' : ''}
+       ORDER BY criado_em DESC LIMIT ?`,
+      workspaceId,
+      ...(opcoes.agenteId ? [opcoes.agenteId] : []),
+      opcoes.limite ?? 100,
+    ).map(paraEventoEntrada)
+  }
+
+  /** Avança a rotina só se ninguém avançou antes (vários workers olhando o mesmo relógio). */
+  avancaRotina(
+    id: Id,
+    esperado: number | null,
+    d: { proximaEm: number | null; ativa?: boolean; ultimaEm: number },
+  ) {
+    return (
+      this.roda(
+        `UPDATE rotinas SET proxima_em = ?, ativa = coalesce(?, ativa), ultima_em = ?, ultimo_estado = 'na_fila'
+         WHERE id = ? AND proxima_em IS ?`,
+        d.proximaEm,
+        d.ativa === undefined ? null : Number(d.ativa),
+        d.ultimaEm,
+        id,
+        esperado,
+      ).changes > 0
+    )
   }
 
   uso(workspaceId: Id, desde: number) {
