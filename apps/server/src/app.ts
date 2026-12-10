@@ -7,9 +7,11 @@ import {
   descreve,
   Motor,
   nomeDeHabilidade,
+  nomeDeSlug,
   pastaDoAgente,
   proxima,
   segredosDaConexao,
+  slugLivre,
   valida,
 } from '@broto/motor'
 import {
@@ -17,9 +19,9 @@ import {
   type Aviso,
   CATALOGO_APPS,
   CORES_BROTO,
-  EXPRESSOES_BROTO,
   type Conexao,
   chaveApp,
+  EXPRESSOES_BROTO,
   GRUPOS_FERRAMENTAS,
   HABILIDADES_PRONTAS,
   type Id,
@@ -938,6 +940,81 @@ export function criaApp(d: Dependencias) {
     const h = doWs(db.habilidade(c.req.param('id')), ws)
     db.apagaHabilidade(h.id)
     avisa(ws.id, { tipo: 'habilidade', habilidade: h, removida: true })
+    return c.json({ ok: true })
+  })
+
+  // ---- wiki
+
+  const esquemaPagina = z.object({
+    titulo: z.string().trim().min(1).max(120),
+    corpo: z.string().max(60_000).default(''),
+    slug: z
+      .string()
+      .trim()
+      .max(60)
+      .transform((s) => nomeDeSlug(s))
+      .optional(),
+    fixada: z.boolean().optional(),
+  })
+
+  w.get('/wiki', (c) => c.json(db.paginas(c.get('workspace').id)))
+
+  w.get('/wiki/:id', (c) => c.json(doWs(db.pagina(c.req.param('id')), c.get('workspace'))))
+
+  w.post('/wiki', async (c) => {
+    const ws = c.get('workspace')
+    const b = await corpo(c, esquemaPagina)
+    const base = b.slug || nomeDeSlug(b.titulo) || 'pagina'
+    if (b.slug && db.paginaPorSlug(ws.id, b.slug)) throw new ErroPedido(409, `Já existe a página ${b.slug}.`)
+    const p = db.criaPagina({
+      workspaceId: ws.id,
+      slug: slugLivre(db, ws.id, base),
+      titulo: b.titulo,
+      corpo: b.corpo,
+      autorTipo: 'pessoa',
+      autorId: c.get('pessoa').id,
+    })
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'wiki.criada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Criou a página ${p.titulo} na wiki`,
+      dados: { paginaId: p.id },
+    })
+    avisa(ws.id, { tipo: 'pagina', pagina: p })
+    return c.json(p, 201)
+  })
+
+  w.patch('/wiki/:id', async (c) => {
+    const ws = c.get('workspace')
+    const p = doWs(db.pagina(c.req.param('id')), ws)
+    const b = await corpo(c, esquemaPagina.partial())
+    if (b.slug !== undefined && !b.slug) throw new ErroPedido(400, 'Endereço inválido.')
+    if (b.slug && b.slug !== p.slug && db.paginaPorSlug(ws.id, b.slug))
+      throw new ErroPedido(409, `Já existe a página ${b.slug}.`)
+    const nova = db.atualizaPagina(p.id, {
+      ...b,
+      editorTipo: 'pessoa',
+      editorId: c.get('pessoa').id,
+    })
+    if (nova) avisa(ws.id, { tipo: 'pagina', pagina: nova })
+    return c.json(nova)
+  })
+
+  w.delete('/wiki/:id', (c) => {
+    const ws = c.get('workspace')
+    const p = doWs(db.pagina(c.req.param('id')), ws)
+    db.apagaPagina(p.id)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'wiki.apagada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Apagou a página ${p.titulo} da wiki`,
+      dados: { paginaId: p.id },
+    })
+    avisa(ws.id, { tipo: 'pagina', pagina: p, removida: true })
     return c.json({ ok: true })
   })
 

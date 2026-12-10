@@ -6,8 +6,10 @@ export {
   FERRAMENTAS,
   ferramenta,
   nomeDeHabilidade,
+  nomeDeSlug,
   pastaDoAgente,
   precisaAprovacao,
+  slugLivre,
 } from './ferramentas'
 export type { Chamada, Pedido, Provedor, Resposta, Turno } from './historico'
 export { Motor, type OpcoesMotor } from './motor'

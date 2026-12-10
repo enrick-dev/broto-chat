@@ -6,14 +6,16 @@ import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, Campo, quando, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
+import { Wiki } from './Wiki'
 
 const ABAS: [string, string][] = [
   ['arquivos', 'Arquivos'],
   ['habilidades', 'Habilidades'],
+  ['wiki', 'Wiki'],
 ]
 
 /** Tudo o que o time produziu e sabe fazer: entregas (com fixadas no topo) e habilidades. */
-export function Biblioteca({ aba }: { aba: string }) {
+export function Biblioteca({ aba, id }: { aba: string; id?: string | undefined }) {
   const ws = useEstado((e) => e.ws) as string
   return (
     <div className="pagina">
@@ -21,7 +23,8 @@ export function Biblioteca({ aba }: { aba: string }) {
         <div>
           <h1>Biblioteca</h1>
           <p className="discreto">
-            Os arquivos que os agentes entregaram e os jeitos de fazer que o time salvou.
+            O que os agentes entregaram, os jeitos de fazer que o time salvou e o que todo mundo precisa
+            saber.
           </p>
         </div>
       </header>
@@ -41,7 +44,7 @@ export function Biblioteca({ aba }: { aba: string }) {
           </a>
         ))}
       </nav>
-      {aba === 'habilidades' ? <Habilidades /> : <Arquivos />}
+      {aba === 'habilidades' ? <Habilidades /> : aba === 'wiki' ? <Wiki id={id} /> : <Arquivos />}
     </div>
   )
 }

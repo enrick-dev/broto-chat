@@ -18,6 +18,7 @@ import {
   type Id,
   type Memoria,
   type Mensagem,
+  type PaginaWiki,
   type Parte,
   type Participante,
   type Passo,
@@ -220,6 +221,21 @@ const paraHabilidade = (l: Linha): Habilidade => ({
   descricao: s(l.descricao),
   instrucao: s(l.instrucao),
   usos: n(l.usos),
+  criadoEm: n(l.criado_em),
+  atualizadoEm: n(l.atualizado_em),
+})
+
+const paraPagina = (l: Linha): PaginaWiki => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  slug: s(l.slug),
+  titulo: s(l.titulo),
+  corpo: s(l.corpo),
+  autorTipo: s(l.autor_tipo) as PaginaWiki['autorTipo'],
+  autorId: ou(l.autor_id),
+  editorTipo: s(l.editor_tipo) as PaginaWiki['editorTipo'],
+  editorId: ou(l.editor_id),
+  fixada: Boolean(l.fixada),
   criadoEm: n(l.criado_em),
   atualizadoEm: n(l.atualizado_em),
 })
@@ -1234,6 +1250,90 @@ export class Banco {
 
   apagaHabilidade(id: Id) {
     this.roda('DELETE FROM habilidades WHERE id = ?', id)
+  }
+
+  // ---- wiki
+
+  criaPagina(
+    d: Pick<PaginaWiki, 'workspaceId' | 'slug' | 'titulo' | 'corpo' | 'autorTipo' | 'autorId'>,
+  ): PaginaWiki {
+    const id = novoId()
+    const agora = Date.now()
+    this.roda(
+      `INSERT INTO paginas (id, workspace_id, slug, titulo, corpo, autor_tipo, autor_id, editor_tipo, editor_id,
+        criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      d.workspaceId,
+      d.slug,
+      d.titulo.trim(),
+      d.corpo,
+      d.autorTipo,
+      d.autorId,
+      d.autorTipo,
+      d.autorId,
+      agora,
+      agora,
+    )
+    return this.pagina(id) as PaginaWiki
+  }
+
+  pagina(id: Id): PaginaWiki | null {
+    const l = this.um('SELECT * FROM paginas WHERE id = ?', id)
+    return l ? paraPagina(l) : null
+  }
+
+  paginaPorSlug(workspaceId: Id, slug: string): PaginaWiki | null {
+    const l = this.um('SELECT * FROM paginas WHERE workspace_id = ? AND slug = ?', workspaceId, slug)
+    return l ? paraPagina(l) : null
+  }
+
+  /** Fixadas primeiro, depois as mexidas por último. */
+  paginas(workspaceId: Id): PaginaWiki[] {
+    return this.todos(
+      'SELECT * FROM paginas WHERE workspace_id = ? ORDER BY fixada DESC, atualizado_em DESC',
+      workspaceId,
+    ).map(paraPagina)
+  }
+
+  /** Busca simples em título e corpo; o título pesa mais. */
+  buscaPaginas(workspaceId: Id, termo: string, limite = 8): PaginaWiki[] {
+    const t = `%${termo.trim().toLowerCase()}%`
+    return this.todos(
+      `SELECT * FROM paginas WHERE workspace_id = ? AND (lower(titulo) LIKE ? OR lower(corpo) LIKE ?)
+       ORDER BY (lower(titulo) LIKE ?) DESC, atualizado_em DESC LIMIT ?`,
+      workspaceId,
+      t,
+      t,
+      t,
+      limite,
+    ).map(paraPagina)
+  }
+
+  atualizaPagina(
+    id: Id,
+    d: Partial<Pick<PaginaWiki, 'slug' | 'titulo' | 'corpo' | 'fixada'>> &
+      Pick<PaginaWiki, 'editorTipo' | 'editorId'>,
+  ): PaginaWiki | null {
+    const p = this.pagina(id)
+    if (!p) return null
+    const x = { ...p, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) }
+    this.roda(
+      `UPDATE paginas SET slug = ?, titulo = ?, corpo = ?, fixada = ?, editor_tipo = ?, editor_id = ?,
+        atualizado_em = ? WHERE id = ?`,
+      x.slug,
+      x.titulo,
+      x.corpo,
+      x.fixada ? 1 : 0,
+      x.editorTipo,
+      x.editorId,
+      Date.now(),
+      id,
+    )
+    return this.pagina(id)
+  }
+
+  apagaPagina(id: Id) {
+    this.roda('DELETE FROM paginas WHERE id = ?', id)
   }
 
   // ---- segredos (já chegam cifrados)

@@ -38,6 +38,9 @@ export function demo(): Provedor {
         if (nomes.includes('criar_tarefa')) return r(`Criei a tarefa. ${res[0]?.conteudo}`)
         if (nomes.includes('agendar_retorno')) return r(`Combinado. ${res[0]?.conteudo}`)
         if (nomes.includes('memorizar')) return r('Anotado. Vou lembrar disso nas próximas conversas.')
+        if (nomes.includes('escrever_wiki')) return r(`Pronto, está na wiki do time. ${res[0]?.conteudo}`)
+        if (nomes.includes('ler_wiki'))
+          return r(`Isto é o que a wiki diz:\n\n${res[0]?.conteudo.slice(0, 1200)}`)
         if (nomes.includes('salvar_habilidade')) return r(`Pronto. ${res[0]?.conteudo}`)
         if (nomes.includes('listar_arquivos'))
           return r(`Isto é o que tenho na minha pasta:\n\n${res[0]?.conteudo}`)
@@ -61,6 +64,26 @@ export function demo(): Provedor {
           '',
         )
         return r('', [chamada('memorizar', { texto: fato.charAt(0).toUpperCase() + fato.slice(1) })])
+      }
+      if (/\b(documente|registre|coloque|escreva|anote)\b.*\bwiki\b/.test(baixo) && tem('escrever_wiki')) {
+        const assunto =
+          pedido
+            .replace(
+              /^.*?\b(documente|registre|coloque|escreva|anote)( na wiki)?( que| sobre| o| a)?\s*/i,
+              '',
+            )
+            .replace(/\s*na wiki.*$/i, '') || 'Notas do time'
+        const titulo = assunto.charAt(0).toUpperCase() + assunto.slice(1, 60)
+        return r('', [
+          chamada('escrever_wiki', {
+            titulo,
+            corpo: `# ${titulo}\n\n${pedido}\n\n_Registrado pelo agente de demonstração._\n`,
+          }),
+        ])
+      }
+      if (/\bwiki\b/.test(baixo) && tem('ler_wiki')) {
+        const busca = pedido.match(/sobre ([^?.!]+)/i)?.[1]?.trim()
+        return r('', [chamada('ler_wiki', busca ? { busca } : {})])
       }
       if (/\bsalve (isso )?como habilidade\b/.test(baixo) && tem('salvar_habilidade')) {
         const nome = pedido.match(/\/([a-z0-9-]+)/i)?.[1] ?? 'minha-habilidade'

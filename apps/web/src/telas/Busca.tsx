@@ -1,3 +1,4 @@
+import type { PaginaWiki } from '@broto/tipos'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { vai } from '../rota'
@@ -13,6 +14,14 @@ export function Busca({ fecha }: { fecha: () => void }) {
   const [sel, setSel] = useState(0)
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => ref.current?.focus(), [])
+  // a wiki não vem no painel; busca uma vez ao abrir
+  const [wiki, setWiki] = useState<PaginaWiki[]>([])
+  useEffect(() => {
+    api
+      .wiki(ws)
+      .then(setWiki)
+      .catch(() => {})
+  }, [ws])
 
   const opcoes = useMemo(() => {
     if (!painel) return []
@@ -79,6 +88,16 @@ export function Busca({ fecha }: { fecha: () => void }) {
         faz: () => vai(`/w/${ws}/biblioteca/habilidades`),
       })
     }
+    for (const p of wiki) {
+      if (!t || !`${p.titulo} ${p.corpo}`.toLowerCase().includes(t)) continue
+      r.push({
+        chave: `w${p.id}`,
+        rotulo: p.titulo,
+        sub: 'wiki',
+        icone: <Icone nome="biblioteca" tamanho={18} />,
+        faz: () => vai(`/w/${ws}/biblioteca/wiki/${p.id}`),
+      })
+    }
     const paginas: [string, string, string][] = [
       ['Agentes', '/agentes', 'grade'],
       ['Trabalho', '/trabalho', 'trabalho'],
@@ -86,6 +105,7 @@ export function Busca({ fecha }: { fecha: () => void }) {
       ['Rotinas', '/trabalho/rotinas', 'relogio'],
       ['Biblioteca', '/biblioteca', 'biblioteca'],
       ['Habilidades', '/biblioteca/habilidades', 'raio'],
+      ['Wiki do time', '/biblioteca/wiki', 'biblioteca'],
       ['Loja', '/loja', 'loja'],
       ['Uso e custo', '/ajustes/uso', 'ia'],
       ['Provedores de IA', '/ajustes/provedores', 'ia'],
@@ -102,7 +122,7 @@ export function Busca({ fecha }: { fecha: () => void }) {
       })
     }
     return r.slice(0, 9)
-  }, [painel, q, ws])
+  }, [painel, q, ws, wiki])
 
   const escolhe = async (i: number) => {
     const o = opcoes[i]

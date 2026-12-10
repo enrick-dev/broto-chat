@@ -1,6 +1,7 @@
 import type { Agente, Aprovacao, Mensagem as Msg, Parte, Passo } from '@broto/tipos'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+import { vai } from '../rota'
 import { useEstado } from '../store'
 import { Broto } from './Broto'
 import { Botao, Etiqueta, hora, horaMensagem, iniciais } from './base'
@@ -129,6 +130,25 @@ export function CartaoMemoria({ parte }: { parte: Extract<Parte, { tipo: 'memori
   )
 }
 
+/** O agente escreveu na wiki do time; abre a página. */
+export function CartaoPagina({ parte }: { parte: Extract<Parte, { tipo: 'pagina' }> }) {
+  const ws = useEstado((e) => e.ws) as string
+  return (
+    <button
+      type="button"
+      className="cartao-pagina"
+      onClick={() => vai(`/w/${ws}/biblioteca/wiki/${parte.paginaId}`)}
+    >
+      <Icone nome="biblioteca" tamanho={15} />
+      <span className="item-textos">
+        <span className="memoria-rotulo">{parte.nova ? 'Nova página na wiki' : 'Atualizei a wiki'}</span>
+        <span>{parte.titulo}</span>
+      </span>
+      <Icone nome="direita" tamanho={14} />
+    </button>
+  )
+}
+
 /** O que um agente mudou sozinho (numa configuração, numa rotina), com antes e depois. */
 export function CartaoMudanca({ parte }: { parte: Extract<Parte, { tipo: 'mudanca' }> }) {
   return (
@@ -253,6 +273,7 @@ export function Mensagem({
           }
           if (p.tipo === 'mudanca') return <CartaoMudanca key={i} parte={p} />
           if (p.tipo === 'memoria') return <CartaoMemoria key={i} parte={p} />
+          if (p.tipo === 'pagina') return <CartaoPagina key={i} parte={p} />
           if (p.tipo === 'erro')
             return (
               <div key={i} className="cartao-erro">

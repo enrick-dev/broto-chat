@@ -236,4 +236,21 @@ export const MIGRACOES: string[] = [
   `
   ALTER TABLE agentes ADD COLUMN expressao TEXT NOT NULL DEFAULT 'neutre';
   `,
+  `
+  CREATE TABLE paginas (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    slug TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    corpo TEXT NOT NULL DEFAULT '',
+    autor_tipo TEXT NOT NULL,
+    autor_id TEXT,
+    editor_tipo TEXT NOT NULL,
+    editor_id TEXT,
+    fixada INTEGER NOT NULL DEFAULT 0,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL,
+    UNIQUE (workspace_id, slug)
+  );
+  `,
 ]

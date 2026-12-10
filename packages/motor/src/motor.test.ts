@@ -218,6 +218,43 @@ describe('cron', () => {
     expect(sistema).toContain('Prefere tabelas')
   })
 
+  test('wiki: o agente escreve, lê e vê o índice no sistema', async () => {
+    const { db, motor, conversa, pede, w } = prepara()
+    pede('documente na wiki que o deploy é às sextas')
+    await motor.ocioso()
+    const [pg] = db.paginas(w.id)
+    expect(pg?.autorTipo).toBe('agente')
+    expect(pg?.corpo).toContain('deploy')
+    expect(
+      db
+        .mensagens(conversa.id)
+        .at(-1)
+        ?.partes.some((x) => x.tipo === 'pagina'),
+    ).toBe(true)
+    pede('o que diz a wiki sobre deploy?')
+    await motor.ocioso()
+    expect(db.mensagens(conversa.id).at(-1)?.texto).toContain(pg?.slug ?? '?')
+    let sistema = ''
+    const espia: Provedor = {
+      async responde(p) {
+        sistema = p.sistema
+        return { texto: 'ok', chamadas: [], uso: { entrada: 1, saida: 1 } }
+      },
+    }
+    const m2 = prepara(espia)
+    m2.db.criaPagina({
+      workspaceId: m2.w.id,
+      slug: 'clientes',
+      titulo: 'Clientes da casa',
+      corpo: '',
+      autorTipo: 'pessoa',
+      autorId: m2.p.id,
+    })
+    m2.pede('oi')
+    await m2.motor.ocioso()
+    expect(sistema).toContain('clientes: Clientes da casa')
+  })
+
   test('cérebro de reserva entra quando o principal falha', async () => {
     const quebrado: Provedor = {
       async responde() {

@@ -163,6 +163,7 @@ export type Parte =
   | { tipo: 'mudanca'; titulo: string; antes: string; depois: string; motivo: string; desfeita?: boolean }
   | { tipo: 'erro'; texto: string }
   | { tipo: 'memoria'; memoriaId: Id; texto: string }
+  | { tipo: 'pagina'; paginaId: Id; titulo: string; nova: boolean }
 
 export interface Passo {
   texto: string
@@ -298,6 +299,25 @@ export interface Habilidade {
   descricao: string
   instrucao: string
   usos: number
+  criadoEm: number
+  atualizadoEm: number
+}
+
+/** Página da wiki do time: o que todo mundo (pessoas e agentes) precisa saber. */
+export interface PaginaWiki {
+  id: Id
+  workspaceId: Id
+  /** endereço curto, único no workspace: guia-de-estilo */
+  slug: string
+  titulo: string
+  /** markdown */
+  corpo: string
+  autorTipo: 'pessoa' | 'agente'
+  autorId: Id | null
+  /** quem mexeu por último */
+  editorTipo: 'pessoa' | 'agente'
+  editorId: Id | null
+  fixada: boolean
   criadoEm: number
   atualizadoEm: number
 }
@@ -507,6 +527,7 @@ export type Aviso =
   | { tipo: 'habilidade'; habilidade: Habilidade; removida?: boolean }
   | { tipo: 'entrega'; entrega: Entrega }
   | { tipo: 'conexao'; conexao: Conexao; removida?: boolean }
+  | { tipo: 'pagina'; pagina: PaginaWiki; removida?: boolean }
 
 /**
  * Preço de tabela por milhão de tokens (entrada, saída), em dólares, da página de preços da
@@ -546,6 +567,12 @@ export const GRUPOS_FERRAMENTAS: { id: string; nome: string; descricao: string; 
     id: 'memoria',
     nome: 'Memória',
     descricao: 'Lembrar preferências e fatos entre conversas',
+    padrao: 'escrever',
+  },
+  {
+    id: 'wiki',
+    nome: 'Wiki do time',
+    descricao: 'Ler e escrever as páginas que todo o time consulta',
     padrao: 'escrever',
   },
   {
