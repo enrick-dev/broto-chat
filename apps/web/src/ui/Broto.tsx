@@ -65,7 +65,11 @@ function assina(f: () => void) {
 }
 
 function useOcioso() {
-  return useSyncExternalStore(assina, () => ocioso, () => false)
+  return useSyncExternalStore(
+    assina,
+    () => ocioso,
+    () => false,
+  )
 }
 
 /** O Broto animado (Web Component do broto-chat-mascot). */
