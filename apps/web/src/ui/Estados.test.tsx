@@ -17,4 +17,10 @@ describe('Falha', () => {
     expect(h).toContain('role="alert"')
     expect(h).toContain('Tentar de novo')
   })
+
+  test('usa classes próprias e deixa o nível do título ser escolhido', () => {
+    const h = renderToString(<Falha aoTentar={() => {}} nivel="h3" />)
+    expect(h).toContain('<h3 class="falha-titulo">')
+    expect(h).toContain('class="falha-texto"')
+  })
 })

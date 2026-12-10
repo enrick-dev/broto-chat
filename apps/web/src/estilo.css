@@ -4430,12 +4430,12 @@ kbd {
   padding: 40px 20px;
   color: var(--texto-suave);
 }
-.falha h2 {
+.falha-titulo {
   color: var(--texto);
   font-size: 16px;
   font-weight: 600;
 }
-.falha p {
+.falha-texto {
   max-width: 360px;
   margin-bottom: 8px;
 }
