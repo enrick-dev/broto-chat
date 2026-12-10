@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { type Subprocess, spawn, spawnSync } from 'bun'
-import { type AcaoPagina, naPagina, portaDoPerfil } from './pagina'
+import { type AcaoPagina, ARGS_DEPURACAO, Navegador, naPagina } from './pagina'
 
 /**
  * A área de trabalho de cada agente: um Xtigervnc (servidor X e VNC num processo só) com um
@@ -31,7 +31,7 @@ interface Desktop {
   socket: string
   x: Subprocess
   janelas: Subprocess | null
-  navegador: Subprocess | null
+  navegador: Navegador | null
 }
 
 export class Telas {
@@ -177,9 +177,8 @@ export class Telas {
       '--test-type',
       '--disable-background-networking',
       '--disable-component-update',
-      // depuração só em 127.0.0.1, numa porta livre que o Chrome escreve no perfil
-      '--remote-debugging-port=0',
-      '--remote-debugging-address=127.0.0.1',
+      // depuração por pipe herdado, sem porta TCP (ninguém mais no computador alcança o Chrome)
+      ...ARGS_DEPURACAO,
       '--window-position=0,0',
       `--window-size=${LARGURA},${ALTURA}`,
       ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
@@ -189,8 +188,7 @@ export class Telas {
       // já aberto: o Chrome entrega o endereço à janela que existe e sai
       spawnSync(args, { env: this.env(d, agente) })
     } else {
-      rmSync(join(perfil, 'DevToolsActivePort'), { force: true })
-      d.navegador = spawn(args, { env: this.env(d, agente), stdout: 'ignore', stderr: 'ignore' })
+      d.navegador = new Navegador(args, this.env(d, agente))
       await Bun.sleep(1500)
     }
     return { ok: true }
@@ -199,10 +197,9 @@ export class Telas {
   /** Lê a página aberta no navegador do agente, ou clica e preenche por dentro dela. */
   async pagina(agente: string, a: AcaoPagina) {
     const d = this.telas.get(agente)
-    const porta = portaDoPerfil(join(this.pasta(agente), '.navegador'))
-    if (!d?.navegador || d.navegador.exitCode !== null || !porta)
+    if (!d?.navegador || d.navegador.exitCode !== null)
       throw new Error('o navegador não está aberto: abra uma página antes com navegador_abrir')
-    return naPagina(porta, a)
+    return naPagina(d.navegador, a)
   }
 
   /** Um canal para o VNC do agente: quem assiste lê a tela; quem assumiu também manda teclado e mouse. */

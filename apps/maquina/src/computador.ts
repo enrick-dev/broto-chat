@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type Subprocess, spawn, spawnSync } from 'bun'
-import { type AcaoPagina, naPagina, portaDoPerfil } from './pagina'
+import { spawnSync } from 'bun'
+import { type AcaoPagina, ARGS_DEPURACAO, Navegador, naPagina } from './pagina'
 
 /**
  * O computador de verdade de uma pessoa (o Mac, o Windows ou o Linux onde o app do broto.chat
@@ -379,7 +379,7 @@ const linux = {
 const driver = so === 'darwin' ? mac : so === 'win32' ? win : linux
 
 export class Computador {
-  private navegadores = new Map<string, Subprocess>()
+  private navegadores = new Map<string, Navegador>()
   /** um agente de cada vez no mouse e no teclado */
   private fila: Promise<unknown> = Promise.resolve()
 
@@ -439,15 +439,13 @@ export class Computador {
         `--user-data-dir=${perfil}`,
         '--no-first-run',
         '--no-default-browser-check',
-        '--remote-debugging-port=0',
-        '--remote-debugging-address=127.0.0.1',
+        ...ARGS_DEPURACAO,
         url,
       ]
       const aberto = this.navegadores.get(agente)
       if (aberto && aberto.exitCode === null) spawnSync(args)
       else {
-        rmSync(join(perfil, 'DevToolsActivePort'), { force: true })
-        this.navegadores.set(agente, spawn(args, { stdout: 'ignore', stderr: 'ignore' }))
+        this.navegadores.set(agente, new Navegador(args))
         await Bun.sleep(1500)
       }
       return { ok: true }
@@ -455,9 +453,10 @@ export class Computador {
   }
 
   pagina(agente: string, a: AcaoPagina) {
-    const porta = portaDoPerfil(join(this.pasta(agente), '.navegador'))
-    if (!porta) throw new Error('o navegador não está aberto: abra uma página antes com navegador_abrir')
-    return this.vez(agente, `página: ${a.acao}`, () => naPagina(porta, a))
+    const nav = this.navegadores.get(agente)
+    if (!nav || nav.exitCode !== null)
+      throw new Error('o navegador não está aberto: abra uma página antes com navegador_abrir')
+    return this.vez(agente, `página: ${a.acao}`, () => naPagina(nav, a))
   }
 
   async abreVnc(_agente: string): Promise<Socket> {
