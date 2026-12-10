@@ -84,7 +84,6 @@ export function CartaoConta({
               aria-label={`Novo nome da conta ${conta.apelido}`}
               value={nome}
               maxLength={80}
-              // biome-ignore lint/a11y/noAutofocus: o campo abre por um clique da pessoa
               autoFocus
               onChange={(e) => setNome(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && setEditando(false)}
