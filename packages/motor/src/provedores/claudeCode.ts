@@ -1,8 +1,9 @@
 import type { Pedido, Provedor, Resposta } from '../historico'
 
 /**
- * Claude Code CLI na máquina de quem usa. O CLI tem as próprias
- * ferramentas e roda na pasta do agente; aqui entra só o pedido e sai a resposta final.
+ * Claude Code CLI na máquina de quem usa. O CLI tem as próprias ferramentas (arquivos, terminal)
+ * e roda na pasta do agente; as do broto (criar agentes, tarefas, memória, cofre, mandar
+ * trabalho…) chegam pela ponte MCP desta execução, com as mesmas regras de autonomia.
  */
 export function claudeCode(bin: string): Provedor {
   return {
@@ -11,7 +12,22 @@ export function claudeCode(bin: string): Provedor {
       const prompt = `${p.sistema}\n\n${ultimo && ultimo.papel === 'usuario' ? ultimo.texto : ''}`
       const args = [bin, '-p', prompt, '--output-format', 'json', '--permission-mode', 'acceptEdits']
       if (p.modelo && p.modelo !== 'padrão') args.push('--model', p.modelo)
-      const proc = Bun.spawn(args, { cwd: p.pasta, stdout: 'pipe', stderr: 'pipe' })
+      if (p.ponte) {
+        const mcp = {
+          mcpServers: {
+            broto: { type: 'http', url: p.ponte.url, headers: { Authorization: `Bearer ${p.ponte.token}` } },
+          },
+        }
+        // as ferramentas do broto já passam pela autonomia do broto: o Claude Code não pergunta de novo
+        args.push('--mcp-config', JSON.stringify(mcp), '--allowedTools', 'mcp__broto')
+      }
+      const proc = Bun.spawn(args, {
+        cwd: p.pasta,
+        stdout: 'pipe',
+        stderr: 'pipe',
+        // uma aprovação pode levar minutos: a chamada da ferramenta espera até 30
+        env: { ...process.env, MCP_TOOL_TIMEOUT: String(30 * 60_000 + 30_000) },
+      })
       p.sinal?.addEventListener('abort', () => proc.kill())
       const [saida, erro, codigo] = await Promise.all([
         new Response(proc.stdout).text(),

@@ -238,6 +238,11 @@ export function limpaDadosAgente(d: Record<string, unknown>): DadosAgente {
     if (k === 'nome') {
       const n = texto(v, 40, 'nome')
       if (!/^[\p{L}\d][\p{L}\d _-]*$/u.test(n)) throw new Error('nome: use letras, números, espaço, _ ou -')
+      const problema = problemaDoNome(n)
+      if (problema)
+        throw new Error(
+          `o nome "${n}" ${problema}. Use um nome curto de gente, como ${NOMES_DE_AGENTE.slice(0, 4).join(', ')}; o que ele faz vai em funcao`,
+        )
       r.nome = n
     } else if (k === 'funcao') r.funcao = texto(v, 120, 'função')
     else if (k === 'instrucoes') r.instrucoes = texto(v, 40_000, 'instruções')
@@ -281,6 +286,56 @@ export function limpaDadosAgente(d: Record<string, unknown>): DadosAgente {
     }
   }
   return r as DadosAgente
+}
+
+/**
+ * Nomes de agente são curtos e de gente, fáceis de chamar com @ e de lembrar (Lia, Tutu, Max).
+ * O que o agente faz vai na função, nunca no nome: "Dev SIM 1" é uma função com número.
+ */
+export const NOMES_DE_AGENTE = [
+  'Lia',
+  'Tutu',
+  'Max',
+  'Nina',
+  'Rui',
+  'Bia',
+  'Teo',
+  'Lu',
+  'Gabi',
+  'Duda',
+  'Caco',
+  'Mel',
+  'Juca',
+  'Lara',
+  'Otto',
+  'Malu',
+  'Iris',
+  'Bento',
+  'Zeca',
+  'Pipo',
+  'Cora',
+  'Davi',
+  'Nico',
+  'Lola',
+]
+
+const PAPEIS =
+  /\b(dev|devs|agente|bot|assistente|ia|ai|suporte|vendas|financeiro|marketing|backend|frontend|qa|helper|sim|projeto|time)\b/i
+
+/** Por que um nome não serve para agente (ou null, se serve). */
+export function problemaDoNome(nome: string): string | null {
+  const n = nome.trim()
+  if (/\d/.test(n)) return 'tem número'
+  if (n.split(/\s+/).length > 2) return 'tem palavras demais'
+  if (n.length > 14) return 'é comprido'
+  if (PAPEIS.test(n)) return 'é uma função, não um nome'
+  return null
+}
+
+/** Nomes livres para sugerir (os que o time ainda não usa). */
+export function sugereNomes(usados: string[], quantos = 4): string[] {
+  const ja = new Set(usados.map((u) => u.toLowerCase()))
+  return NOMES_DE_AGENTE.filter((n) => !ja.has(n.toLowerCase())).slice(0, quantos)
 }
 
 /** Limpa os ajustes do workspace: só os campos conhecidos, com os valores aceitos. */

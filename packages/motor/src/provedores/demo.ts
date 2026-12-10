@@ -1,3 +1,4 @@
+import { NOMES_DE_AGENTE } from '@broto/tipos'
 import type { Chamada, Pedido, Provedor, Resposta, Turno } from '../historico'
 
 /**
@@ -158,6 +159,19 @@ export function demo(): Provedor {
           chamada('escrever_arquivo', {
             caminho,
             conteudo: `# ${tituloDe(caminho)}\n\nPedido: ${pedido}\n\nEscrito pelo agente de demonstração em ${new Date().toLocaleString('pt-BR')}.\n`,
+          }),
+        ])
+      }
+      if (/\b(crie|cria|criar|monte)\b.*\bagentes?\b/.test(baixo) && tem('criar_agente')) {
+        // um nome de gente que o time ainda não usa (os colegas vêm no texto do sistema)
+        const nome = NOMES_DE_AGENTE.find((n) => n !== 'Lia' && !p.sistema.includes(`${n} (`)) ?? 'Tutu'
+        const funcao = /\b(dev|c[oó]digo|programa)/.test(baixo)
+          ? 'Desenvolvimento'
+          : (pedido.match(/agentes? (?:de|para|que cuide de) ([^.,!?]{3,40})/i)?.[1]?.trim() ?? 'Ajuda geral')
+        return r('', [
+          chamada('criar_agente', {
+            dados: { nome, funcao, instrucoes: `Você é ${nome} e cuida de ${funcao.toLowerCase()}.` },
+            motivo: pedido,
           }),
         ])
       }

@@ -162,7 +162,7 @@ function aplica(ctx: Contexto, item: ItemGestao, motivo: string): string {
     acao: m.acao === 'desfazer' ? 'alterar' : m.acao,
   }
   ctx.partes.push(parte)
-  return `Feito: ${descreveItem(item, (id) => ctx.db.agente(id)?.nome ?? '?')}. Fica no histórico de mudanças e dá para desfazer.`
+  return `Mudança aplicada: ${descreveItem(item, (id) => ctx.db.agente(id)?.nome ?? '?')}. Fica no histórico de mudanças e dá para desfazer.`
 }
 
 /** Monta e limpa um item a partir do que o modelo mandou (nomes no lugar de ids). */
@@ -394,7 +394,8 @@ export const FERRAMENTAS_GESTAO: Ferramenta[] = [
     nome: 'ver_time',
     grupo: 'gestao',
     nivel: 'ler',
-    categoria: 'gestao',
+    // ler o time não pede ok (a regra "gestão do time → perguntar" é para mudar)
+    categoria: 'agentes',
     descricao:
       'Mostra o time inteiro: agentes (função, setor, cérebro, autonomia, estado, quem cuida), setores, ajustes principais do workspace e propostas abertas. Comece por aqui antes de mudar algo.',
     parametros: obj({}),
@@ -432,7 +433,8 @@ export const FERRAMENTAS_GESTAO: Ferramenta[] = [
     nome: 'ver_agente',
     grupo: 'gestao',
     nivel: 'ler',
-    categoria: 'gestao',
+    // ler o time não pede ok (a regra "gestão do time → perguntar" é para mudar)
+    categoria: 'agentes',
     descricao:
       'Mostra a configuração completa de um agente: instruções, cérebro, acessos, autonomia, rotinas e o trabalho recente.',
     parametros: obj({ agente: str('nome do agente') }, ['agente']),
@@ -470,7 +472,8 @@ export const FERRAMENTAS_GESTAO: Ferramenta[] = [
     nome: 'historico_de_mudancas',
     grupo: 'gestao',
     nivel: 'ler',
-    categoria: 'gestao',
+    // ler o time não pede ok (a regra "gestão do time → perguntar" é para mudar)
+    categoria: 'agentes',
     descricao:
       'Lista as últimas mudanças de configuração (de pessoas e de agentes), de um agente ou do time todo.',
     parametros: obj({ agente: str('nome do agente; vazio para o time todo') }),
@@ -594,7 +597,8 @@ export const FERRAMENTAS_GESTAO: Ferramenta[] = [
     nome: 'ver_acessos',
     grupo: 'gestao',
     nivel: 'ler',
-    categoria: 'gestao',
+    // ler o time não pede ok (a regra "gestão do time → perguntar" é para mudar)
+    categoria: 'agentes',
     descricao:
       'Mostra quem pode o quê: pessoas (papel, cargos, setores, o que veem), cargos do time e suas permissões, convites abertos, itens do cofre (nome, quem usa, validade; nunca o valor), apps conectados e máquinas.',
     parametros: obj({}),

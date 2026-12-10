@@ -5,7 +5,11 @@
  */
 
 export type ModoApp = 'local' | 'servidor' | 'nuvem'
-export type AlcanceApp = { tipo: 'local' } | { tipo: 'tailscale' } | { tipo: 'endereco'; endereco: string }
+export type AlcanceApp =
+  | { tipo: 'local' }
+  | { tipo: 'tailscale' }
+  | { tipo: 'funnel' }
+  | { tipo: 'endereco'; endereco: string }
 
 export interface EstadoComputador {
   plataforma: 'darwin' | 'win32' | 'linux'
