@@ -94,7 +94,7 @@ export function Vazio({
       <Broto
         cor="ouro"
         estado={estado === 'dormindo' ? 'dormindo' : 'parado'}
-        tamanho={96}
+        tamanho={132}
         seguir
         interativo
       />

@@ -89,7 +89,7 @@ export function Agentes({ novoAgente }: { novoAgente: () => void }) {
                   estado={a.estado}
                   expressao={a.expressao}
                   agenteId={a.id}
-                  tamanho={92}
+                  tamanho={128}
                   seguir
                   interativo
                 />
