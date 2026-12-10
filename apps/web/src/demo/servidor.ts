@@ -278,7 +278,7 @@ function aplicaDemo(
       antes,
       depois: item.dados,
     }
-  } else {
+  } else if (item.tipo === 'criar_rotina') {
     const r = criaRotina({ agenteId: item.agenteId, ...item.dados })
     avisa({ tipo: 'rotina', rotina: r })
     m = {
@@ -290,10 +290,167 @@ function aplicaDemo(
       antes: null,
       depois: item.dados,
     }
-  }
+  } else m = aplicaEquipeDemo(item, base)
   mudancasDemo.unshift(m)
   avisa({ tipo: 'mudanca', mudanca: m })
   return m
+}
+
+/** Desfaz uma mudança de pessoas, cargos, setores ou apps na demonstração. */
+function desfazEquipeDemo(mu: Mudanca) {
+  const tira = <T extends { id: string }>(l: T[]) => {
+    const i = l.findIndex((x) => x.id === mu.alvoId)
+    if (i >= 0) l.splice(i, 1)
+  }
+  if (mu.alvoTipo === 'convite') tira(convites)
+  else if (mu.alvoTipo === 'pessoa') Object.assign(pessoas.find((x) => x.id === mu.alvoId) ?? {}, mu.antes)
+  else if (mu.alvoTipo === 'cargo') {
+    if (mu.acao === 'criar') tira(cargosTime)
+    else Object.assign(cargosTime.find((x) => x.id === mu.alvoId) ?? {}, mu.antes)
+  } else if (mu.alvoTipo === 'setor') {
+    if (mu.acao === 'criar') tira(setores)
+    else Object.assign(setores.find((x) => x.id === mu.alvoId) ?? {}, mu.antes)
+  } else if (mu.alvoTipo === 'conexao') {
+    const cx = conexoes.find((x) => x.id === mu.alvoId)
+    if (cx && mu.antes) {
+      if (typeof mu.antes.nome === 'string') cx.nome = mu.antes.nome
+      if (typeof mu.antes.ligada === 'boolean') cx.estado = mu.antes.ligada ? 'ligada' : 'desligada'
+      avisa({ tipo: 'conexao', conexao: cx })
+    }
+  } else throw new ErroPedido(409, 'Na demonstração isto só vale na versão instalada.')
+  avisa({ tipo: 'membros' })
+}
+
+/** Pessoas, cargos, setores e apps na demonstração (o resto só na versão instalada). */
+function aplicaEquipeDemo(
+  item: ItemGestao,
+  base: Omit<Mudanca, 'alvoTipo' | 'alvoId' | 'alvoNome' | 'acao' | 'antes' | 'depois'>,
+): Mudanca {
+  const so = (o: object, ks: string[]) =>
+    Object.fromEntries(ks.map((k) => [k, (o as Record<string, unknown>)[k]]))
+  if (item.tipo === 'convidar_pessoa') {
+    const cv: Convite = {
+      id: novoId('cv'),
+      workspaceId: ws.id,
+      email: item.dados.email,
+      cargo: item.dados.cargo,
+      token: novoId('t'),
+      criadoPor: eu.id,
+      criadoEm: agora(),
+      aceitoEm: null,
+    }
+    convites.unshift(cv)
+    avisa({ tipo: 'membros' })
+    return {
+      ...base,
+      alvoTipo: 'convite',
+      alvoId: cv.id,
+      alvoNome: cv.email,
+      acao: 'criar',
+      antes: null,
+      depois: { ...item.dados },
+    }
+  }
+  if (item.tipo === 'alterar_pessoa') {
+    const pe = pessoas.find((x) => x.id === item.pessoaId)
+    if (!pe) throw new ErroPedido(404, 'Pessoa não encontrada.')
+    const antes = so({ ...pe, setores: pe.setores ?? [], escopo: pe.escopo ?? null }, Object.keys(item.dados))
+    Object.assign(pe, item.dados)
+    avisa({ tipo: 'membros' })
+    return {
+      ...base,
+      alvoTipo: 'pessoa',
+      alvoId: pe.id,
+      alvoNome: pe.nome,
+      acao: 'alterar',
+      antes,
+      depois: { ...item.dados },
+    }
+  }
+  if (item.tipo === 'criar_cargo') {
+    const ct: CargoTime = {
+      id: novoId('ct'),
+      workspaceId: ws.id,
+      nome: item.dados.nome,
+      cor: item.dados.cor ?? 'bleu',
+      descricao: item.dados.descricao ?? '',
+      permissoes: item.dados.permissoes ?? [],
+      criadoEm: agora(),
+    }
+    cargosTime.push(ct)
+    avisa({ tipo: 'cargoTime', cargo: ct })
+    return {
+      ...base,
+      alvoTipo: 'cargo',
+      alvoId: ct.id,
+      alvoNome: ct.nome,
+      acao: 'criar',
+      antes: null,
+      depois: { ...item.dados },
+    }
+  }
+  if (item.tipo === 'alterar_cargo') {
+    const ct = cargosTime.find((x) => x.id === item.cargoId)
+    if (!ct) throw new ErroPedido(404, 'Cargo não encontrado.')
+    const antes = so(ct, Object.keys(item.dados))
+    Object.assign(ct, item.dados)
+    avisa({ tipo: 'cargoTime', cargo: ct })
+    return {
+      ...base,
+      alvoTipo: 'cargo',
+      alvoId: ct.id,
+      alvoNome: ct.nome,
+      acao: 'alterar',
+      antes,
+      depois: { ...item.dados },
+    }
+  }
+  if (item.tipo === 'criar_setor') {
+    const st: Setor = {
+      id: novoId('se'),
+      workspaceId: ws.id,
+      nome: item.dados.nome,
+      cor: item.dados.cor ?? 'ouro',
+      responsavelId: item.dados.responsavelId ?? eu.id,
+      substitutoId: item.dados.substitutoId ?? null,
+      supervisorId: null,
+      autonomia: { modo: null, regras: [], temporario: null },
+      ordem: setores.length,
+      criadoEm: agora(),
+    }
+    setores.push(st)
+    avisa({ tipo: 'setor', setor: st })
+    return {
+      ...base,
+      alvoTipo: 'setor',
+      alvoId: st.id,
+      alvoNome: st.nome,
+      acao: 'criar',
+      antes: null,
+      depois: { ...item.dados },
+    }
+  }
+  if (item.tipo === 'alterar_conexao') {
+    const cx = conexoes.find((x) => x.id === item.conexaoId)
+    if (!cx) throw new ErroPedido(404, 'App não encontrado.')
+    const antes = {
+      ...(item.dados.nome ? { nome: cx.nome } : {}),
+      ...(item.dados.ligada !== undefined ? { ligada: cx.estado !== 'desligada' } : {}),
+    }
+    if (item.dados.nome) cx.nome = item.dados.nome
+    if (item.dados.ligada !== undefined) cx.estado = item.dados.ligada ? 'ligada' : 'desligada'
+    avisa({ tipo: 'conexao', conexao: cx })
+    return {
+      ...base,
+      alvoTipo: 'conexao',
+      alvoId: cx.id,
+      alvoNome: cx.nome,
+      acao: 'alterar',
+      antes,
+      depois: { ...item.dados },
+    }
+  }
+  throw new ErroPedido(409, 'Na demonstração isto só vale na versão instalada.')
 }
 const tarefas: Tarefa[] = []
 const rotinas: Rotina[] = []
@@ -1309,6 +1466,60 @@ function planeja(e: Execucao, a: Agente): Plano {
       conclui: () => ({
         texto: `Obrigada! ${nome} está no cofre e eu já posso usar ${login ? 'para entrar no site, digitando na minha tela' : 'nos meus comandos'}, sem ver o valor.`,
       }),
+    }
+  }
+
+  // o braço direito também cuida de pessoas e cargos: convidar e organizar acessos viram proposta
+  if (a.id === ws.ajustes.principalId && /\b(convid|cargo|acesso)/.test(baixo)) {
+    const email = pedido.match(/[\w.+-]+@[\w-]+\.[\w.]+/)?.[0] ?? 'marina@broto.chat'
+    const julia = pessoas.find((x) => x.id === 'p-julia')
+    return {
+      passos: ['Vi quem pode o quê (ver_acessos)', 'Montei a proposta'],
+      conclui: () => {
+        const pr: Proposta = {
+          id: novoId('pr'),
+          workspaceId: ws.id,
+          agenteId: a.id,
+          execucaoId: e.id,
+          conversaId: e.conversaId,
+          titulo: 'Organizar o acesso do financeiro',
+          porque: `Ninguém além de você vê os gastos. Um cargo Financeiro resolve; convido ${email} e dou o cargo de líder à Júlia, que já aprova o trabalho de vendas.`,
+          itens: [
+            {
+              tipo: 'criar_cargo',
+              dados: {
+                nome: 'Financeiro',
+                cor: 'vert',
+                descricao: 'Vê os gastos de todos e a auditoria',
+                permissoes: ['custos.ver', 'auditoria.ver'],
+              },
+            },
+            { tipo: 'convidar_pessoa', dados: { email, cargo: 'membro' } },
+            ...(julia
+              ? [
+                  {
+                    tipo: 'alterar_pessoa' as const,
+                    pessoaId: julia.id,
+                    alvo: julia.nome,
+                    dados: { cargos: [...julia.cargos, 'ct-lider'] },
+                  },
+                ]
+              : []),
+          ],
+          estado: 'aberta',
+          decididaPor: null,
+          decididaEm: null,
+          erro: null,
+          criadoEm: agora(),
+        }
+        propostasDemo.unshift(pr)
+        avisa({ tipo: 'proposta', proposta: pr })
+        return {
+          texto:
+            'Montei uma proposta: um cargo Financeiro, o convite e mais acesso para a Júlia. Nada muda até você aplicar, e tudo fica no histórico para desfazer.',
+          partes: [{ tipo: 'proposta', propostaId: pr.id }],
+        }
+      },
     }
   }
 
@@ -4099,7 +4310,10 @@ function trata(p: Pedido): [number, unknown] {
         if (a && mu.acao === 'criar') a.arquivado = true
         else if (a) Object.assign(a, mu.antes)
         else if (mu.alvoTipo === 'workspace') Object.assign(ws.ajustes, mu.antes)
-        else rotinas.splice(rotinas.findIndex((r) => r.id === mu.alvoId) >>> 0, 1)
+        else if (mu.alvoTipo === 'rotina') {
+          const i = rotinas.findIndex((r) => r.id === mu.alvoId)
+          if (i >= 0) rotinas.splice(i, 1)
+        } else desfazEquipeDemo(mu)
         if (a) avisa({ tipo: 'agente', agente: a })
         mu.desfeitaEm = agora()
         mu.desfeitaPor = eu.id

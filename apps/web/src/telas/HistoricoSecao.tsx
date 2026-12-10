@@ -56,12 +56,16 @@ export function HistoricoSecao() {
             { valor: '', rotulo: 'Tudo' },
             { valor: ws, rotulo: 'Ajustes do workspace' },
             ...painel.agentes.map((a) => ({ valor: a.id, rotulo: a.nome })),
+            ...painel.membros.map((x) => ({ valor: x.id, rotulo: x.nome })),
+            ...painel.setores.map((x) => ({ valor: x.id, rotulo: `Setor ${x.nome}` })),
+            ...painel.cargosTime.map((x) => ({ valor: x.id, rotulo: `Cargo ${x.nome}` })),
           ]}
         />
       </div>
       <p className="discreto pequeno">
-        Toda mudança de agente, ajuste ou rotina, feita por uma pessoa ou pelo braço direito. Desfazer volta o
-        valor de antes e também entra aqui.
+        Toda mudança de agentes, ajustes, rotinas, pessoas, cargos, setores, cofre, apps e máquinas, feita por
+        uma pessoa ou pelo braço direito. Desfazer volta o valor de antes e também entra aqui. O que foi
+        apagado do cofre, dos apps ou das máquinas não volta.
       </p>
       {!lista ? (
         <p className="discreto">Carregando…</p>
@@ -78,7 +82,14 @@ export function HistoricoSecao() {
             const p = m.autorTipo === 'pessoa' ? pessoa(m.autorId) : undefined
             const emNome = m.autorTipo === 'agente' ? pessoa(m.emNomeDe) : undefined
             const abre = aberta === m.id
-            const campos = Object.keys(m.depois)
+            // ao apagar, o diff mostra o que existia (sem as listas de ids e o registro inteiro)
+            const campos =
+              m.acao === 'apagar'
+                ? Object.entries(m.antes ?? {})
+                    .filter(([, v]) => v === null || typeof v !== 'object')
+                    .map(([k]) => k)
+                : Object.keys(m.depois)
+            const semVolta = m.acao === 'apagar' && ['cofre', 'conexao', 'maquina'].includes(m.alvoTipo)
             return (
               <li key={m.id} className={m.desfeitaEm ? 'desfeita' : ''}>
                 <div className="historico-linha">
@@ -107,7 +118,7 @@ export function HistoricoSecao() {
                       {m.motivo ? ` · ${m.motivo}` : ''}
                     </span>
                   </button>
-                  {!m.desfeitaEm && m.acao !== 'desfazer' && (
+                  {!m.desfeitaEm && m.acao !== 'desfazer' && !semVolta && (
                     <Botao pequeno tipo="fantasma" icone="desfazer" onClick={() => desfaz(m)}>
                       Desfazer
                     </Botao>
