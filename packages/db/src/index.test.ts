@@ -128,3 +128,14 @@ test('tarefas numeram por workspace', () => {
   expect(b.criaTarefa({ workspaceId: w.id, titulo: 'a' }).numero).toBe(1)
   expect(b.criaTarefa({ workspaceId: w.id, titulo: 'b' }).numero).toBe(2)
 })
+
+test('agente guarda a expressão do Broto', () => {
+  const db = new Banco()
+  const p = db.criaPessoa('e@x.y', 'Eva', 'x')
+  const w = db.criaWorkspace('Time', p.id)
+  const base = { funcao: '', cor: 'ouro', instrucoes: '', provedor: 'demo', modelo: 'demo' } as const
+  expect(db.criaAgente(w.id, { nome: 'Teo', ...base }).expressao).toBe('neutre')
+  const lu = db.criaAgente(w.id, { nome: 'Lu', ...base, expressao: 'fier' })
+  expect(lu.expressao).toBe('fier')
+  expect(db.atualizaAgente(lu.id, { expressao: 'timide' })?.expressao).toBe('timide')
+})

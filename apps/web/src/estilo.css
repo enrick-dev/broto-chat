@@ -2871,3 +2871,129 @@ kbd {
 .form-memoria .botao {
   flex: none;
 }
+
+/* ---- o Broto vivo: interação, balões, personalidade */
+.broto-interativo {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.balao {
+  position: relative;
+  display: inline-block;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  color: var(--texto);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
+}
+.balao::after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  border: inherit;
+  border-top: 0;
+  border-left: 0;
+}
+.balao-cima {
+  margin-bottom: 4px;
+  animation: balao-entra 0.5s cubic-bezier(0.3, 1.5, 0.5, 1) 0.35s both;
+}
+.balao-cima::after {
+  left: calc(50% - 5px);
+  bottom: -6px;
+  transform: rotate(45deg);
+}
+@keyframes balao-entra {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+}
+.vazio-broto {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.digitando-agente {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 4px 6px;
+  animation: balao-entra 0.3s ease-out both;
+}
+.balao-pontos {
+  display: inline-flex;
+  gap: 4px;
+  padding: 10px 12px;
+}
+.balao-pontos::after {
+  left: -6px;
+  top: calc(50% - 5px);
+  transform: rotate(135deg);
+}
+.balao-pontos i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--texto-suave);
+  animation: ponto-pula 1.2s ease-in-out infinite;
+}
+.balao-pontos i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.balao-pontos i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes ponto-pula {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+.expressoes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 4px;
+}
+.expressoes button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px 5px;
+  border-radius: 12px;
+  border: 2px solid transparent;
+  background: transparent;
+  color: var(--texto-suave);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.expressoes button:hover {
+  background: color-mix(in srgb, var(--texto) 5%, transparent);
+}
+.expressoes button.sel {
+  border-color: var(--texto);
+  color: var(--texto);
+}
+@media (prefers-reduced-motion: reduce) {
+  .balao-cima,
+  .digitando-agente {
+    animation: none;
+  }
+  .balao-pontos i {
+    animation-duration: 2.4s;
+  }
+}

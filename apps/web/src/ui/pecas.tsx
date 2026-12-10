@@ -192,7 +192,16 @@ export function Autor({
   const pessoa = useEstado((e) =>
     tipo === 'pessoa' ? e.painel?.membros.find((m) => m.id === id) : undefined,
   )
-  if (agente) return <Broto cor={agente.cor} estado={agente.estado} tamanho={tamanho} />
+  if (agente)
+    return (
+      <Broto
+        cor={agente.cor}
+        estado={agente.estado}
+        expressao={agente.expressao}
+        agenteId={agente.id}
+        tamanho={tamanho}
+      />
+    )
   return (
     <span className="avatar-pessoa" style={{ width: tamanho, height: tamanho }}>
       {iniciais(pessoa?.nome ?? '?')}
@@ -281,11 +290,14 @@ export function Composer({
   envia,
   agente,
   placeholder,
+  onDigitando,
 }: {
   para: string
   envia: (t: string) => Promise<void>
   agente?: Agente | null
   placeholder?: string
+  /** avisa quando a pessoa começa e para de escrever (o Broto da conversa presta atenção) */
+  onDigitando?: (sim: boolean) => void
 }) {
   const agentes = useEstado((e) => e.painel?.agentes)
   const habilidades = useEstado((e) => e.painel?.habilidades)
@@ -306,6 +318,19 @@ export function Composer({
           .filter((h) => (!h.agenteId || h.agenteId === agente?.id) && h.nome.startsWith(barra))
           .slice(0, 6)
       : []
+
+  // escrevendo: liga na hora, desliga depois de 1,5 s sem tecla ou com o campo vazio
+  const avisa = useRef(onDigitando)
+  avisa.current = onDigitando
+  useEffect(() => {
+    if (!texto.trim()) {
+      avisa.current?.(false)
+      return
+    }
+    avisa.current?.(true)
+    const t = setTimeout(() => avisa.current?.(false), 1500)
+    return () => clearTimeout(t)
+  }, [texto])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a altura acompanha o texto
   useEffect(() => {
@@ -345,7 +370,7 @@ export function Composer({
           {sugestoes.map((a) => (
             <li key={a.id}>
               <button type="button" onClick={() => setTexto(texto.replace(/@[\p{L}\d_-]*$/u, `@${a.nome} `))}>
-                <Broto cor={a.cor} estado={a.estado} tamanho={20} /> {a.nome}{' '}
+                <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={20} /> {a.nome}{' '}
                 <span className="discreto">{a.funcao}</span>
               </button>
             </li>

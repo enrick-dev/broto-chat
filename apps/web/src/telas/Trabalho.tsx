@@ -124,7 +124,7 @@ function Agora() {
             return (
               <div key={e.id} className="tabela-linha">
                 <span className="linha">
-                  {a && <Broto cor={a.cor} estado={a.estado} tamanho={24} />}
+                  {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={24} />}
                   <strong>{a?.nome ?? '—'}</strong>
                 </span>
                 <span className="celula-titulo">
@@ -258,7 +258,8 @@ function Tarefas() {
                       <span className="discreto">#{t.numero}</span>
                       {a && (
                         <span className="linha pequeno">
-                          <Broto cor={a.cor} estado={a.estado} tamanho={18} /> {a.nome}
+                          <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={18} />{' '}
+                          {a.nome}
                         </span>
                       )}
                       <span className="espaco" />
@@ -459,7 +460,7 @@ function Rotinas() {
     const a = agentes.find((x) => x.id === r.agenteId)
     return (
       <li key={r.id}>
-        {a && <Broto cor={a.cor} estado={a.estado} tamanho={28} />}
+        {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={28} />}
         <span className="item-textos">
           <span className="item-nome">{r.nome}</span>
           <span className="item-sub">

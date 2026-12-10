@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react'
 import { type Arquivo, api, type Provedores, type RotinaD } from '../api'
 import { vai } from '../rota'
 import { ouveAvisos, recarrega, useEstado } from '../store'
-import { Broto } from '../ui/Broto'
+import { Broto, EscolheExpressao, reage } from '../ui/Broto'
 import { Botao, Campo, duracao, ESTADO_INFO, Etiqueta, quando, Segmentado, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { Texto } from '../ui/Texto'
@@ -83,7 +83,15 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
   return (
     <div className="pagina perfil">
       <header className="perfil-topo">
-        <Broto cor={agente.cor} estado={agente.estado} tamanho={76} seguir />
+        <Broto
+          cor={agente.cor}
+          estado={agente.estado}
+          expressao={agente.expressao}
+          agenteId={agente.id}
+          tamanho={76}
+          seguir
+          interativo
+        />
         <div className="perfil-textos">
           <h1>{agente.nome}</h1>
           <p>
@@ -310,9 +318,14 @@ function Instrucoes({ agente }: { agente: Ag }) {
   const [nome, setNome] = useState(agente.nome)
   const [funcao, setFuncao] = useState(agente.funcao)
   const [cor, setCor] = useState(agente.cor)
+  const [expressao, setExpressao] = useState(agente.expressao)
   const { salva, estado } = useSalva(agente)
   const mudou =
-    texto !== agente.instrucoes || nome !== agente.nome || funcao !== agente.funcao || cor !== agente.cor
+    texto !== agente.instrucoes ||
+    nome !== agente.nome ||
+    funcao !== agente.funcao ||
+    cor !== agente.cor ||
+    expressao !== agente.expressao
   const atalhos = [
     ['O que fazer', '\n\nO QUE FAZER\n- '],
     ['O que evitar', '\n\nO QUE EVITAR\n- '],
@@ -337,7 +350,7 @@ function Instrucoes({ agente }: { agente: Ag }) {
             tipo="principal"
             pequeno
             disabled={!mudou || estado.salvando}
-            onClick={() => salva({ instrucoes: texto, nome, funcao, cor })}
+            onClick={() => salva({ instrucoes: texto, nome, funcao, cor, expressao })}
           >
             Salvar
           </Botao>
@@ -369,12 +382,24 @@ function Instrucoes({ agente }: { agente: Ag }) {
                 aria-pressed={cor === c}
                 aria-label={c}
                 className={cor === c ? 'sel' : ''}
-                onClick={() => setCor(c)}
+                onClick={() => {
+                  setCor(c)
+                  reage(agente.id, 'swirl')
+                }}
               >
                 <Broto cor={c} tamanho={26} />
               </button>
             ))}
           </fieldset>
+          <p className="campo-rotulo">Personalidade</p>
+          <EscolheExpressao
+            cor={cor}
+            valor={expressao}
+            muda={(e) => {
+              setExpressao(e)
+              reage(agente.id, e)
+            }}
+          />
         </section>
       </div>
     </div>

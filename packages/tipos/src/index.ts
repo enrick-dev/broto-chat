@@ -52,6 +52,33 @@ export type EstadoAgente =
   | 'dormindo'
 
 /** estado do agente → estado do <broto-pet> */
+/** Expressões de repouso que um agente pode ter (nomes do motor do Broto). */
+export const EXPRESSOES_BROTO = [
+  'neutre',
+  'heureux',
+  'attentif',
+  'curieux',
+  'excite',
+  'fier',
+  'timide',
+  'mefiant',
+  'blase',
+  'somnolent',
+] as const
+
+export const NOME_EXPRESSAO: Record<(typeof EXPRESSOES_BROTO)[number], string> = {
+  neutre: 'Neutro',
+  heureux: 'Feliz',
+  attentif: 'Atento',
+  curieux: 'Curioso',
+  excite: 'Animado',
+  fier: 'Orgulhoso',
+  timide: 'Tímido',
+  mefiant: 'Desconfiado',
+  blase: 'Entediado',
+  somnolent: 'Sonolento',
+}
+
 export const ESTADO_BROTO: Record<EstadoAgente, string> = {
   parado: 'idle',
   pensando: 'pensando',
@@ -88,6 +115,8 @@ export interface Agente {
   nome: string
   funcao: string
   cor: string
+  /** expressão de repouso do Broto: a personalidade do agente */
+  expressao: string
   instrucoes: string
   provedor: Provedor
   modelo: string

@@ -52,9 +52,32 @@ Os valores ficam em `packages/tokens`, com tema escuro (padrão) e claro.
 | Trabalho | agora, tarefas em quadro, rotinas, agentes, entregas |
 | Configurações | geral (tema, regra de aprovação, "Como fiz"), provedores, apps (conexões MCP com estado e ferramentas), pessoas, uso e custo (gráfico por dia), auditoria |
 
+## O Broto vivo
+
+Cada agente é um Broto, e o Broto mostra o que está acontecendo sem precisar de texto.
+
+- **Personalidade:** cada agente tem cor e expressão de repouso (neutro, feliz, atento, curioso,
+  animado, orgulhoso, tímido, desconfiado, entediado, sonolento), escolhidas ao criar e no perfil.
+- **Estado:** pensando, trabalhando, esperando você, respondeu, falhou e dormindo aparecem no
+  próprio Broto, em todas as telas.
+- **Reações:** todos os Brotos de um agente reagem juntos ao que acontece com ele. Aprovação
+  concedida deixa feliz, recusa deixa triste, memória nova vira piscadinha, entrega anima,
+  tarefa feita deixa feliz. Trocar de cor dá um giro.
+- **Interação:** os Brotos grandes (galeria, perfil, conversa, faixa do time, vazios) ficam
+  atentos com o ponteiro em cima, pulam de alegria no clique, ficam mais animados a cada clique
+  seguido e gostam de carinho (passar o ponteiro de um lado para o outro).
+- **Conversa:** enquanto você escreve, o Broto do agente olha para o campo e presta atenção; ele
+  pensa num balão com reticências antes de responder; a conversa vazia começa com um oi.
+- **Entrar:** o Broto olha o campo que você preenche, desvia o olhar da senha, fica triste com
+  erro e acena quando entra.
+- **Trilho:** o Broto do logo resume o time: esperando seu ok, trabalhando, ou dormindo de
+  madrugada.
+- **Custo:** Brotos pequenos (até 40 px) desenham sem desfoque e a 30 quadros; fora da tela
+  param de desenhar. Com movimento reduzido não há pulos.
+
 ## O que veio de cada referência
 
-- **Gerenciador Local:** agentes como galeria de mascotes grandes; configurações do agente ao lado da conversa;
+- **Gerenciador Local:** agentes como galeria de mascotes grandes, com personalidade e reações; configurações do agente ao lado da conversa;
   modelos de reserva; uso com custo em destaque e gráfico diário; loja de agentes prontos.
 - **Grok Bot:** agente principal que sabe o que os outros fizeram; habilidades chamadas com `/`;
   memória por agente que você revisa; rotinas por horário ou por evento (webhook); nome que já

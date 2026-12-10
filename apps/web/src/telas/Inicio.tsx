@@ -88,7 +88,7 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
           }}
         >
           <label className="pedido-agente">
-            <Broto cor={alvo.cor} estado={alvo.estado} tamanho={22} />
+            <Broto cor={alvo.cor} estado={alvo.estado} expressao={alvo.expressao} tamanho={22} />
             {alvo.id === principal?.id && (
               <span className="estrela-principal" title="Agente principal">
                 <Icone nome="estrela" tamanho={11} />
@@ -150,7 +150,14 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
               title={`${a.nome} · ${ESTADO_INFO[a.estado].texto}`}
             >
               <span className="time-broto">
-                <Broto cor={a.cor} estado={a.estado} tamanho={52} />
+                <Broto
+                  cor={a.cor}
+                  estado={a.estado}
+                  expressao={a.expressao}
+                  agenteId={a.id}
+                  tamanho={52}
+                  interativo
+                />
                 {pend && <span className="time-alerta" />}
               </span>
               <span className="time-nome">{a.nome}</span>
@@ -253,7 +260,7 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
                   return (
                     <li key={e.id}>
                       <div className="linha">
-                        <Broto cor={a.cor} estado={a.estado} tamanho={30} />
+                        <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={30} />
                         <span className="item-textos">
                           <span className="item-nome">
                             {a.nome} · {e.titulo}
@@ -312,7 +319,7 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
                       <span className={`hora ${feita ? 'papel-texto-pronto' : 'papel-texto-agendado'}`}>
                         {hora((feita ? r.ultimaEm : r.proximaEm) ?? Date.now())}
                       </span>
-                      {a && <Broto cor={a.cor} estado={a.estado} tamanho={22} />}
+                      {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={22} />}
                       <span className="item-nome">{r.nome}</span>
                       <span className="espaco" />
                       {feita ? (

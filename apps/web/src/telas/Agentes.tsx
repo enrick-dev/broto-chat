@@ -84,7 +84,15 @@ export function Agentes({ novoAgente }: { novoAgente: () => void }) {
                 onClick={() => conversa(a)}
                 aria-label={`Conversar com ${a.nome}`}
               >
-                <Broto cor={a.cor} estado={a.estado} tamanho={92} seguir />
+                <Broto
+                  cor={a.cor}
+                  estado={a.estado}
+                  expressao={a.expressao}
+                  agenteId={a.id}
+                  tamanho={92}
+                  seguir
+                  interativo
+                />
                 {principal === a.id && (
                   <span className="galeria-principal" title="Agente principal">
                     <Icone nome="estrela" tamanho={13} /> principal
