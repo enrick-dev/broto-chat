@@ -43,7 +43,7 @@ export const rodando = () => Boolean(servidor)
 export function enderecoPublico(): string {
   const a = config().alcance
   if (a.tipo === 'endereco') return a.endereco.replace(/\/$/, '')
-  if (a.tipo === 'tailscale' && enderecoTailscale) return enderecoTailscale
+  if ((a.tipo === 'tailscale' || a.tipo === 'funnel') && enderecoTailscale) return enderecoTailscale
   return endereco()
 }
 let enderecoTailscale = ''

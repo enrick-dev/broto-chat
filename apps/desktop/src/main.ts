@@ -199,7 +199,7 @@ const carrega = () => {
 async function liga() {
   const c = config()
   if (c.modo === 'local') {
-    if (c.alcance.tipo === 'tailscale') {
+    if (c.alcance.tipo === 'tailscale' || c.alcance.tipo === 'funnel') {
       const t = await estadoTailscale()
       if (t.nome) defineEnderecoTailscale(`https://${t.nome}`)
     }
@@ -575,12 +575,17 @@ trata('alcance', (a: AlcanceApp) =>
   tenta(async () => {
     if (config().modo !== 'local') throw new Error('só vale para o servidor deste computador')
     const antes = config().alcance
-    if (a.tipo === 'tailscale') {
+    if (a.tipo === 'tailscale' || a.tipo === 'funnel') {
       const porta = Number(endereco().split(':').pop())
-      const e = await ligaTailscale(porta)
+      if (antes.tipo === 'tailscale' || antes.tipo === 'funnel') await desligaTailscale()
+      const e = await ligaTailscale(porta, a.tipo === 'funnel')
       defineEnderecoTailscale(e)
-      salva({ alcance: { tipo: 'tailscale' } })
-      registra({ tipo: 'servidor', texto: `Alcançável de qualquer lugar em ${e}` })
+      salva({ alcance: { tipo: a.tipo } })
+      registra({
+        tipo: 'servidor',
+        texto:
+          a.tipo === 'funnel' ? `Aberto na internet em ${e}` : `Alcançável pela rede do Tailscale em ${e}`,
+      })
     } else if (a.tipo === 'endereco') {
       const e = normaliza(a.endereco)
       if (!e.startsWith('https://')) throw new Error('use um endereço com https')
@@ -590,7 +595,8 @@ trata('alcance', (a: AlcanceApp) =>
       salva({ alcance: { tipo: 'local' } })
       registra({ tipo: 'servidor', texto: 'Só neste computador' })
     }
-    if (antes.tipo === 'tailscale' && a.tipo !== 'tailscale') await desligaTailscale()
+    const tsAntes = antes.tipo === 'tailscale' || antes.tipo === 'funnel'
+    if (tsAntes && a.tipo !== 'tailscale' && a.tipo !== 'funnel') await desligaTailscale()
     await reiniciaServidor()
     avisa()
     return { endereco: enderecoPublico() }

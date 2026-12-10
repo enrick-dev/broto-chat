@@ -90,15 +90,18 @@ export async function estadoTailscale(): Promise<EstadoTailscale> {
  * Publica o servidor local na rede do Tailscale, com HTTPS (o próprio Tailscale cuida do
  * certificado). Só quem está na mesma rede alcança.
  */
-export async function ligaTailscale(porta: number): Promise<string> {
+export async function ligaTailscale(porta: number, internet = false): Promise<string> {
   const bin = await tailscale()
   if (!bin) throw new Error('o Tailscale não está instalado')
   const s = await status()
   if (s?.BackendState !== 'Running') throw new Error('abra o Tailscale e entre na sua conta antes')
   try {
-    await roda(bin, ['serve', '--bg', '--https=443', `http://127.0.0.1:${porta}`])
+    // funnel: o mesmo endereço, aberto para a internet (o Claude na nuvem, um webhook)
+    await roda(bin, [internet ? 'funnel' : 'serve', '--bg', '--https=443', `http://127.0.0.1:${porta}`])
   } catch (e) {
     const m = (e as Error).message
+    if (/funnel/i.test(m) && /not enabled|not allowed|policy|attribute/i.test(m))
+      throw new Error('ligue o Funnel no painel do Tailscale (Access controls › Funnel) e tente de novo')
     if (/https/i.test(m) && /enable|disabled|not enabled/i.test(m))
       throw new Error('ligue o HTTPS no painel do Tailscale (DNS › HTTPS Certificates) e tente de novo')
     throw new Error(`o Tailscale recusou: ${m}`)
@@ -108,7 +111,9 @@ export async function ligaTailscale(porta: number): Promise<string> {
 
 export async function desligaTailscale() {
   const bin = await tailscale()
-  if (bin) await roda(bin, ['serve', '--https=443', 'off']).catch(() => {})
+  if (!bin) return
+  await roda(bin, ['funnel', '--https=443', 'off']).catch(() => {})
+  await roda(bin, ['serve', '--https=443', 'off']).catch(() => {})
 }
 
 /** Servidores do broto.chat na rede do Tailscale (outros computadores, uma VPS do time). */

@@ -11,7 +11,11 @@ import { app, safeStorage } from 'electron'
 export type Modo = 'local' | 'servidor' | 'nuvem'
 
 /** Quem alcança o servidor deste computador. */
-export type Alcance = { tipo: 'local' } | { tipo: 'tailscale' } | { tipo: 'endereco'; endereco: string }
+export type Alcance =
+  | { tipo: 'local' }
+  | { tipo: 'tailscale' }
+  | { tipo: 'funnel' }
+  | { tipo: 'endereco'; endereco: string }
 
 /** Uma máquina que este app liga: os agentes de um workspace usam este computador. */
 export interface MaquinaDoApp {
