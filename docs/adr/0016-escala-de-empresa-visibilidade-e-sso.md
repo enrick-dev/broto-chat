@@ -1,6 +1,6 @@
 # 0016. Escala de empresa: visibilidade por escopo e SSO por OIDC
 
-- Status: aceito
+- Status: aceito (pontas abertas resolvidas no [0019](0019-scim-saml-e-escopo-completo.md))
 - Data: 2026-12-10
 
 ## Contexto
