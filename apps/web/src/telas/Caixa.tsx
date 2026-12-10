@@ -25,6 +25,13 @@ const ICONE: Record<ItemCaixa['tipo'], string> = {
   wiki: 'biblioteca',
 }
 
+/**
+ * O número de "precisa de você", o mesmo em todo o app: aprovações e revisões abertas. Antes de a
+ * caixa carregar, conta as aprovações do painel.
+ */
+export const pedeVoce = (c: { itens: ItemCaixa[] } | null, aprovacoes: number) =>
+  c ? c.itens.filter((i) => i.pendente).length : aprovacoes
+
 /** Quantos itens a pessoa ainda não viu (pendentes contam sempre). */
 export const naoVistos = (c: { itens: ItemCaixa[]; vistaEm: number } | null) =>
   c ? c.itens.filter((i) => i.pendente || i.em > c.vistaEm).length : 0
@@ -37,6 +44,7 @@ export function Caixa() {
   const ws = useEstado((e) => e.ws) as string
   const caixa = useEstado((e) => e.caixa)
   const agentes = useEstado((e) => e.painel?.agentes) ?? []
+  const aprovacoes = useEstado((e) => e.painel?.aprovacoes) ?? []
   const [filtro, setFiltro] = useState('tudo')
   // o que era novo quando a tela abriu continua marcado enquanto ela estiver aberta
   const vistaAoAbrir = useRef<number | null>(null)
@@ -77,8 +85,11 @@ export function Caixa() {
   const abre = (i: ItemCaixa) => {
     const a = i.alvo
     if (a.tela === 'conversa') vai(`/w/${ws}/c/${a.conversaId}${a.threadId ? `/t/${a.threadId}` : ''}`)
-    else if (a.tela === 'aprovar') vai(`/w/${ws}/aprovar`)
-    else if (a.tela === 'tarefa') vai(`/w/${ws}/trabalho/tarefas`)
+    else if (a.tela === 'aprovar') {
+      // o pedido mora na conversa onde o agente parou
+      const ap = aprovacoes.find((x) => x.id === a.aprovacaoId)
+      vai(`/w/${ws}${ap?.conversaId ? `/c/${ap.conversaId}` : '/caixa'}`)
+    } else if (a.tela === 'tarefa') vai(`/w/${ws}/trabalho/tarefas`)
     else if (a.tela === 'entrega') vai(`/w/${ws}/biblioteca/arquivos`)
     else vai(`/w/${ws}/biblioteca/wiki/${a.paginaId}`)
   }
@@ -90,7 +101,7 @@ export function Caixa() {
       <li key={i.chave} className={`caixa-item caixa-${i.tipo} ${novo ? 'novo' : ''}`}>
         <span className="caixa-quem">
           {ag ? (
-            <Broto cor={ag.cor} estado={ag.estado} expressao={ag.expressao} agenteId={ag.id} tamanho={36} />
+            <Broto cor={ag.cor} estado={ag.estado} expressao={ag.expressao} agenteId={ag.id} tamanho={40} />
           ) : (
             <span className="avatar-pessoa">{iniciais(i.autor)}</span>
           )}
@@ -102,8 +113,8 @@ export function Caixa() {
           <span className="caixa-titulo">{i.titulo}</span>
           <span className="caixa-texto">{i.texto}</span>
         </button>
+        <span className="discreto pequeno caixa-quando">{quando(i.em)}</span>
         <span className="caixa-lado">
-          <span className="discreto pequeno">{quando(i.em)}</span>
           {i.alvo.tela === 'aprovar' ? (
             <Aprovar id={i.alvo.aprovacaoId} />
           ) : i.pendente ? (

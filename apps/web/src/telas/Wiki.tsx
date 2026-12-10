@@ -44,7 +44,8 @@ export function Wiki({ id }: { id: string | undefined }) {
   }, [paginas, busca])
 
   if (!paginas || !painel) return <p className="discreto">Carregando…</p>
-  const aberta = paginas.find((p) => p.id === id || p.slug === id) ?? null
+  // sem página escolhida, abre a primeira (a fixada no topo) em vez de uma tela vazia
+  const aberta = (id ? paginas.find((p) => p.id === id || p.slug === id) : paginas[0]) ?? null
   const abre = (p: PaginaWiki | null) => {
     setEditando(null)
     vai(`/w/${ws}/biblioteca/wiki${p ? `/${p.id}` : ''}`)

@@ -286,11 +286,7 @@ export function ListaLateral({
       <div className="lista-rolagem">
         {precisam.length > 0 && (
           <>
-            {!compacta && (
-              <p className="lista-secao">
-                Precisa de você <span className="selo-numero">{painel.aprovacoes.length}</span>
-              </p>
-            )}
+            {!compacta && <p className="lista-secao">Precisa de você</p>}
             <ul>{precisam.map(linha)}</ul>
             {!compacta && resto.length > 0 && <hr className="lista-divisa" />}
           </>

@@ -39,6 +39,9 @@ export function CartaoPassos({ itens, aberto: inicial }: { itens: Passo[]; abert
   const feitos = itens.filter((p) => p.estado === 'feito').length
   const falhou = itens.some((p) => p.estado === 'falhou')
   const rodando = itens.some((p) => p.estado === 'rodando')
+  const ms = itens.length > 1 ? (itens.at(-1)?.em ?? 0) - (itens[0]?.em ?? 0) : 0
+  const tempo =
+    ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : ms >= 1000 ? `${Math.round(ms / 1000)} s` : ''
   return (
     <div className={`cartao-passos ${aberto ? 'aberto' : ''}`}>
       <button
@@ -56,10 +59,11 @@ export function CartaoPassos({ itens, aberto: inicial }: { itens: Passo[]; abert
             className={falhou ? 'papel-texto-erro' : ''}
           />
         )}
-        <strong>Passos</strong>
-        <span className="espaco" />
-        <span className="discreto">
-          {feitos}/{itens.length}
+        <span>
+          {rodando
+            ? `${feitos} de ${itens.length} ${itens.length === 1 ? 'passo' : 'passos'}`
+            : `${itens.length} ${itens.length === 1 ? 'passo' : 'passos'}`}
+          {tempo ? ` · ${tempo}` : ''}
         </span>
         <Icone nome={aberto ? 'baixo' : 'direita'} tamanho={14} />
       </button>
@@ -228,7 +232,7 @@ export function Bolha({
     >
       {canal && !minha && (
         <span className="msg-avatar">
-          {!agrupada && <AvatarAutor tipo={m.autorTipo} id={m.autorId} tamanho={30} />}
+          {!agrupada && <AvatarAutor tipo={m.autorTipo} id={m.autorId} tamanho={36} />}
         </span>
       )}
       <div className="msg-coluna">
@@ -238,9 +242,6 @@ export function Bolha({
           </span>
         )}
         {canal && minha && !agrupada && null}
-        {passos.map((p, i) =>
-          p.tipo === 'passos' ? <CartaoPassos key={`p${i}`} itens={p.itens} aberto={comoFizAberto} /> : null,
-        )}
         {temBolha && (
           <div className="bolha">
             {m.texto.trim() && <Texto texto={m.texto} nomes={primeiro ? [primeiro] : []} />}
@@ -248,6 +249,10 @@ export function Bolha({
           </div>
         )}
         {fora}
+        {/* como fez: depois do que disse, numa linha que abre */}
+        {passos.map((p, i) =>
+          p.tipo === 'passos' ? <CartaoPassos key={`p${i}`} itens={p.itens} aberto={comoFizAberto} /> : null,
+        )}
         {abreThread && m.respostas ? (
           <button type="button" className="msg-respostas" onClick={() => abreThread(m.id)}>
             <Icone nome="conversa" tamanho={13} /> {m.respostas}{' '}

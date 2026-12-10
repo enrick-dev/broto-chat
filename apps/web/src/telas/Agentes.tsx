@@ -6,6 +6,7 @@ import { useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, COR_HEX, ESTADO_INFO, Etiqueta } from '../ui/base'
 import { Icone } from '../ui/Icone'
+import { nomeDoModelo } from '../ui/Modelo'
 
 const FILTROS: [string, string, (a: Agente, pendentes: Set<string>) => boolean][] = [
   ['todos', 'Todos', () => true],
@@ -103,20 +104,23 @@ export function Agentes({ novoAgente }: { novoAgente: () => void }) {
                 <div className="linha">
                   <strong>{a.nome}</strong>
                   <span className="espaco" />
-                  {pend ? (
+                  {pend && (
                     <Etiqueta papel="atencao" icone="cadeado">
                       seu ok
                     </Etiqueta>
-                  ) : (
-                    <span className={`ponto-estado papel-fundo-${info.papel}`} title={info.texto} />
                   )}
                 </div>
                 <span className="discreto">{a.funcao || 'Agente'}</span>
                 <span className={`galeria-agora papel-texto-${pend ? 'atencao' : info.papel}`}>{linha}</span>
                 <span className="galeria-cerebro">
                   <Icone nome="ia" tamanho={12} />
-                  {a.provedor === 'demo' ? 'demonstração' : a.modelo}
-                  {a.reserva ? <span className="discreto"> · reserva {a.reserva.modelo}</span> : null}
+                  {nomeDoModelo(a.provedor, a.modelo)}
+                  {a.reserva ? (
+                    <span className="discreto">
+                      {' '}
+                      · reserva {nomeDoModelo(a.reserva.provedor, a.reserva.modelo)}
+                    </span>
+                  ) : null}
                 </span>
               </div>
               <div className="galeria-acoes">

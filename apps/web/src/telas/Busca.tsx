@@ -30,6 +30,7 @@ export function Busca({ fecha }: { fecha: () => void }) {
       chave: string
       rotulo: string
       sub: string
+      grupo: string
       icone: React.ReactNode
       faz: () => void | Promise<void>
     }[] = []
@@ -43,6 +44,7 @@ export function Busca({ fecha }: { fecha: () => void }) {
         .trim()
       r.push({
         chave: 'pedir',
+        grupo: 'Pedir',
         rotulo: `Pedir a ${pedidoPara.nome}: “${texto}”`,
         sub: 'envia na conversa direta',
         icone: <Broto cor={pedidoPara.cor} expressao={pedidoPara.expressao} tamanho={22} />,
@@ -59,6 +61,7 @@ export function Busca({ fecha }: { fecha: () => void }) {
       if (t && !a.nome.toLowerCase().includes(t) && !a.funcao.toLowerCase().includes(t)) continue
       r.push({
         chave: `a${a.id}`,
+        grupo: 'Conversas',
         rotulo: a.nome,
         sub: `conversa · ${a.funcao}`,
         icone: <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={22} />,
@@ -72,6 +75,7 @@ export function Busca({ fecha }: { fecha: () => void }) {
       if (t && !c.nome.includes(t)) continue
       r.push({
         chave: `c${c.id}`,
+        grupo: 'Conversas',
         rotulo: `#${c.nome}`,
         sub: 'canal',
         icone: <Icone nome="hash" tamanho={18} />,
@@ -82,6 +86,7 @@ export function Busca({ fecha }: { fecha: () => void }) {
       if (t && !`${h.nome} ${h.titulo}`.toLowerCase().includes(t.replace(/^\//, ''))) continue
       r.push({
         chave: `h${h.id}`,
+        grupo: 'Biblioteca',
         rotulo: `/${h.nome}`,
         sub: `habilidade · ${h.titulo}`,
         icone: <Icone nome="raio" tamanho={18} />,
@@ -92,36 +97,70 @@ export function Busca({ fecha }: { fecha: () => void }) {
       if (!t || !`${p.titulo} ${p.corpo}`.toLowerCase().includes(t)) continue
       r.push({
         chave: `w${p.id}`,
+        grupo: 'Biblioteca',
         rotulo: p.titulo,
         sub: 'wiki',
         icone: <Icone nome="biblioteca" tamanho={18} />,
         faz: () => vai(`/w/${ws}/biblioteca/wiki/${p.id}`),
       })
     }
-    const paginas: [string, string, string][] = [
-      ['Agentes', '/agentes', 'grade'],
-      ['Trabalho', '/trabalho', 'trabalho'],
-      ['Tarefas', '/trabalho/tarefas', 'trabalho'],
-      ['Rotinas', '/trabalho/rotinas', 'relogio'],
-      ['Biblioteca', '/biblioteca', 'biblioteca'],
-      ['Habilidades', '/biblioteca/habilidades', 'raio'],
-      ['Wiki do time', '/biblioteca/wiki', 'biblioteca'],
-      ['Loja', '/loja', 'loja'],
-      ['Uso e custo', '/ajustes/uso', 'ia'],
-      ['Provedores de IA', '/ajustes/provedores', 'ia'],
-      ['Configurações', '/ajustes', 'ajustes'],
+    const paginas: [string, string, string, string][] = [
+      ['Caixa de entrada', '/caixa', 'caixa', 'página'],
+      ['Agentes', '/agentes', 'bot', 'página'],
+      ['Trabalho', '/trabalho', 'tarefas', 'página'],
+      ['Tarefas', '/trabalho/tarefas', 'trabalho', 'página'],
+      ['Rotinas', '/trabalho/rotinas', 'relogio', 'página'],
+      ['Biblioteca', '/biblioteca', 'biblioteca', 'página'],
+      ['Habilidades', '/biblioteca/habilidades', 'raio', 'página'],
+      ['Wiki do time', '/biblioteca/wiki', 'wiki', 'página'],
+      ['Loja', '/loja', 'loja', 'página'],
+      ['Uso e custo', '/uso', 'grafico', 'página'],
+      ['Novo agente', '/novo', 'mais', 'ação'],
+      ['Conectar um app', '/loja/apps', 'tomada', 'ação'],
+      ['Configurações', '/ajustes', 'ajustes', 'configurações'],
+      ['Provedores de IA', '/ajustes/provedores', 'ia', 'configurações'],
+      ['Apps conectados', '/ajustes/apps', 'tomada', 'configurações'],
+      ['Máquinas', '/ajustes/maquinas', 'computador', 'configurações'],
+      ['Cofre', '/ajustes/cofre', 'cadeado', 'configurações'],
+      ['Pessoas do time', '/ajustes/pessoas', 'pessoas', 'configurações'],
+      ['Auditoria', '/ajustes/auditoria', 'historico', 'configurações'],
     ]
-    for (const [n, c, i] of paginas) {
+    for (const [n, c, i, sub] of paginas) {
       if (t && !n.toLowerCase().includes(t)) continue
       r.push({
         chave: c,
+        grupo: 'Ir para',
         rotulo: n,
-        sub: 'página',
+        sub,
         icone: <Icone nome={i} tamanho={18} />,
         faz: () => vai(`/w/${ws}${c}`),
       })
     }
-    return r.slice(0, 9)
+    // qualquer texto que não achou nada vira um pedido ao agente principal
+    const principal =
+      painel.agentes.find((a) => a.id === painel.workspace.ajustes.principalId) ?? painel.agentes[0]
+    if (t && !pedidoPara && principal && t.length > 3) {
+      r.push({
+        chave: 'pedir-principal',
+        grupo: 'Pedir',
+        rotulo: `Pedir a ${principal.nome}: “${q.trim()}”`,
+        sub: 'envia na conversa direta',
+        icone: <Broto cor={principal.cor} expressao={principal.expressao} tamanho={22} />,
+        faz: async () => {
+          const c =
+            painel.conversas.find((x) => x.agenteId === principal.id) ??
+            (await api.conversaCom(ws, principal.id))
+          await api.envia(ws, c.id, q.trim())
+          vai(`/w/${ws}/c/${c.id}`)
+        },
+      })
+    }
+    // sem busca: as conversas e as páginas; com busca: o que achou, por grupo
+    const limite: Record<string, number> = t
+      ? { Pedir: 2, Conversas: 6, Biblioteca: 5, 'Ir para': 6 }
+      : { Conversas: 6, 'Ir para': 7, Biblioteca: 0 }
+    const ordem = ['Pedir', 'Conversas', 'Ir para', 'Biblioteca']
+    return ordem.flatMap((g) => r.filter((x) => x.grupo === g).slice(0, limite[g] ?? 0))
   }, [painel, q, ws, wiki])
 
   const escolhe = async (i: number) => {
@@ -167,6 +206,7 @@ export function Busca({ fecha }: { fecha: () => void }) {
         <ul>
           {opcoes.map((o, i) => (
             <li key={o.chave}>
+              {o.grupo !== opcoes[i - 1]?.grupo && <p className="busca-grupo">{o.grupo}</p>}
               <button
                 type="button"
                 className={i === sel ? 'sel' : ''}

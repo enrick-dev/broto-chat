@@ -2,6 +2,7 @@ import { type AppCatalogo, CATALOGO_APPS, type Conexao } from '@broto/tipos'
 import { type FormEvent, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, type Ligacao, type NovaConexao } from '../api'
+import { vai } from '../rota'
 import { useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, BotaoIcone, Campo, Etiqueta, Interruptor, type Papel, quando, Segmentado } from '../ui/base'
@@ -449,16 +450,24 @@ export function AppsSecao() {
   return (
     <>
       <header className="ajustes-topo">
-        <h2>Apps</h2>
-        <Botao tipo="principal" pequeno icone="mais" onClick={() => setConectar('mcp')}>
-          MCP próprio
-        </Botao>
+        <h2>Apps conectados</h2>
+        <p>
+          As ferramentas de cada app viram ferramentas dos agentes que você escolher. O que só lê roda direto;
+          o que muda algo pede o seu ok.
+        </p>
+        <span className="linha">
+          <Botao pequeno tipo="fantasma" icone="mais" onClick={() => setConectar('mcp')}>
+            MCP próprio
+          </Botao>
+          <Botao pequeno tipo="principal" icone="loja" onClick={() => vai(`/w/${ws}/loja/apps`)}>
+            Conectar um app
+          </Botao>
+        </span>
       </header>
       {aviso && <p className={`papel-texto-${aviso.papel} margem-baixo`}>{aviso.texto}</p>}
-      <p className="discreto margem-baixo">
-        Apps entram por MCP: as ferramentas deles viram ferramentas dos agentes que você escolher. O que só lê
-        roda direto; o que muda algo pede o seu ok.
-      </p>
+      {conexoes.length === 0 && (
+        <p className="discreto margem-baixo">Nenhum app conectado ainda. Escolha um na Loja.</p>
+      )}
       {conexoes.length > 0 && (
         <div className="cartao lista-ajustes margem-baixo">
           {conexoes.map((c) => {
@@ -527,7 +536,6 @@ export function AppsSecao() {
           })}
         </div>
       )}
-      <CatalogoApps conectar={setConectar} />
       {conectar && <ConectarApp app={conectar} fecha={() => setConectar(null)} />}
     </>
   )

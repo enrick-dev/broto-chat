@@ -11,12 +11,20 @@ const ESFORCO: [Esforco, string][] = [
 ]
 
 /** Nome curto de um modelo para caber na barra: claude-sonnet-5-5 → Sonnet 5.5. */
-export function nomeDoModelo(provedor: Provedor, modelo: string) {
+export function nomeDoModelo(provedor: Provedor | string, modelo: string) {
   if (provedor === 'demo') return 'Demonstração'
   if (provedor === 'claude-code') return 'Claude Code'
   const m = modelo.match(/^claude-([a-z]+)-(\d+)-(\d+)/)
   if (m) return `${(m[1] ?? '').charAt(0).toUpperCase()}${(m[1] ?? '').slice(1)} ${m[2]}.${m[3]}`
-  return modelo.replace(/^gpt-/, 'GPT-')
+  const gpt = modelo.match(/^gpt-([\d.o]+)(?:-(.+))?$/)
+  if (gpt) return `GPT-${gpt[1]}${gpt[2] ? ` ${gpt[2]}` : ''}`
+  // modelos locais (Ollama): qwen2.5:7b → Qwen 2.5 7B
+  const local = modelo.match(/^([a-z]+)([\d.]*)(?::(\w+))?/i)
+  if (local) {
+    const nome = `${(local[1] ?? '').charAt(0).toUpperCase()}${(local[1] ?? '').slice(1)}`
+    return [nome, local[2], local[3]?.toUpperCase()].filter(Boolean).join(' ')
+  }
+  return modelo
 }
 
 /** O cérebro do agente na barra de cima: modelo e esforço, trocados ali mesmo. */

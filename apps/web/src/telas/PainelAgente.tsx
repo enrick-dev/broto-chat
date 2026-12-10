@@ -1,19 +1,25 @@
-import { CORES_BROTO, type Conversa as Conv, NOME_EXPRESSAO, type Participante } from '@broto/tipos'
+import {
+  CORES_BROTO,
+  type Conversa as Conv,
+  type Execucao,
+  NOME_EXPRESSAO,
+  type Participante,
+} from '@broto/tipos'
 import { type ReactNode, useEffect, useState } from 'react'
 import { type Arquivo, api, type RotinaD } from '../api'
 import { vai } from '../rota'
 import { ouveAvisos, useEstado } from '../store'
 import { Broto, EscolheExpressao, reage } from '../ui/Broto'
-import { ESTADO_INFO, iniciais } from '../ui/base'
+import { ESTADO_INFO, iniciais, quando } from '../ui/base'
 import { Icone } from '../ui/Icone'
-import { ModeloAgente } from '../ui/Modelo'
+import { ModeloAgente, nomeDoModelo } from '../ui/Modelo'
 import { AcessoAba, Cerebro, Computador, MemoriaAba, RotinasDoAgente } from './Agente'
 import { ComputadorDoAgente, MiniaturaTela } from './Maquinas'
 
 type Sub = 'raiz' | 'aparencia' | 'cerebro' | 'acesso' | 'memoria' | 'rotinas' | 'computador'
 
 const TITULOS: Record<Sub, string> = {
-  raiz: 'Ajustes',
+  raiz: 'Agente',
   aparencia: 'Aparência',
   cerebro: 'Cérebro',
   acesso: 'Permissões',
@@ -68,9 +74,11 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
   const [funcao, setFuncao] = useState(agente?.funcao ?? '')
   const [instrucoes, setInstrucoes] = useState(agente?.instrucoes ?? '')
   const [rotinas, setRotinas] = useState<RotinaD[]>([])
+  const [recentes, setRecentes] = useState<Execucao[]>([])
   const [arquivos, setArquivos] = useState<Arquivo[] | null>(null)
   const [memorias, setMemorias] = useState(0)
   const [salvo, setSalvo] = useState('')
+  const [previaExpr, setPreviaExpr] = useState<string | null>(null)
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: os campos seguem o agente quando ele muda de fora
   useEffect(() => {
@@ -84,7 +92,10 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
     const carrega = () => {
       api
         .agente(ws, agenteId)
-        .then((d) => setRotinas(d.rotinas))
+        .then((d) => {
+          setRotinas(d.rotinas)
+          setRecentes(d.execucoes.slice(0, 3))
+        })
         .catch(() => {})
       api
         .arquivos(ws, agenteId)
@@ -162,21 +173,47 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
                   estado={agente.estado}
                   expressao={agente.expressao}
                   agenteId={agente.id}
-                  tamanho={88}
+                  tamanho={128}
                   seguir
                   interativo
                 />
                 <span className="lapis">
-                  <Icone nome="lapis" tamanho={11} />
+                  <Icone nome="lapis" tamanho={12} />
                 </span>
               </button>
+              <strong className="painel-nome">{agente.nome}</strong>
+              <span className="discreto">{agente.funcao || 'Agente'}</span>
               <span className={`selo-estado papel-texto-${info.papel}`}>
-                <span className="ponto-selo" /> {info.texto}
-                {agente.atividade && agente.estado !== 'parado' ? ` · ${agente.atividade}` : ''}
+                <span className="ponto-selo" />
+                {info.texto}
               </span>
+              {agente.atividade && agente.estado !== 'parado' && (
+                <span className="painel-atividade">{agente.atividade}</span>
+              )}
             </div>
 
             <MiniaturaTela agente={agente} abre={() => setSub('computador')} />
+
+            {recentes.length > 0 && (
+              <>
+                <p className="painel-grupo-titulo">Trabalho recente</p>
+                <ul className="painel-recentes">
+                  {recentes.map((e) => (
+                    <li key={e.id}>
+                      <Icone
+                        nome={e.estado === 'pronta' ? 'feito' : e.estado === 'falhou' ? 'falhou' : 'relogio'}
+                        tamanho={15}
+                        className={`papel-texto-${e.estado === 'falhou' ? 'erro' : e.estado === 'esperando' ? 'atencao' : 'neutro'}`}
+                      />
+                      <span className="painel-recente-titulo">{e.titulo}</span>
+                      <span className="discreto pequeno">{quando(e.atualizadoEm)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+
+            <p className="painel-grupo-titulo">Sobre</p>
 
             <label className="campo-painel">
               <span>Nome {salvo === 'nome' && <em className="salvo">salvo</em>}</span>
@@ -216,7 +253,11 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
               <Linha
                 icone="ia"
                 rotulo="Reserva e esforço"
-                valor={agente.reserva ? agente.reserva.modelo : 'sem reserva'}
+                valor={
+                  agente.reserva
+                    ? nomeDoModelo(agente.reserva.provedor, agente.reserva.modelo)
+                    : 'sem reserva'
+                }
                 onClick={() => setSub('cerebro')}
               />
             </div>
@@ -276,9 +317,9 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
             <div className="aparencia-previa">
               <Broto
                 cor={agente.cor}
-                expressao={agente.expressao}
+                expressao={previaExpr ?? agente.expressao}
                 agenteId={agente.id}
-                tamanho={110}
+                tamanho={128}
                 seguir
                 interativo
               />
@@ -297,13 +338,14 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
                     reage(agente.id, 'swirl')
                   }}
                 >
-                  <Broto cor={c} tamanho={26} />
+                  <span className={`ponto-cor cor-${c}`} />
                 </button>
               ))}
             </fieldset>
             <p className="painel-grupo-titulo">Personalidade</p>
             <EscolheExpressao
               cor={agente.cor}
+              previa={setPreviaExpr}
               valor={agente.expressao}
               muda={(e) => {
                 salva({ expressao: e }, 'expressao')
@@ -333,6 +375,7 @@ export function PainelCanal({ conversa, participantes }: { conversa: Conv; parti
   const ws = useEstado((e) => e.ws) as string
   const painel = useEstado((e) => e.painel)
   const [adiciona, setAdiciona] = useState(false)
+  const [tirar, setTirar] = useState<string | null>(null)
   if (!painel) return null
   const agentes = participantes
     .filter((p) => p.tipo === 'agente')
@@ -362,16 +405,27 @@ export function PainelCanal({ conversa, participantes }: { conversa: Conv; parti
         <div className="painel-grupo">
           {agentes.map((a) => (
             <div key={a.id} className="painel-linha">
-              <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={22} />
+              <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={30} />
               <span className="linha-rotulo">{a.nome}</span>
               <span className={`linha-valor papel-texto-${ESTADO_INFO[a.estado].papel}`}>
                 {ESTADO_INFO[a.estado].texto}
               </span>
+              {/* tirar do canal: aparece ao passar o mouse e pede um segundo clique */}
               <button
                 type="button"
-                className="botao-icone"
-                aria-label={`Tirar ${a.nome} do canal`}
-                onClick={() => api.participante(ws, conversa.id, { tipo: 'agente', id: a.id, remover: true })}
+                className={`botao-icone so-no-hover ${tirar === a.id ? 'perigo visivel' : ''}`}
+                aria-label={
+                  tirar === a.id ? `Confirmar: tirar ${a.nome} do canal` : `Tirar ${a.nome} do canal`
+                }
+                title={tirar === a.id ? 'Clique de novo para tirar do canal' : 'Tirar do canal'}
+                onClick={() => {
+                  if (tirar !== a.id) {
+                    setTirar(a.id)
+                    setTimeout(() => setTirar((x) => (x === a.id ? null : x)), 3000)
+                    return
+                  }
+                  api.participante(ws, conversa.id, { tipo: 'agente', id: a.id, remover: true })
+                }}
               >
                 <Icone nome="x" tamanho={14} />
               </button>

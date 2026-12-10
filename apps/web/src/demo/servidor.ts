@@ -1672,6 +1672,64 @@ function semeia() {
     null,
   )
   custos.criadoEm = t0 - 1 * DIA - 5 * HORA
+  // mais entregas de dias anteriores, para a Biblioteca ter o que o time produziu de verdade
+  const antigas: [Agente, string, string, string, number][] = [
+    [
+      ana,
+      'pesquisa/concorrentes.md',
+      'Radar de concorrentes',
+      '# Radar de concorrentes\n\nGerenciador Local, agentes.chat e Coucou: preços, apps e o que cada um faz melhor.\n',
+      2,
+    ],
+    [
+      ana,
+      'pesquisa/precos.csv',
+      'Preços dos concorrentes',
+      'produto,plano,preco\nGerenciador Local,Pro,20\nagentes.chat,Time,15\n',
+      3,
+    ],
+    [
+      teo,
+      'notas/arquitetura-maquinas.md',
+      'Como as máquinas ligam',
+      '# Máquinas\n\nA máquina liga para o servidor por WebSocket.\n',
+      4,
+    ],
+    [teo, 'scripts/limpa-cache.sh', 'Script para limpar o cache', '#!/bin/sh\nrm -rf .cache\n', 5],
+    [
+      bia,
+      'qa/roteiro-celular.md',
+      'Roteiro de testes no celular',
+      '# Roteiro\n\n1. Abrir a conversa\n2. Mandar uma mensagem com o teclado aberto\n',
+      6,
+    ],
+    [
+      lia,
+      'atas/reuniao-produto.md',
+      'Ata da reunião de produto',
+      '# Ata\n\nDecidimos fechar o beta na sexta.\n',
+      7,
+    ],
+    [
+      max,
+      'vendas/proposta-acme.md',
+      'Proposta para a Acme',
+      '# Proposta\n\nPlano Time para 12 pessoas.\n',
+      9,
+    ],
+    [
+      rui,
+      'financeiro/assinaturas.csv',
+      'Assinaturas do mês',
+      'servico,valor\nAnthropic,320\nOpenAI,85\n',
+      11,
+    ],
+  ]
+  for (const [a, caminho, titulo, conteudo, dias] of antigas) {
+    const en = criaEntrega(a, caminho, titulo, conteudo, null)
+    en.criadoEm = t0 - dias * DIA - 3 * HORA
+  }
+  entregas.sort((x, y) => Number(y.fixada) - Number(x.fixada) || y.criadoEm - x.criadoEm)
   m(
     geral.id,
     rui,

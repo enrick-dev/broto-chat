@@ -1,21 +1,20 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
 import { casa, vai } from './rota'
-import { fechaWorkspace, muda, useEstado } from './store'
+import { fechaWorkspace, muda, ouveAvisos, useEstado } from './store'
 import { Agente } from './telas/Agente'
 import { Agentes } from './telas/Agentes'
-import { Ajustes } from './telas/Ajustes'
-import { Aprovar } from './telas/Aprovar'
+import { Ajustes, Uso } from './telas/Ajustes'
 import { Atalhos } from './telas/Atalhos'
 import { Biblioteca } from './telas/Biblioteca'
 import { Busca } from './telas/Busca'
-import { Caixa, naoVistos } from './telas/Caixa'
+import { Caixa, naoVistos, pedeVoce } from './telas/Caixa'
 import { Conversa } from './telas/Conversa'
 import { Inicio } from './telas/Inicio'
 import { Loja } from './telas/Loja'
 import { NovoAgente } from './telas/NovoAgente'
 import { Trabalho } from './telas/Trabalho'
-import { Broto } from './ui/Broto'
+import { Broto, reage } from './ui/Broto'
 import { iniciais } from './ui/base'
 import { Icone } from './ui/Icone'
 import { ListaLateral } from './ui/Lista'
@@ -51,7 +50,11 @@ export function Casca({ caminho }: { caminho: string }) {
   const painel = useEstado((e) => e.painel)
   const conta = useEstado((e) => e.conta)
   const execucoes = useEstado((e) => e.execucoes)
-  const caixaNova = naoVistos(useEstado((e) => e.caixa))
+  const caixa = useEstado((e) => e.caixa)
+  const aprovacoesPendentes = useEstado((e) => e.painel?.aprovacoes.length ?? 0)
+  // um número só em todo o app: o que pede você (aprovações e revisões); o resto é só um ponto
+  const pede = pedeVoce(caixa, aprovacoesPendentes)
+  const caixaNova = naoVistos(caixa) > pede
   const ws0 = painel?.workspace.id ?? ''
   const [compacta, setCompacta] = usePreferencia('lista-compacta', false)
   // o painel do agente fica aberto no computador e fechado no celular, cada um com sua escolha
@@ -65,6 +68,7 @@ export function Casca({ caminho }: { caminho: string }) {
   const [busca, setBusca] = useState(false)
   const [listaCelular, setListaCelular] = useState(false)
   const [menuConta, setMenuConta] = useState(false)
+  const [maisAberto, setMaisAberto] = useState(false)
 
   const base = `/w/${ws0}`
   const rota = caminho.slice(base.length) || '/'
@@ -75,6 +79,17 @@ export function Casca({ caminho }: { caminho: string }) {
   useEffect(() => {
     if (conversaAberta && !abas.includes(conversaAberta)) setAbas((a) => [...a, conversaAberta].slice(-8))
   }, [conversaAberta])
+
+  // os Brotos comemoram quando terminam um trabalho ou quando você deixa seguir
+  useEffect(
+    () =>
+      ouveAvisos((a) => {
+        if (a.tipo === 'execucao' && a.execucao.estado === 'pronta') reage(a.execucao.agenteId, 'heureux')
+        if (a.tipo === 'aprovacao' && a.aprovacao.estado === 'aprovada')
+          reage(a.aprovacao.agenteId, 'heureux')
+      }),
+    [],
+  )
 
   useEffect(() => {
     const atalho = (e: KeyboardEvent) => {
@@ -128,10 +143,17 @@ export function Casca({ caminho }: { caminho: string }) {
     if (p) return <Loja aba={p.aba ?? 'agentes'} novoAgente={(m) => novoAgente(m)} />
     p = casa('/trabalho', rota) ?? casa('/trabalho/:aba', rota)
     if (p) return <Trabalho aba={p.aba ?? 'agora'} />
+    if (rota === '/uso' || rota === '/ajustes/uso')
+      return (
+        <div className="pagina">
+          <div className="pagina-coluna media">
+            <Uso />
+          </div>
+        </div>
+      )
     p = casa('/ajustes', rota) ?? casa('/ajustes/:secao', rota)
     if (p) return <Ajustes secao={p.secao ?? 'geral'} />
-    if (rota === '/aprovar') return <Aprovar />
-    if (rota === '/caixa') return <Caixa />
+    if (rota === '/caixa' || rota === '/aprovar') return <Caixa />
     return <Inicio novoAgente={() => novoAgente()} />
   })()
 
@@ -147,18 +169,19 @@ export function Casca({ caminho }: { caminho: string }) {
             ? 'loja'
             : rota.startsWith('/trabalho')
               ? 'trabalho'
-              : rota.startsWith('/ajustes/uso')
+              : rota === '/uso' || rota.startsWith('/ajustes/uso')
                 ? 'uso'
                 : rota.startsWith('/ajustes')
                   ? 'ajustes'
                   : rota === '/caixa' || rota === '/aprovar'
                     ? 'caixa'
                     : 'inicio'
-  // a lista de conversas acompanha as telas de conversa; as outras páginas têm navegação própria
-  const comLista = pagina === 'conversa' || pagina === 'inicio' || pagina === 'novo'
+  // a lista de conversas fica sempre ao lado, como num app de mensagens; só as Configurações têm
+  // navegação própria no lugar dela
+  const comLista = pagina !== 'ajustes'
 
   // o Broto da moldura resume o time: esperando seu ok, trabalhando, ou dormindo de madrugada
-  const pendentes = painel.aprovacoes.length
+  const pendentes = pede
   const rodando = Object.values(execucoes).some((x) => x.estado === 'rodando' || x.estado === 'na_fila')
   const hora = new Date().getHours()
   const estadoTime = pendentes
@@ -194,18 +217,6 @@ export function Casca({ caminho }: { caminho: string }) {
       const outra = resto.at(-1)
       ir(outra ? `/c/${outra}` : '')
     }
-  }
-
-  const TITULO_PAGINA: Record<string, [string, string]> = {
-    inicio: ['Início', 'inicio'],
-    novo: ['Novo agente', 'mais'],
-    agentes: ['Agentes', 'grade'],
-    biblioteca: ['Biblioteca', 'pilha'],
-    loja: ['Loja', 'loja'],
-    trabalho: ['Trabalho', 'tarefas'],
-    uso: ['Uso e custo', 'grafico'],
-    ajustes: ['Configurações', 'ajustes'],
-    caixa: ['Caixa de entrada', 'caixa'],
   }
 
   return (
@@ -261,14 +272,6 @@ export function Casca({ caminho }: { caminho: string }) {
                 </div>
               )
             })}
-          {pagina !== 'conversa' && (
-            <div className="aba-topo sel aba-pagina">
-              <span className="aba-topo-abre">
-                <Icone nome={TITULO_PAGINA[pagina]?.[1] ?? 'grade'} tamanho={14} />
-                <span className="aba-topo-nome">{TITULO_PAGINA[pagina]?.[0]}</span>
-              </span>
-            </div>
-          )}
           <button
             type="button"
             className="topo-botao"
@@ -296,13 +299,20 @@ export function Casca({ caminho }: { caminho: string }) {
       </header>
 
       <nav className="app-trilho" aria-label="Páginas">
-        <ItemTrilho icone="bot" rotulo="Conversas" ativo={pagina === 'conversa'} onClick={abreConversas} />
+        <ItemTrilho
+          icone="conversa"
+          rotulo="Conversas"
+          ativo={pagina === 'conversa'}
+          onClick={abreConversas}
+        />
         <ItemTrilho icone="inicio" rotulo="Início" ativo={pagina === 'inicio'} onClick={() => ir('')} />
         <ItemTrilho
           icone="caixa"
-          rotulo={largo ? 'Caixa de entrada' : 'Caixa'}
+          rotulo="Caixa"
+          titulo="Caixa de entrada"
           ativo={pagina === 'caixa'}
-          contador={caixaNova}
+          contador={pede}
+          vivo={caixaNova}
           onClick={() => ir('/caixa')}
         />
         <ItemTrilho
@@ -311,25 +321,27 @@ export function Casca({ caminho }: { caminho: string }) {
           ativo={pagina === 'trabalho'}
           vivo={rodando}
           onClick={() => ir('/trabalho')}
-        />
-        <ItemTrilho
-          icone="grade"
-          rotulo="Agentes"
-          ativo={pagina === 'agentes'}
-          onClick={() => ir('/agentes')}
           so="largo"
         />
         <ItemTrilho
-          icone="pilha"
+          icone="bot"
+          rotulo="Agentes"
+          ativo={pagina === 'agentes'}
+          onClick={() => ir('/agentes')}
+        />
+        <ItemTrilho
+          icone="biblioteca"
           rotulo="Biblioteca"
           ativo={pagina === 'biblioteca'}
           onClick={() => ir('/biblioteca')}
+          so="largo"
         />
         <ItemTrilho
           icone="grafico"
-          rotulo="Uso e custo"
+          rotulo="Uso"
+          titulo="Uso e custo"
           ativo={pagina === 'uso'}
-          onClick={() => ir('/ajustes/uso')}
+          onClick={() => ir('/uso')}
           so="largo"
         />
         <span className="trilho-espaco" />
@@ -342,14 +354,16 @@ export function Casca({ caminho }: { caminho: string }) {
         />
         <ItemTrilho
           icone="ajuda"
-          rotulo="Atalhos (⌘/)"
+          rotulo="Ajuda"
+          titulo="Atalhos e ajuda (⌘/)"
           ativo={false}
           onClick={() => setAtalhos(true)}
           so="largo"
         />
         <ItemTrilho
           icone="ajustes"
-          rotulo="Configurações"
+          rotulo="Ajustes"
+          titulo="Configurações"
           ativo={pagina === 'ajustes'}
           onClick={() => ir('/ajustes')}
           so="largo"
@@ -372,23 +386,22 @@ export function Casca({ caminho }: { caminho: string }) {
                   {conta.pessoa.nome} · {conta.pessoa.email}
                 </span>
               </p>
+              <p className="menu-estado">
+                <Broto cor="ouro" estado={estadoTime} tamanho={22} />
+                {pede
+                  ? `${pede} ${pede === 1 ? 'coisa espera' : 'coisas esperam'} você`
+                  : rodando
+                    ? 'O time está trabalhando'
+                    : 'Tudo em dia'}
+              </p>
               <button
                 type="button"
                 onClick={() => {
                   setMenuConta(false)
-                  ir('/ajustes')
+                  ir('/ajustes/pessoas')
                 }}
               >
-                <Icone nome="ajustes" tamanho={15} /> Configurações
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuConta(false)
-                  setAtalhos(true)
-                }}
-              >
-                <Icone nome="teclado" tamanho={15} /> Atalhos <kbd className="menu-kbd">⌘/</kbd>
+                <Icone nome="pessoas" tamanho={15} /> Pessoas do time
               </button>
               <button
                 type="button"
@@ -407,13 +420,53 @@ export function Casca({ caminho }: { caminho: string }) {
         </div>
         <button
           type="button"
-          className="trilho-item so-celular"
-          aria-label="Sua conta"
-          onClick={() => ir('/ajustes')}
+          className={`trilho-item so-celular ${maisAberto ? 'ativo' : ''}`}
+          aria-label="Mais páginas"
+          aria-expanded={maisAberto}
+          onClick={() => setMaisAberto((v) => !v)}
         >
-          <span className="avatar-pessoa pequeno">{iniciais(conta.pessoa.nome)}</span>
+          <Icone nome="pontos" tamanho={19} />
+          <span className="trilho-rotulo">Mais</span>
+          {rodando && <span className="trilho-vivo" />}
         </button>
       </nav>
+      {maisAberto && (
+        // biome-ignore lint/a11y/noStaticElementInteractions: tocar fora fecha; Esc também
+        <div
+          className="fundo-transparente"
+          onClick={() => setMaisAberto(false)}
+          onKeyDown={(e) => e.key === 'Escape' && setMaisAberto(false)}
+        >
+          <nav className="menu-mais" aria-label="Mais páginas">
+            {(
+              [
+                ['tarefas', 'Trabalho', '/trabalho'],
+                ['biblioteca', 'Biblioteca', '/biblioteca'],
+                ['loja', 'Loja', '/loja'],
+                ['grafico', 'Uso', '/uso'],
+                ['ajustes', 'Ajustes', '/ajustes'],
+                ['pessoas', 'Sua conta', '/ajustes/pessoas'],
+              ] as const
+            ).map(([icone, rotulo, rota]) => (
+              <button
+                key={rota}
+                type="button"
+                onClick={() => {
+                  setMaisAberto(false)
+                  ir(rota)
+                }}
+              >
+                {rota === '/ajustes/pessoas' ? (
+                  <span className="avatar-pessoa pequeno">{iniciais(conta.pessoa?.nome ?? '')}</span>
+                ) : (
+                  <Icone nome={icone} tamanho={20} />
+                )}
+                {rotulo}
+              </button>
+            ))}
+          </nav>
+        </div>
+      )}
 
       <div className="app-cartao">
         {comLista && (
@@ -442,9 +495,11 @@ function ItemTrilho({
   vivo,
   onClick,
   so,
+  titulo,
 }: {
   icone: string
   rotulo: string
+  titulo?: string
   ativo: boolean
   contador?: number
   vivo?: boolean
@@ -455,13 +510,13 @@ function ItemTrilho({
     <button
       type="button"
       className={`trilho-item ${ativo ? 'ativo' : ''} ${so === 'largo' ? 'so-largo' : ''}`}
-      aria-label={rotulo}
+      aria-label={titulo ?? rotulo}
       aria-current={ativo ? 'page' : undefined}
-      title={rotulo}
+      title={titulo ?? rotulo}
       onClick={onClick}
     >
       <Icone nome={icone} tamanho={19} />
-      <span className="trilho-rotulo">{rotulo.replace(/ \(.*\)$/, '')}</span>
+      <span className="trilho-rotulo">{rotulo}</span>
       {contador ? <span className="contador">{contador > 99 ? '99+' : contador}</span> : null}
       {vivo && !contador ? <span className="trilho-vivo" /> : null}
     </button>

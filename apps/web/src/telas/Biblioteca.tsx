@@ -6,7 +6,7 @@ import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, Campo, quando, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
-import { PaginaComNav, TopoSecao } from '../ui/Pagina'
+import { PaginaComAbas } from '../ui/Pagina'
 import { Wiki } from './Wiki'
 
 const ABAS: [string, string][] = [
@@ -23,26 +23,22 @@ export function Biblioteca({ aba, id }: { aba: string; id?: string | undefined }
     habilidades: ['Habilidades', 'Jeitos de fazer que o time salvou. Chame com /nome em qualquer conversa.'],
     wiki: ['Wiki', 'O que todo mundo precisa saber. Os agentes leem antes de perguntar.'],
   }
-  const [t, texto] = titulo[aba] ?? titulo.arquivos ?? ['', '']
+  const [, texto] = titulo[aba] ?? titulo.arquivos ?? ['', '']
   return (
-    <PaginaComNav
+    <PaginaComAbas
       titulo="Biblioteca"
+      texto={texto}
       atual={aba}
       ir={(k) => vai(`/w/${ws}/biblioteca/${k}`)}
       largura={aba === 'wiki' ? 'larga' : 'media'}
-      grupos={[
-        {
-          itens: ABAS.map(([k, r]) => ({
-            chave: k,
-            rotulo: r,
-            icone: k === 'arquivos' ? 'arquivo' : k === 'habilidades' ? 'raio' : 'wiki',
-          })),
-        },
-      ]}
+      abas={ABAS.map(([k, r]) => ({
+        chave: k,
+        rotulo: r,
+        icone: k === 'arquivos' ? 'arquivo' : k === 'habilidades' ? 'raio' : 'wiki',
+      }))}
     >
-      <TopoSecao titulo={t} texto={texto} />
       {aba === 'habilidades' ? <Habilidades /> : aba === 'wiki' ? <Wiki id={id} /> : <Arquivos />}
-    </PaginaComNav>
+    </PaginaComAbas>
   )
 }
 
@@ -52,6 +48,7 @@ function Arquivos() {
   const [lista, setLista] = useState<Entrega[] | null>(null)
   const [busca, setBusca] = useState('')
   const [agente, setAgente] = useState('')
+  const [tipo, setTipo] = useState('todos')
   useEffect(() => {
     const carrega = () =>
       api
@@ -68,9 +65,10 @@ function Arquivos() {
       (lista ?? []).filter(
         (e) =>
           (!agente || e.agenteId === agente) &&
+          (tipo === 'todos' || tipoDoFormato(e.formato) === tipo) &&
           (!busca || `${e.titulo} ${e.caminho}`.toLowerCase().includes(busca.toLowerCase())),
       ),
-    [lista, busca, agente],
+    [lista, busca, agente, tipo],
   )
   if (lista === null) return null
   if (lista.length === 0)
@@ -101,7 +99,7 @@ function Arquivos() {
           <span className="item-sub">
             {a ? (
               <>
-                <Broto cor={a.cor} expressao={a.expressao} tamanho={14} /> {a.nome}
+                <Broto cor={a.cor} expressao={a.expressao} tamanho={18} /> {a.nome}
               </>
             ) : (
               '—'
@@ -111,13 +109,13 @@ function Arquivos() {
         </span>
         <button
           type="button"
-          className={`botao-icone ${e.fixada ? 'ativo' : ''}`}
-          aria-label={e.fixada ? `Desafixar ${e.titulo}` : `Fixar ${e.titulo}`}
+          className={`botao botao-fantasma botao-p ${e.fixada ? 'ativo' : ''}`}
+          aria-label={e.fixada ? `Desafixar ${e.titulo}` : `Fixar ${e.titulo} no topo`}
           aria-pressed={e.fixada}
-          title={e.fixada ? 'Desafixar' : 'Fixar no topo'}
+          title={e.fixada ? 'Tirar do topo' : 'Fixar no topo'}
           onClick={() => fixa(e)}
         >
-          <Icone nome="fixar" tamanho={15} />
+          <Icone nome="fixar" tamanho={14} /> {e.fixada ? 'Fixado' : 'Fixar'}
         </button>
         <a
           className="botao botao-secundario botao-p"
@@ -149,6 +147,23 @@ function Arquivos() {
           ))}
         </select>
       </div>
+      <div className="filtros margem-baixo">
+        {TIPOS_ARQUIVO.map(([k, rotulo]) => {
+          const n = (lista ?? []).filter((e) => k === 'todos' || tipoDoFormato(e.formato) === k).length
+          if (!n && k !== 'todos') return null
+          return (
+            <button
+              key={k}
+              type="button"
+              className={`pilula ${tipo === k ? 'sel' : ''}`}
+              aria-pressed={tipo === k}
+              onClick={() => setTipo(k)}
+            >
+              {rotulo} <span className="discreto">{n}</span>
+            </button>
+          )
+        })}
+      </div>
       {fixadas.length > 0 && (
         <>
           <p className="secao-titulo">FIXADOS</p>
@@ -166,6 +181,25 @@ function Arquivos() {
   )
 }
 
+const TIPOS_ARQUIVO: [string, string][] = [
+  ['todos', 'Todos'],
+  ['documento', 'Documentos'],
+  ['planilha', 'Planilhas'],
+  ['codigo', 'Código'],
+  ['imagem', 'Imagens'],
+  ['outro', 'Outros'],
+]
+const tipoDoFormato = (f: string) =>
+  ['md', 'txt', 'pdf', 'docx', 'doc', 'html'].includes(f)
+    ? 'documento'
+    : ['csv', 'xlsx', 'xls', 'tsv'].includes(f)
+      ? 'planilha'
+      : ['ts', 'tsx', 'js', 'py', 'json', 'sh', 'sql', 'css'].includes(f)
+        ? 'codigo'
+        : ['png', 'jpg', 'jpeg', 'svg', 'gif', 'webp'].includes(f)
+          ? 'imagem'
+          : 'outro'
+
 const tamanhoLegivel = (b: number) =>
   b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`
 
@@ -174,6 +208,7 @@ function Habilidades() {
   const painel = useEstado((e) => e.painel)
   const [editando, setEditando] = useState<Habilidade | 'nova' | null>(null)
   const [aviso, setAviso] = useState('')
+  const [apagar, setApagar] = useState<string | null>(null)
   if (!painel) return null
   const habilidades = painel.habilidades
   const principal =
@@ -193,8 +228,7 @@ function Habilidades() {
     <section>
       <div className="linha margem-baixo">
         <p className="discreto">
-          Uma habilidade é um passo a passo salvo. Chame com <code>/nome</code> em qualquer conversa, use numa
-          rotina ou peça a um agente para salvar o que ele acabou de fazer.
+          Também dá para usar numa rotina ou pedir a um agente que salve o que acabou de fazer.
         </p>
         <span className="espaco" />
         <Botao tipo="fantasma" pequeno icone="loja" onClick={() => vai(`/w/${ws}/loja`)}>
@@ -236,13 +270,15 @@ function Habilidades() {
                   <span className="habilidade-icone">
                     <Icone nome="raio" tamanho={16} />
                   </span>
-                  <code className="habilidade-nome">/{h.nome}</code>
+                  <span className="item-textos">
+                    <strong>{h.titulo}</strong>
+                    <code className="habilidade-nome">/{h.nome}</code>
+                  </span>
                   <span className="espaco" />
                   <span className="discreto pequeno">
                     {h.usos} {h.usos === 1 ? 'uso' : 'usos'}
                   </span>
                 </div>
-                <strong>{h.titulo}</strong>
                 {h.descricao && <span className="discreto">{h.descricao}</span>}
                 <span className="discreto pequeno">
                   {dono ? (
@@ -263,9 +299,17 @@ function Habilidades() {
                   <span className="espaco" />
                   <button
                     type="button"
-                    className="botao-icone"
-                    aria-label={`Apagar /${h.nome}`}
-                    onClick={() => api.apagaHabilidade(ws, h.id)}
+                    className={`botao-icone ${apagar === h.id ? 'perigo' : ''}`}
+                    aria-label={apagar === h.id ? `Confirmar: apagar /${h.nome}` : `Apagar /${h.nome}`}
+                    title={apagar === h.id ? 'Clique de novo para apagar' : 'Apagar'}
+                    onClick={() => {
+                      if (apagar !== h.id) {
+                        setApagar(h.id)
+                        setTimeout(() => setApagar((x) => (x === h.id ? null : x)), 3000)
+                        return
+                      }
+                      api.apagaHabilidade(ws, h.id)
+                    }}
                   >
                     <Icone nome="lixo" tamanho={15} />
                   </button>

@@ -6,12 +6,20 @@ import { Broto } from '../ui/Broto'
 import { Botao, duracao, ESTADO_INFO, Etiqueta, hora, quando, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { CartaoAprovacao } from '../ui/pecas'
+import { pedeVoce } from './Caixa'
+
+/** A hora que a rotina mostra hoje: a da última vez, se já rodou hoje, senão a da próxima. */
+const momentoRotina = (r: { ultimaEm: number | null; proximaEm: number | null }) => {
+  const hoje = new Date().setHours(0, 0, 0, 0)
+  return (r.ultimaEm && r.ultimaEm >= hoje ? r.ultimaEm : r.proximaEm) ?? Number.MAX_SAFE_INTEGER
+}
 
 export function Inicio({ novoAgente }: { novoAgente: () => void }) {
   const ws = useEstado((e) => e.ws) as string
   const painel = useEstado((e) => e.painel)
   const conta = useEstado((e) => e.conta)
   const execucoes = useEstado((e) => e.execucoes)
+  const caixa = useEstado((e) => e.caixa)
   const [dados, setDados] = useState<DadosInicio | null>(null)
   const [pedido, setPedido] = useState('')
   const [para, setPara] = useState<string | null>(null)
@@ -41,7 +49,9 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
   const principal = agentes.find((a) => a.id === painel.workspace.ajustes.principalId)
   const alvo = agentes.find((a) => a.id === para) ?? principal ?? agentes[0]
   const atalhos = painel.habilidades.filter((x) => !x.agenteId).slice(0, 3)
-  const ativas = Object.values(execucoes)
+  // quem espera você aparece em "Precisa de você"; aqui só quem está de fato trabalhando
+  const ativas = Object.values(execucoes).filter((e) => e.estado !== 'esperando')
+  const nPede = pedeVoce(caixa, painel.aprovacoes.length)
   const primeiro = conta?.pessoa?.nome.split(' ')[0]
   const h = new Date().getHours()
   const saudacao = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'
@@ -62,12 +72,11 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
             {saudacao}, {primeiro}
           </h1>
           <p className="discreto">
-            {painel.aprovacoes.length > 0 && (
+            {nPede > 0 && (
               <>
-                <span className="papel-texto-atencao forte">
-                  {painel.aprovacoes.length}{' '}
-                  {painel.aprovacoes.length === 1 ? 'coisa esperando' : 'coisas esperando'} você
-                </span>
+                <button type="button" className="link-atencao" onClick={() => vai(`/w/${ws}/caixa`)}>
+                  {nPede} {nPede === 1 ? 'coisa esperando' : 'coisas esperando'} você
+                </button>
                 {' · '}
               </>
             )}
@@ -184,18 +193,11 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
             ) : (
               <div className="pilha">
                 {painel.aprovacoes.map((a) => (
-                  <div key={a.id}>
-                    <CartaoAprovacao aprovacao={a} />
-                    {a.conversaId && (
-                      <button
-                        type="button"
-                        className="link-botao pequeno"
-                        onClick={() => vai(`/w/${ws}/c/${a.conversaId}`)}
-                      >
-                        Ver na conversa
-                      </button>
-                    )}
-                  </div>
+                  <CartaoAprovacao
+                    key={a.id}
+                    aprovacao={a}
+                    abrir={a.conversaId ? () => vai(`/w/${ws}/c/${a.conversaId}`) : undefined}
+                  />
                 ))}
               </div>
             )}
@@ -246,7 +248,7 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
             <div className="cartao-topo">
               <h2>Trabalhando agora</h2>
               <button type="button" className="link-botao pequeno" onClick={() => vai(`/w/${ws}/trabalho`)}>
-                Abrir gerenciador
+                Ver tudo
               </button>
             </div>
             {ativas.length === 0 ? (
@@ -311,33 +313,35 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
               </p>
             ) : (
               <ul className="lista-rotinas">
-                {dados.rotinas.map((r) => {
-                  const a = agentes.find((x) => x.id === r.agenteId)
-                  const feita = r.ultimaEm && r.ultimaEm >= new Date().setHours(0, 0, 0, 0)
-                  return (
-                    <li key={r.id}>
-                      <span className={`hora ${feita ? 'papel-texto-pronto' : 'papel-texto-agendado'}`}>
-                        {hora((feita ? r.ultimaEm : r.proximaEm) ?? Date.now())}
-                      </span>
-                      {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={22} />}
-                      <span className="item-nome">{r.nome}</span>
-                      <span className="espaco" />
-                      {feita ? (
-                        r.ultimoEstado === 'falhou' ? (
-                          <Etiqueta papel="erro">falhou</Etiqueta>
+                {[...dados.rotinas]
+                  .sort((x, y) => momentoRotina(x) - momentoRotina(y))
+                  .map((r) => {
+                    const a = agentes.find((x) => x.id === r.agenteId)
+                    const feita = r.ultimaEm && r.ultimaEm >= new Date().setHours(0, 0, 0, 0)
+                    return (
+                      <li key={r.id}>
+                        <span className={`hora ${feita ? 'papel-texto-pronto' : 'papel-texto-agendado'}`}>
+                          {hora((feita ? r.ultimaEm : r.proximaEm) ?? Date.now())}
+                        </span>
+                        {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={22} />}
+                        <span className="item-nome">{r.nome}</span>
+                        <span className="espaco" />
+                        {feita ? (
+                          r.ultimoEstado === 'falhou' ? (
+                            <Etiqueta papel="erro">falhou</Etiqueta>
+                          ) : (
+                            <Etiqueta papel="pronto" icone="ok">
+                              feito
+                            </Etiqueta>
+                          )
                         ) : (
-                          <Etiqueta papel="pronto" icone="ok">
-                            feito
+                          <Etiqueta papel="agendado" icone="relogio">
+                            agendado
                           </Etiqueta>
-                        )
-                      ) : (
-                        <Etiqueta papel="agendado" icone="relogio">
-                          agendado
-                        </Etiqueta>
-                      )}
-                    </li>
-                  )
-                })}
+                        )}
+                      </li>
+                    )
+                  })}
               </ul>
             )}
           </section>
