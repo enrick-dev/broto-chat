@@ -25,7 +25,8 @@ import { ComputadorSecao, ponteDoApp } from './Computador'
 import { AvatarPessoa, ContaSecao, Linha, NotificacoesSecao, PessoasSecao, WorkspaceSecao } from './Conta'
 import { CargosSecao } from './equipe/Cargos'
 import { HistoricoSecao } from './HistoricoSecao'
-import { CofreSecao, MaquinasSecao } from './Maquinas'
+import { MaquinasSecao } from './Maquinas'
+import { CofreSecao } from './maquinas/Cofre'
 import { SsoSecao } from './SsoSecao'
 
 const GRUPOS: { titulo?: string; itens: [string, string, string][] }[] = [
