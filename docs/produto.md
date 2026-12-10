@@ -13,14 +13,15 @@ Resumo das decisões de produto tiradas das referências (agentes.chat, Gerencia
    fechado por padrão.
 4. **Local primeiro.** Um comando sobe tudo; os dados ficam numa pasta; funciona sem chave
    (modo demonstração) e com Ollama sem nuvem.
-5. **Minimalismo com cor de papel.** A cor diz o estado; o resto é neutro.
+5. **Minimalismo com cor de papel.** A cor diz o estado; o resto é neutro (grafite).
 
 ## Cores por papel
 
 | Papel | Uso | Nunca para |
 |---|---|---|
 | `atencao` (ouro, cor do Broto) | precisa de você, o próprio Broto | botões comuns, destaques decorativos |
-| `principal` (neutro) | botão principal | estado |
+| `principal` (claro no escuro) | botão principal, enviar, permitir | estado |
+| `acento` (azul) | o que você escreveu (sua bolha), seleção, links | estado |
 | `aoVivo` (azul) | trabalhando agora, menções | concluído |
 | `pronto` (verde) | concluído, aprovado | |
 | `risco` (laranja) | ação arriscada à espera | erro |
@@ -32,11 +33,29 @@ Os valores ficam em `packages/tokens`, com tema escuro (padrão) e claro.
 
 ## Estrutura
 
-- **Trilho** (esquerda): Início, Trabalho, Agentes; embaixo, Configurações e a conta.
-- **Lista**: busca (⌘K), "Precisa de você", Agentes (diretas), Canais.
-- **Centro**: a conversa ou a tela aberta. **Painel** à direita: thread, detalhes do canal ou
-  do agente.
-- **Celular** (abaixo de 64rem): uma coluna, barra inferior com as mesmas seções.
+O molde segue o Gerenciador Local (layout e jeito de usar, com código nosso; ver ADR 0009):
+
+- **Moldura**: fundo mais escuro em volta de tudo. Em cima, a **barra de abas**: recolher a
+  lista (⌘B), uma aba por conversa aberta (Broto, nome · função), + para abrir outra (⌘K); à
+  direita, o **cérebro do agente** (modelo e esforço, trocados ali) e o painel (⌘.).
+- **Trilho de páginas** (esquerda): Conversas, Início, Caixa de entrada, Trabalho, Agentes,
+  Biblioteca, Uso; embaixo, Loja, Atalhos, Configurações e o Broto do time (estado do time e a
+  conta).
+- **Cartão** com cantos arredondados, e dentro dele:
+  - **Lista de conversas**: busca, + (novo agente, novo canal, agentes prontos), Todas / Não
+    lidas, "Precisa de você" no topo e o resto por atividade. Cada item: Broto, nome, função em
+    selo, data e a última mensagem (ou o passo que está fazendo). Recolhida, só os Brotos.
+  - **Conversa**: suas mensagens à direita em azul, as dos outros à esquerda em cinza; no canal,
+    o Broto e o nome na cor dele. Passos num cartão que abre, arquivos com baixar e abrir.
+    Embaixo, empilhados: "fulano precisa de você" (permitir, recusar, sempre permitir),
+    "Trabalhando" e o campo em pílula (+, enviar ou parar).
+  - **Painel do agente** (direita): Broto com lápis, nome, função e como trabalha (salvam ao sair
+    do campo); Cérebro; Aparência; Regras (permissões, memória, rotinas, computador), cada uma
+    numa subpágina do próprio painel.
+- **Páginas com navegação própria** (Loja, Biblioteca, Trabalho, Configurações): menu à esquerda
+  e uma coluna central.
+- **Celular** (abaixo de 64rem): uma coluna; o trilho vira a barra de baixo e a lista abre pelo
+  menu.
 
 ## Telas
 
@@ -49,7 +68,7 @@ Os valores ficam em `packages/tokens`, com tema escuro (padrão) e claro.
 | Início | pedido rápido (vai para o principal), atalhos de habilidades, o time numa faixa, precisa de você, trabalhando agora, entregas, rotinas de hoje |
 | Conversa | mensagens com cartões de aprovação, entrega e erro; threads; @menção chama agente no canal |
 | Agente | visão, instruções, memória, acesso por grupo de ferramenta e por app, cérebro (provedor, modelo, reserva, principal), computador (arquivos), rotinas |
-| Novo agente | começar do zero ou de um modelo (atendimento, dev, pesquisa, financeiro, vendas, QA) |
+| Novo agente | página própria: Broto grande, cor, personalidade, nome, função, com o que ajuda, modelo e sugestões prontas embaixo |
 | Trabalho | agora, tarefas em quadro, rotinas, agentes, entregas |
 | Configurações | geral (tema, regra de aprovação, "Como fiz"), provedores, apps (conexões MCP com estado e ferramentas), pessoas, uso e custo (gráfico por dia), auditoria |
 

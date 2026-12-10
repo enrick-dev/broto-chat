@@ -1,5 +1,6 @@
 import '@broto/tokens/tokens.css'
 import './estilo.css'
+import './molde.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'

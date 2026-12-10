@@ -149,6 +149,8 @@ export interface Conversa {
   criadoEm: number
   naoLidas?: number
   ultimaEm?: number
+  /** a última mensagem do topo, para a lista lateral */
+  previa?: { texto: string; autorTipo: Mensagem['autorTipo']; autorId: Id | null } | null
 }
 
 export interface Participante {

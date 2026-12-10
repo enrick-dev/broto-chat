@@ -6,6 +6,7 @@ import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, Campo, quando, Vazio } from '../ui/base'
 import { Icone } from '../ui/Icone'
+import { PaginaComNav, TopoSecao } from '../ui/Pagina'
 import { Wiki } from './Wiki'
 
 const ABAS: [string, string][] = [
@@ -17,35 +18,31 @@ const ABAS: [string, string][] = [
 /** Tudo o que o time produziu e sabe fazer: entregas (com fixadas no topo) e habilidades. */
 export function Biblioteca({ aba, id }: { aba: string; id?: string | undefined }) {
   const ws = useEstado((e) => e.ws) as string
+  const titulo: Record<string, [string, string]> = {
+    arquivos: ['Arquivos', 'O que os agentes entregaram. Fixe no topo o que o time usa sempre.'],
+    habilidades: ['Habilidades', 'Jeitos de fazer que o time salvou. Chame com /nome em qualquer conversa.'],
+    wiki: ['Wiki', 'O que todo mundo precisa saber. Os agentes leem antes de perguntar.'],
+  }
+  const [t, texto] = titulo[aba] ?? titulo.arquivos ?? ['', '']
   return (
-    <div className="pagina">
-      <header className="pagina-topo">
-        <div>
-          <h1>Biblioteca</h1>
-          <p className="discreto">
-            O que os agentes entregaram, os jeitos de fazer que o time salvou e o que todo mundo precisa
-            saber.
-          </p>
-        </div>
-      </header>
-      <nav className="abas" aria-label="Seções">
-        {ABAS.map(([k, t]) => (
-          <a
-            key={k}
-            href={`/w/${ws}/biblioteca/${k}`}
-            className={aba === k ? 'sel' : ''}
-            aria-current={aba === k ? 'page' : undefined}
-            onClick={(e) => {
-              e.preventDefault()
-              vai(`/w/${ws}/biblioteca/${k}`)
-            }}
-          >
-            {t}
-          </a>
-        ))}
-      </nav>
+    <PaginaComNav
+      titulo="Biblioteca"
+      atual={aba}
+      ir={(k) => vai(`/w/${ws}/biblioteca/${k}`)}
+      largura={aba === 'wiki' ? 'larga' : 'media'}
+      grupos={[
+        {
+          itens: ABAS.map(([k, r]) => ({
+            chave: k,
+            rotulo: r,
+            icone: k === 'arquivos' ? 'arquivo' : k === 'habilidades' ? 'raio' : 'wiki',
+          })),
+        },
+      ]}
+    >
+      <TopoSecao titulo={t} texto={texto} />
       {aba === 'habilidades' ? <Habilidades /> : aba === 'wiki' ? <Wiki id={id} /> : <Arquivos />}
-    </div>
+    </PaginaComNav>
   )
 }
 

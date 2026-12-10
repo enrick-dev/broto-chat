@@ -313,7 +313,7 @@ function useSalva(agente: Ag) {
   return { salva, estado: { salvando, salvo, erro } }
 }
 
-function Instrucoes({ agente }: { agente: Ag }) {
+export function Instrucoes({ agente }: { agente: Ag }) {
   const [texto, setTexto] = useState(agente.instrucoes)
   const [nome, setNome] = useState(agente.nome)
   const [funcao, setFuncao] = useState(agente.funcao)
@@ -406,7 +406,7 @@ function Instrucoes({ agente }: { agente: Ag }) {
   )
 }
 
-function AcessoAba({ agente }: { agente: Ag }) {
+export function AcessoAba({ agente }: { agente: Ag }) {
   const grupos = useEstado((e) => e.painel?.grupos)
   const conexoes = useEstado((e) => e.painel?.conexoes) ?? []
   const regra = useEstado((e) => e.painel?.workspace.ajustes.aprovacoes)
@@ -535,7 +535,7 @@ function AcessoAba({ agente }: { agente: Ag }) {
   )
 }
 
-function Cerebro({ agente }: { agente: Ag }) {
+export function Cerebro({ agente }: { agente: Ag }) {
   const ws = useEstado((e) => e.ws) as string
   const provedores = useEstado((e) => e.painel?.provedores)
   const [prov, setProv] = useState<Provedores | null>(null)
@@ -698,7 +698,7 @@ function Principal({ agente }: { agente: Ag }) {
   )
 }
 
-function MemoriaAba({ agente }: { agente: Ag }) {
+export function MemoriaAba({ agente }: { agente: Ag }) {
   const ws = useEstado((e) => e.ws) as string
   const [lista, setLista] = useState<Memoria[] | null>(null)
   const [nova, setNova] = useState('')
@@ -840,7 +840,7 @@ function MemoriaAba({ agente }: { agente: Ag }) {
   )
 }
 
-function Computador({ agente }: { agente: Ag }) {
+export function Computador({ agente }: { agente: Ag }) {
   const ws = useEstado((e) => e.ws) as string
   const [pasta, setPasta] = useState('.')
   const [itens, setItens] = useState<Arquivo[] | null>(null)
@@ -908,7 +908,7 @@ function Computador({ agente }: { agente: Ag }) {
   )
 }
 
-function RotinasDoAgente({ agente, rotinas }: { agente: Ag; rotinas: RotinaD[] }) {
+export function RotinasDoAgente({ agente, rotinas }: { agente: Ag; rotinas: RotinaD[] }) {
   const ws = useEstado((e) => e.ws) as string
   const [nova, setNova] = useState(false)
   return (

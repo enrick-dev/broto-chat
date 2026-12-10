@@ -1,4 +1,5 @@
 import { api } from '../api'
+import { vai } from '../rota'
 import { arquivoDeAgente, arquivoDeEntrega, FonteDemo, responde } from './servidor'
 
 /**
@@ -165,3 +166,6 @@ window.addEventListener('load', () => {
   }, 7000)
   setTimeout(() => selo.remove(), 8000)
 })
+
+// para conferir telas por automação: window.__vai('/w/broto/loja')
+;(window as unknown as { __vai: typeof vai }).__vai = vai

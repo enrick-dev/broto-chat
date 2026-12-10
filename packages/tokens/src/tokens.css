@@ -1,37 +1,45 @@
 /* Tokens do broto.chat como variáveis CSS. Fonte da verdade: src/index.ts (um teste confere). */
 :root,
 [data-tema="escuro"] {
-  --fundo: #131110;
-  --superficie: #1b1916;
-  --elevada: #24211d;
-  --linha: #2f2b26;
-  --texto: #f4f0e8;
-  --texto-suave: #a69d90;
-  --texto-fraco: #7a7266;
-  --principal: #f4f0e8;
-  --sobre-principal: #131110;
+  --moldura: #0e0e0e;
+  --fundo: #1a1a1a;
+  --superficie: #222222;
+  --elevada: #2a2a2a;
+  --bolha: #262626;
+  --linha: #2d2d2d;
+  --texto: #f5f5f5;
+  --texto-suave: #9b9b9b;
+  --texto-fraco: #6b6b6b;
+  --principal: #f2f2f2;
+  --sobre-principal: #141414;
+  --acento: #2f7bf6;
+  --sobre-acento: #ffffff;
   --atencao: #f2c94c;
-  --ao-vivo: #5b9cf6;
-  --pronto: #3fb47a;
-  --risco: #f29a4a;
-  --erro: #f0605d;
+  --ao-vivo: #4a95ff;
+  --pronto: #34c77b;
+  --risco: #ff9f43;
+  --erro: #ff5f5f;
   --ia: #a78bfa;
   --agendado: #4cc3d9;
   color-scheme: dark;
 }
 
 [data-tema="claro"] {
-  --fundo: #faf8f4;
-  --superficie: #ffffff;
-  --elevada: #f3efe7;
-  --linha: #e8e2d6;
-  --texto: #1d1a16;
-  --texto-suave: #675f54;
-  --texto-fraco: #8b8276;
-  --principal: #1d1a16;
-  --sobre-principal: #faf8f4;
-  --atencao: #8a5a00;
-  --ao-vivo: #2563d9;
+  --moldura: #ececec;
+  --fundo: #ffffff;
+  --superficie: #f5f5f5;
+  --elevada: #ececec;
+  --bolha: #f1f1f1;
+  --linha: #e3e3e3;
+  --texto: #141414;
+  --texto-suave: #666666;
+  --texto-fraco: #9a9a9a;
+  --principal: #141414;
+  --sobre-principal: #ffffff;
+  --acento: #1f6fe5;
+  --sobre-acento: #ffffff;
+  --atencao: #9a6700;
+  --ao-vivo: #1f6fe5;
   --pronto: #1d7a50;
   --risco: #b5560f;
   --erro: #c93b37;
@@ -42,17 +50,21 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-tema]) {
-    --fundo: #faf8f4;
-    --superficie: #ffffff;
-    --elevada: #f3efe7;
-    --linha: #e8e2d6;
-    --texto: #1d1a16;
-    --texto-suave: #675f54;
-    --texto-fraco: #8b8276;
-    --principal: #1d1a16;
-    --sobre-principal: #faf8f4;
-    --atencao: #8a5a00;
-    --ao-vivo: #2563d9;
+    --moldura: #ececec;
+    --fundo: #ffffff;
+    --superficie: #f5f5f5;
+    --elevada: #ececec;
+    --bolha: #f1f1f1;
+    --linha: #e3e3e3;
+    --texto: #141414;
+    --texto-suave: #666666;
+    --texto-fraco: #9a9a9a;
+    --principal: #141414;
+    --sobre-principal: #ffffff;
+    --acento: #1f6fe5;
+    --sobre-acento: #ffffff;
+    --atencao: #9a6700;
+    --ao-vivo: #1f6fe5;
     --pronto: #1d7a50;
     --risco: #b5560f;
     --erro: #c93b37;
@@ -70,4 +82,5 @@
   --raio-controle: 8px;
   --raio-cartao: 12px;
   --raio-painel: 16px;
+  --raio-bolha: 18px;
 }

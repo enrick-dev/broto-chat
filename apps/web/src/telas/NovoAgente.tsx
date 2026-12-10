@@ -1,11 +1,11 @@
-import { CORES_BROTO, type Provedor } from '@broto/tipos'
+import { CORES_BROTO, EXPRESSOES_BROTO, NOME_EXPRESSAO, type Provedor } from '@broto/tipos'
 import { type FormEvent, useEffect, useState } from 'react'
 import { api, type Provedores } from '../api'
 import { vai } from '../rota'
 import { useEstado } from '../store'
-import { Broto, EscolheExpressao, reage } from '../ui/Broto'
-import { Botao, BotaoIcone, Campo } from '../ui/base'
+import { Broto, reage } from '../ui/Broto'
 import { Icone } from '../ui/Icone'
+import { nomeDoModelo } from '../ui/Modelo'
 import { MODELOS } from './modelos'
 
 /** Pelo nome, o papel: "pesquisa" vira um agente de pesquisa, como no Grok Bot. */
@@ -57,35 +57,22 @@ const PISTAS: [RegExp, string, string][] = [
   ],
 ]
 
-export function NovoAgente({
-  fecha,
-  modeloInicial,
-}: {
-  fecha: () => void
-  modeloInicial?: string | undefined
-}) {
+export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefined }) {
   const ws = useEstado((e) => e.ws) as string
   const painel = useEstado((e) => e.painel)
-  // começa pelo modelo pedido (Loja) ou pelo primeiro cujo nome ainda não existe no time
-  const [modelo, setModelo] = useState(
-    () =>
-      (modeloInicial && MODELOS.some((m) => m.id === modeloInicial) ? modeloInicial : undefined) ??
-      MODELOS.find(
-        (m) => m.nome && !painel?.agentes.some((a) => a.nome.toLowerCase() === m.nome.toLowerCase()),
-      )?.id ??
-      'zero',
-  )
+  const usados = new Set(painel?.agentes.map((a) => a.nome.toLowerCase()))
+  const inicial = modeloInicial ? MODELOS.find((m) => m.id === modeloInicial) : undefined
+  const [modelo, setModelo] = useState(inicial?.id ?? 'zero')
   const [pista, setPista] = useState('')
-  const base = MODELOS.find((m) => m.id === modelo) ?? MODELOS[0]
-  const [nome, setNome] = useState(() =>
-    base?.nome && painel?.agentes.some((a) => a.nome.toLowerCase() === base.nome.toLowerCase())
-      ? ''
-      : (base?.nome ?? ''),
+  const [nome, setNome] = useState(
+    inicial?.nome && !usados.has(inicial.nome.toLowerCase()) ? inicial.nome : '',
   )
-  const [funcao, setFuncao] = useState(base?.funcao ?? '')
-  const [cor, setCor] = useState<string>(base?.cor ?? 'ouro')
+  const [funcao, setFuncao] = useState(inicial?.funcao ?? '')
+  const [cor, setCor] = useState<string>(
+    inicial?.cor ?? CORES_BROTO[(painel?.agentes.length ?? 0) % CORES_BROTO.length] ?? 'ouro',
+  )
   const [expressao, setExpressao] = useState('neutre')
-  const [instrucoes, setInstrucoes] = useState(base?.instrucoes ?? '')
+  const [instrucoes, setInstrucoes] = useState(inicial?.instrucoes ?? '')
   const [provedor, setProvedor] = useState<Provedor>('demo')
   const [modeloIa, setModeloIa] = useState('demo')
   const [prov, setProv] = useState<Provedores | null>(null)
@@ -108,21 +95,15 @@ export function NovoAgente({
     })
   }, [ws])
 
-  useEffect(() => {
-    const fechaEsc = (e: KeyboardEvent) => e.key === 'Escape' && fecha()
-    window.addEventListener('keydown', fechaEsc)
-    return () => window.removeEventListener('keydown', fechaEsc)
-  }, [fecha])
-
   const escolhe = (id: string) => {
     const m = MODELOS.find((x) => x.id === id)
     if (!m) return
     setModelo(id)
-    const usados = new Set(painel?.agentes.map((a) => a.nome.toLowerCase()))
     setNome(m.nome && usados.has(m.nome.toLowerCase()) ? '' : m.nome)
     setFuncao(m.funcao)
     setCor(m.cor)
     setInstrucoes(m.instrucoes)
+    reage('previa-novo', 'swirl')
   }
 
   const modelosDo = (p: Provedor) =>
@@ -150,7 +131,6 @@ export function NovoAgente({
           ? { acessos: { ...Object.fromEntries(painel.grupos.map((g) => [g.id, g.padrao])), ...m.acessos } }
           : {}),
       })
-      fecha()
       vai(`/w/${ws}/c/${r.conversaId}`)
     } catch (x) {
       setErro((x as Error).message)
@@ -160,177 +140,163 @@ export function NovoAgente({
   }
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: clicar fora fecha; o teclado fecha com Esc
-    <div className="fundo-modal" onMouseDown={(e) => e.target === e.currentTarget && fecha()}>
-      <dialog open className="modal novo-agente" aria-label="Novo agente">
-        <form onSubmit={cria}>
-          <header className="modal-topo">
-            <div>
-              <h2>Novo agente</h2>
-              <p className="discreto">
-                Escolha um ponto de partida e monte o Broto dele. Dá para mudar tudo depois.
-              </p>
-            </div>
-            <BotaoIcone icone="x" rotulo="Fechar" onClick={fecha} />
-          </header>
-          <div className="novo-agente-corpo">
-            <fieldset className="modelos" aria-label="Começar de">
-              <p className="secao-titulo">COMEÇAR DE</p>
-              {MODELOS.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  aria-pressed={modelo === m.id}
-                  className={`modelo ${modelo === m.id ? 'sel' : ''}`}
-                  onClick={() => escolhe(m.id)}
-                >
-                  {m.id === 'zero' ? (
-                    <span className="modelo-zero">
-                      <Icone nome="mais" tamanho={15} />
-                    </span>
-                  ) : (
-                    <Broto cor={m.cor} tamanho={30} />
-                  )}
-                  <span className="item-textos">
-                    <span className="item-nome">{m.id === 'zero' ? 'Do zero' : m.funcao}</span>
-                    <span className="item-sub">
-                      {m.id === 'zero' ? 'Você diz o que ele faz' : m.instrucoes.split('.')[0]}
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </fieldset>
-            <div className="novo-agente-prevista">
-              <div className="previa-broto">
-                <Broto
-                  cor={cor}
-                  expressao={expressao}
-                  agenteId="previa-novo"
-                  tamanho={190}
-                  seguir
-                  interativo
-                  estado={ocupado ? 'pensando' : 'parado'}
-                />
-                <strong>{nome || 'Sem nome'}</strong>
-                <span className="discreto">{funcao || 'Função'}</span>
-              </div>
-              <div className="novo-agente-campos">
-                <div className="grade-2">
-                  <Campo rotulo="Nome">
-                    <input
-                      value={nome}
-                      onChange={(e) => {
-                        const v = e.target.value
-                        setNome(v)
-                        // só infere quando a pessoa começou do zero e ainda não escreveu a função
-                        if (modelo !== 'zero') return
-                        const p = PISTAS.find(([re]) => re.test(v))
-                        if (p && (!funcao || funcao === pista)) {
-                          setFuncao(p[1])
-                          setInstrucoes(p[2])
-                          setPista(p[1])
-                        }
-                      }}
-                      required
-                      maxLength={40}
-                      placeholder="Ex.: Pesquisa, Vendas, Teo"
-                    />
-                  </Campo>
-                  <Campo rotulo="Função">
-                    <input
-                      value={funcao}
-                      onChange={(e) => setFuncao(e.target.value)}
-                      maxLength={80}
-                      placeholder="Ex.: Atendimento"
-                    />
-                  </Campo>
-                </div>
-                <div>
-                  <p className="campo-rotulo">Cor do Broto</p>
-                  <fieldset className="cores" aria-label="Cor do Broto">
-                    {CORES_BROTO.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        aria-pressed={cor === c}
-                        aria-label={c}
-                        className={cor === c ? 'sel' : ''}
-                        onClick={() => {
-                          setCor(c)
-                          reage('previa-novo', 'swirl')
-                        }}
-                      >
-                        <Broto cor={c} tamanho={30} />
-                      </button>
-                    ))}
-                  </fieldset>
-                </div>
-                <div>
-                  <p className="campo-rotulo">Personalidade</p>
-                  <EscolheExpressao
-                    cor={cor}
-                    valor={expressao}
-                    muda={(e) => {
-                      setExpressao(e)
-                      reage('previa-novo', e)
-                    }}
-                  />
-                </div>
-                <div className="grade-2">
-                  <Campo rotulo="Cérebro">
-                    <select
-                      value={provedor}
-                      onChange={(e) => {
-                        const p = e.target.value as Provedor
-                        setProvedor(p)
-                        setModeloIa(modelosDo(p)[0] ?? '')
-                      }}
-                    >
-                      {painel?.provedores.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.nome}
-                          {p.id === 'ollama' && prov && !prov.ollama.ligado ? ' · desligado' : ''}
-                          {p.id === 'claude-code' && prov && !prov.claudeCode.instalado
-                            ? ' · não instalado'
-                            : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </Campo>
-                  <Campo rotulo="Modelo">
-                    <select value={modeloIa} onChange={(e) => setModeloIa(e.target.value)}>
-                      {modelosDo(provedor).map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  </Campo>
-                </div>
-                {pista && funcao === pista && (
-                  <p className="dica-pista">
-                    <Icone nome="ia" tamanho={13} /> Pelo nome, parece um agente de {pista.toLowerCase()}. Já
-                    preenchi a função e as instruções.
-                  </p>
-                )}
-                <Campo rotulo="Como trabalha" dica="Instruções que o agente segue sempre.">
-                  <textarea value={instrucoes} onChange={(e) => setInstrucoes(e.target.value)} rows={4} />
-                </Campo>
-              </div>
-            </div>
+    <div className="novo-pagina">
+      <form className="novo-centro" onSubmit={cria}>
+        <Broto
+          cor={cor}
+          expressao={expressao}
+          agenteId="previa-novo"
+          tamanho={120}
+          seguir
+          interativo
+          estado={ocupado ? 'pensando' : 'parado'}
+        />
+        <fieldset className="cores-pontos" aria-label="Cor do Broto">
+          {CORES_BROTO.map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-label={c}
+              aria-pressed={cor === c}
+              className={cor === c ? 'sel' : ''}
+              onClick={() => {
+                setCor(c)
+                reage('previa-novo', 'swirl')
+              }}
+            >
+              <span className={`ponto-cor cor-${c}`} />
+            </button>
+          ))}
+        </fieldset>
+        <fieldset className="expressoes-linha" aria-label="Personalidade">
+          {EXPRESSOES_BROTO.map((x) => (
+            <button
+              key={x}
+              type="button"
+              aria-label={NOME_EXPRESSAO[x]}
+              title={NOME_EXPRESSAO[x]}
+              aria-pressed={expressao === x}
+              className={expressao === x ? 'sel' : ''}
+              onClick={() => {
+                setExpressao(x)
+                reage('previa-novo', x)
+              }}
+            >
+              <Broto cor={cor} expressao={x} tamanho={40} />
+            </button>
+          ))}
+        </fieldset>
+        <div className="novo-campos">
+          <div className="grade-novo">
+            <label className="campo-novo">
+              <span>
+                Nome <em className="obrigatorio">*</em>
+              </span>
+              <input
+                value={nome}
+                onChange={(e) => {
+                  const v = e.target.value
+                  setNome(v)
+                  // do zero, o nome já sugere o papel ("Pesquisa" vira um agente de pesquisa)
+                  if (modelo !== 'zero') return
+                  const p = PISTAS.find(([re]) => re.test(v))
+                  if (p && (!funcao || funcao === pista)) {
+                    setFuncao(p[1])
+                    setInstrucoes(p[2])
+                    setPista(p[1])
+                  }
+                }}
+                required
+                maxLength={40}
+                placeholder="Novo agente"
+                autoFocus
+              />
+            </label>
+            <label className="campo-novo">
+              <span>Função</span>
+              <input
+                value={funcao}
+                onChange={(e) => setFuncao(e.target.value)}
+                maxLength={80}
+                placeholder="Pesquisa, Atendimento…"
+              />
+            </label>
           </div>
-          <footer className="modal-rodape">
-            {erro && <span className="erro-texto">{erro}</span>}
+          <label className="campo-novo">
+            <span>Com o que este agente ajuda?</span>
+            <textarea
+              value={instrucoes}
+              onChange={(e) => setInstrucoes(e.target.value)}
+              rows={3}
+              placeholder="Responder clientes, comparar opções ou organizar a semana."
+            />
+          </label>
+          {pista && funcao === pista && (
+            <p className="dica-pista">
+              <Icone nome="ia" tamanho={13} /> Pelo nome, parece um agente de {pista.toLowerCase()}. Já
+              preenchi a função e as instruções.
+            </p>
+          )}
+          <div className="linha-modelo">
+            <span>Modelo</span>
             <span className="espaco" />
-            <Botao tipo="fantasma" onClick={fecha}>
-              Cancelar
-            </Botao>
-            <Botao tipo="principal" type="submit" icone="ok" disabled={ocupado || !nome.trim()}>
-              Criar {nome || 'agente'}
-            </Botao>
-          </footer>
-        </form>
-      </dialog>
+            <select
+              value={provedor}
+              aria-label="Provedor"
+              onChange={(e) => {
+                const p = e.target.value as Provedor
+                setProvedor(p)
+                setModeloIa(modelosDo(p)[0] ?? '')
+              }}
+            >
+              {painel?.provedores.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.nome}
+                  {p.id === 'ollama' && prov && !prov.ollama.ligado ? ' · desligado' : ''}
+                  {p.id === 'claude-code' && prov && !prov.claudeCode.instalado ? ' · não instalado' : ''}
+                </option>
+              ))}
+            </select>
+            {modelosDo(provedor).length > 1 && (
+              <select value={modeloIa} aria-label="Modelo" onChange={(e) => setModeloIa(e.target.value)}>
+                {modelosDo(provedor).map((m) => (
+                  <option key={m} value={m}>
+                    {nomeDoModelo(provedor, m)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          {erro && (
+            <p className="erro-texto" role="alert">
+              {erro}
+            </p>
+          )}
+          <button type="submit" className="botao botao-claro novo-criar" disabled={ocupado || !nome.trim()}>
+            {ocupado ? 'Criando…' : 'Criar agente'}
+          </button>
+        </div>
+      </form>
+
+      <section className="novo-sugestoes" aria-label="Sugestões">
+        <p className="discreto">Sugestões</p>
+        <div className="sugestoes-trilha">
+          {MODELOS.filter((m) => m.id !== 'zero').map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`cartao-sugestao ${modelo === m.id ? 'sel' : ''}`}
+              onClick={() => escolhe(m.id)}
+            >
+              <Broto cor={m.cor} tamanho={48} />
+              <span className="cartao-sugestao-textos">
+                <strong>{m.funcao}</strong>
+                <span>{m.instrucoes.split('.')[0]}.</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
     </div>
   )
 }

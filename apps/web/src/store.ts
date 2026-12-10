@@ -137,6 +137,11 @@ function aplica(a: Aviso) {
             ? {
                 ...c,
                 ultimaEm: a.mensagem.criadoEm,
+                previa: {
+                  texto: a.mensagem.texto.slice(0, 160),
+                  autorTipo: a.mensagem.autorTipo,
+                  autorId: a.mensagem.autorId,
+                },
                 naoLidas: estado.aberta === c.id || minha ? 0 : (c.naoLidas ?? 0) + 1,
               }
             : c,

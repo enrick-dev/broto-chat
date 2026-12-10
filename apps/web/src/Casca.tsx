@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from './api'
 import { casa, vai } from './rota'
 import { fechaWorkspace, muda, useEstado } from './store'
@@ -16,22 +16,66 @@ import { Loja } from './telas/Loja'
 import { NovoAgente } from './telas/NovoAgente'
 import { Trabalho } from './telas/Trabalho'
 import { Broto } from './ui/Broto'
-import { ESTADO_INFO, iniciais } from './ui/base'
+import { iniciais } from './ui/base'
 import { Icone } from './ui/Icone'
+import { ListaLateral } from './ui/Lista'
+import { ModeloAgente } from './ui/Modelo'
 
-/** Trilho · lista · conteúdo. Abaixo de 64rem vira uma coluna com barra inferior. */
+/** Preferência guardada neste navegador (lista recolhida, painel aberto, abas). */
+function usePreferencia<T>(chave: string, inicial: T): [T, (v: T | ((x: T) => T)) => void] {
+  const [v, setV] = useState<T>(() => {
+    try {
+      const s = localStorage.getItem(`broto:${chave}`)
+      return s === null ? inicial : (JSON.parse(s) as T)
+    } catch {
+      return inicial
+    }
+  })
+  const muda = (x: T | ((y: T) => T)) =>
+    setV((atual) => {
+      const novo = typeof x === 'function' ? (x as (y: T) => T)(atual) : x
+      try {
+        localStorage.setItem(`broto:${chave}`, JSON.stringify(novo))
+      } catch {}
+      return novo
+    })
+  return [v, muda]
+}
+
+/**
+ * A casca: moldura escura com a barra de abas em cima e o trilho de páginas à esquerda; dentro,
+ * um cartão com a lista de conversas, o conteúdo e o painel do agente. Abaixo de 64rem vira uma
+ * coluna com barra inferior.
+ */
 export function Casca({ caminho }: { caminho: string }) {
   const painel = useEstado((e) => e.painel)
   const conta = useEstado((e) => e.conta)
   const execucoes = useEstado((e) => e.execucoes)
   const caixaNova = naoVistos(useEstado((e) => e.caixa))
-  // null: fechado; '' : modelo automático; outro: id do modelo
-  const [novoAgente, setNovoAgente] = useState<string | null>(null)
+  const ws0 = painel?.workspace.id ?? ''
+  const [compacta, setCompacta] = usePreferencia('lista-compacta', false)
+  // o painel do agente fica aberto no computador e fechado no celular, cada um com sua escolha
+  const [largo] = useState(() => typeof matchMedia !== 'function' || matchMedia('(min-width: 64rem)').matches)
+  const [painelAberto, setPainelAberto] = usePreferencia(
+    largo ? 'painel-agente' : 'painel-agente-celular',
+    largo,
+  )
+  const [abas, setAbas] = usePreferencia<string[]>(`abas:${ws0}`, [])
   const [atalhos, setAtalhos] = useState(false)
   const [busca, setBusca] = useState(false)
-  const [lista, setLista] = useState(false)
+  const [listaCelular, setListaCelular] = useState(false)
   const [menuConta, setMenuConta] = useState(false)
-  const ws0 = painel?.workspace.id
+
+  const base = `/w/${ws0}`
+  const rota = caminho.slice(base.length) || '/'
+  const conversaAberta = (casa('/c/:id', rota) ?? casa('/c/:id/t/:thread', rota))?.id ?? null
+
+  // cada conversa aberta vira uma aba (no máximo oito, a mais nova à direita)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: só quando muda a conversa
+  useEffect(() => {
+    if (conversaAberta && !abas.includes(conversaAberta)) setAbas((a) => [...a, conversaAberta].slice(-8))
+  }, [conversaAberta])
+
   useEffect(() => {
     const atalho = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey
@@ -47,40 +91,74 @@ export function Casca({ caminho }: { caminho: string }) {
         if (ws0) vai(`/w/${ws0}/agentes`)
       } else if (mod && e.shiftKey && k === 'n') {
         e.preventDefault()
-        setNovoAgente('')
+        if (ws0) vai(`/w/${ws0}/novo`)
+      } else if (mod && k === 'b') {
+        e.preventDefault()
+        setCompacta((v) => !v)
+      } else if (mod && k === '.') {
+        e.preventDefault()
+        setPainelAberto((v) => !v)
       }
     }
     window.addEventListener('keydown', atalho)
     return () => window.removeEventListener('keydown', atalho)
-  }, [ws0])
+  }, [ws0, setCompacta, setPainelAberto])
+
   if (!painel || !conta?.pessoa) return null
   const ws = painel.workspace.id
-  const base = `/w/${ws}`
-  const rota = caminho.slice(base.length) || '/'
+  const ir = (c: string) => {
+    setListaCelular(false)
+    vai(base + c)
+  }
+  const novoAgente = (modelo?: string) => ir(modelo ? `/novo/${modelo}` : '/novo')
 
   const tela = (() => {
     let p = casa('/c/:id', rota) ?? casa('/c/:id/t/:thread', rota)
-    if (p) return <Conversa key={p.id} id={p.id as string} thread={p.thread ?? null} />
+    if (p) return <Conversa key={p.id} id={p.id as string} thread={p.thread ?? null} painel={painelAberto} />
+    p = casa('/novo', rota) ?? casa('/novo/:modelo', rota)
+    if (p) return <NovoAgente key={p.modelo ?? ''} modeloInicial={p.modelo} />
     p = casa('/a/:id', rota) ?? casa('/a/:id/:aba', rota)
     if (p) return <Agente key={p.id} id={p.id as string} aba={p.aba ?? 'visao'} />
     if (rota === '/agentes' || rota === '/trabalho/agentes')
-      return <Agentes novoAgente={() => setNovoAgente('')} />
+      return <Agentes novoAgente={() => novoAgente()} />
     if (rota === '/trabalho/entregas') return <Biblioteca aba="arquivos" />
     p = casa('/biblioteca', rota) ?? casa('/biblioteca/:aba', rota) ?? casa('/biblioteca/:aba/:id', rota)
     if (p) return <Biblioteca aba={p.aba ?? 'arquivos'} id={p.id} />
-    if (rota === '/loja') return <Loja novoAgente={(m) => setNovoAgente(m)} />
+    p = casa('/loja', rota) ?? casa('/loja/:aba', rota)
+    if (p) return <Loja aba={p.aba ?? 'agentes'} novoAgente={(m) => novoAgente(m)} />
     p = casa('/trabalho', rota) ?? casa('/trabalho/:aba', rota)
     if (p) return <Trabalho aba={p.aba ?? 'agora'} />
     p = casa('/ajustes', rota) ?? casa('/ajustes/:secao', rota)
     if (p) return <Ajustes secao={p.secao ?? 'geral'} />
     if (rota === '/aprovar') return <Aprovar />
     if (rota === '/caixa') return <Caixa />
-    return <Inicio novoAgente={() => setNovoAgente('')} />
+    return <Inicio novoAgente={() => novoAgente()} />
   })()
 
-  const trabalhando = Object.values(execucoes).filter((e) => e.estado === 'rodando').length
+  const pagina = rota.startsWith('/c/')
+    ? 'conversa'
+    : rota.startsWith('/novo')
+      ? 'novo'
+      : rota.startsWith('/a/') || rota === '/agentes' || rota === '/trabalho/agentes'
+        ? 'agentes'
+        : rota.startsWith('/biblioteca') || rota === '/trabalho/entregas'
+          ? 'biblioteca'
+          : rota.startsWith('/loja')
+            ? 'loja'
+            : rota.startsWith('/trabalho')
+              ? 'trabalho'
+              : rota.startsWith('/ajustes/uso')
+                ? 'uso'
+                : rota.startsWith('/ajustes')
+                  ? 'ajustes'
+                  : rota === '/caixa' || rota === '/aprovar'
+                    ? 'caixa'
+                    : 'inicio'
+  // a lista de conversas acompanha as telas de conversa; as outras páginas têm navegação própria
+  const comLista = pagina === 'conversa' || pagina === 'inicio' || pagina === 'novo'
+
+  // o Broto da moldura resume o time: esperando seu ok, trabalhando, ou dormindo de madrugada
   const pendentes = painel.aprovacoes.length
-  // o Broto do trilho resume o time: esperando seu ok, trabalhando, ou dormindo de madrugada
   const rodando = Object.values(execucoes).some((x) => x.estado === 'rodando' || x.estado === 'na_fila')
   const hora = new Date().getHours()
   const estadoTime = pendentes
@@ -90,114 +168,209 @@ export function Casca({ caminho }: { caminho: string }) {
       : hora >= 23 || hora < 6
         ? 'dormindo'
         : 'parado'
-  const tituloTime = pendentes
-    ? `${pendentes} ${pendentes === 1 ? 'pedido espera' : 'pedidos esperam'} seu ok`
-    : rodando
-      ? 'O time está trabalhando'
-      : 'broto.chat'
-  const ativo = rota.startsWith('/c/')
-    ? 'conversa'
-    : rota.startsWith('/a/') || rota === '/agentes' || rota === '/trabalho/agentes'
-      ? 'agente'
-      : rota.startsWith('/biblioteca') || rota === '/trabalho/entregas'
-        ? 'biblioteca'
-        : rota === '/loja'
-          ? 'loja'
-          : rota.startsWith('/trabalho')
-            ? 'trabalho'
-            : rota.startsWith('/ajustes')
-              ? 'ajustes'
-              : rota === '/aprovar'
-                ? 'aprovar'
-                : rota === '/caixa'
-                  ? 'caixa'
-                  : 'inicio'
 
-  const ir = (c: string) => {
-    setLista(false)
-    vai(base + c)
+  const conversaAtual = conversaAberta ? painel.conversas.find((c) => c.id === conversaAberta) : undefined
+  const agenteAtual = conversaAtual?.agenteId
+    ? painel.agentes.find((a) => a.id === conversaAtual.agenteId)
+    : undefined
+
+  // a primeira página do trilho volta para a última conversa (ou a do agente principal)
+  const abreConversas = async () => {
+    const ultima = abas.at(-1)
+    if (ultima && painel.conversas.some((c) => c.id === ultima)) return ir(`/c/${ultima}`)
+    const principal =
+      painel.agentes.find((a) => a.id === painel.workspace.ajustes.principalId) ?? painel.agentes[0]
+    if (!principal) return novoAgente()
+    const c =
+      painel.conversas.find((x) => x.tipo === 'direta' && x.agenteId === principal.id) ??
+      (await api.conversaCom(ws, principal.id))
+    ir(`/c/${c.id}`)
+  }
+
+  const fechaAba = (id: string) => {
+    const resto = abas.filter((x) => x !== id)
+    setAbas(resto)
+    if (id === conversaAberta) {
+      const outra = resto.at(-1)
+      ir(outra ? `/c/${outra}` : '')
+    }
+  }
+
+  const TITULO_PAGINA: Record<string, [string, string]> = {
+    inicio: ['Início', 'inicio'],
+    novo: ['Novo agente', 'mais'],
+    agentes: ['Agentes', 'grade'],
+    biblioteca: ['Biblioteca', 'pilha'],
+    loja: ['Loja', 'loja'],
+    trabalho: ['Trabalho', 'tarefas'],
+    uso: ['Uso e custo', 'grafico'],
+    ajustes: ['Configurações', 'ajustes'],
+    caixa: ['Caixa de entrada', 'caixa'],
   }
 
   return (
-    <div className="casca">
-      <nav className="trilho" aria-label="Principal">
-        <a
-          className="trilho-logo"
-          href={base}
-          onClick={(e) => {
-            e.preventDefault()
-            ir('')
-          }}
-          aria-label="broto.chat"
-          title={tituloTime}
+    <div className={`app ${comLista ? 'com-lista' : ''} ${listaCelular ? 'lista-celular' : ''}`}>
+      <header className="app-topo">
+        <button
+          type="button"
+          className="topo-botao so-largo"
+          aria-label={compacta ? 'Mostrar a lista' : 'Recolher a lista'}
+          title={`${compacta ? 'Mostrar' : 'Recolher'} a lista (⌘B)`}
+          onClick={() => setCompacta((v) => !v)}
+          disabled={!comLista}
         >
-          <Broto cor="ouro" estado={estadoTime} tamanho={30} interativo seguir />
-        </a>
-        <ItemTrilho icone="inicio" rotulo="Início" ativo={ativo === 'inicio'} onClick={() => ir('')} />
+          <Icone nome="lateral" tamanho={17} />
+        </button>
+        <button
+          type="button"
+          className="topo-botao so-celular"
+          aria-label="Conversas"
+          onClick={() => setListaCelular((v) => !v)}
+        >
+          <Icone nome="menu" tamanho={18} />
+        </button>
+        <nav className="abas-topo" aria-label="Abas">
+          {abas
+            .map((id) => painel.conversas.find((c) => c.id === id))
+            .filter((c) => c !== undefined)
+            .map((c) => {
+              const a = c.agenteId ? painel.agentes.find((x) => x.id === c.agenteId) : undefined
+              const sel = c.id === conversaAberta
+              return (
+                <div key={c.id} className={`aba-topo ${sel ? 'sel' : ''}`}>
+                  <button type="button" className="aba-topo-abre" onClick={() => ir(`/c/${c.id}`)}>
+                    {a ? (
+                      <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={18} />
+                    ) : (
+                      <Icone nome="hash" tamanho={14} />
+                    )}
+                    <span className="aba-topo-nome">{a?.nome ?? c.nome}</span>
+                    {(a?.funcao || (!a && c.descricao)) && (
+                      <span className="aba-topo-sub">· {a ? a.funcao : c.descricao}</span>
+                    )}
+                    {(c.naoLidas ?? 0) > 0 && !sel && <span className="ponto-novo" />}
+                  </button>
+                  <button
+                    type="button"
+                    className="aba-topo-fecha"
+                    aria-label={`Fechar a aba ${a?.nome ?? c.nome}`}
+                    onClick={() => fechaAba(c.id)}
+                  >
+                    <Icone nome="x" tamanho={12} />
+                  </button>
+                </div>
+              )
+            })}
+          {pagina !== 'conversa' && (
+            <div className="aba-topo sel aba-pagina">
+              <span className="aba-topo-abre">
+                <Icone nome={TITULO_PAGINA[pagina]?.[1] ?? 'grade'} tamanho={14} />
+                <span className="aba-topo-nome">{TITULO_PAGINA[pagina]?.[0]}</span>
+              </span>
+            </div>
+          )}
+          <button
+            type="button"
+            className="topo-botao"
+            aria-label="Abrir outra conversa"
+            title="Abrir outra conversa (⌘K)"
+            onClick={() => setBusca(true)}
+          >
+            <Icone nome="mais" tamanho={16} />
+          </button>
+        </nav>
+        <span className="espaco" />
+        {agenteAtual && <ModeloAgente agente={agenteAtual} />}
+        {pagina === 'conversa' && (
+          <button
+            type="button"
+            className={`topo-botao ${painelAberto ? 'ativo' : ''}`}
+            aria-label={painelAberto ? 'Fechar o painel' : 'Abrir o painel'}
+            aria-pressed={painelAberto}
+            title={`${painelAberto ? 'Fechar' : 'Abrir'} o painel (⌘.)`}
+            onClick={() => setPainelAberto((v) => !v)}
+          >
+            <Icone nome="painel" tamanho={17} />
+          </button>
+        )}
+      </header>
+
+      <nav className="app-trilho" aria-label="Páginas">
+        <ItemTrilho icone="bot" rotulo="Conversas" ativo={pagina === 'conversa'} onClick={abreConversas} />
+        <ItemTrilho icone="inicio" rotulo="Início" ativo={pagina === 'inicio'} onClick={() => ir('')} />
         <ItemTrilho
           icone="caixa"
-          rotulo={caixaNova ? `Caixa de entrada · ${caixaNova} novos` : 'Caixa de entrada'}
-          ativo={ativo === 'caixa'}
+          rotulo={largo ? 'Caixa de entrada' : 'Caixa'}
+          ativo={pagina === 'caixa'}
           contador={caixaNova}
           onClick={() => ir('/caixa')}
         />
         <ItemTrilho
-          icone="conversa"
-          rotulo="Conversas"
-          ativo={ativo === 'conversa'}
-          onClick={() => setLista((v) => !v)}
-          so="celular"
+          icone="tarefas"
+          rotulo="Trabalho"
+          ativo={pagina === 'trabalho'}
+          vivo={rodando}
+          onClick={() => ir('/trabalho')}
         />
         <ItemTrilho
           icone="grade"
           rotulo="Agentes"
-          ativo={ativo === 'agente'}
+          ativo={pagina === 'agentes'}
           onClick={() => ir('/agentes')}
+          so="largo"
         />
         <ItemTrilho
-          icone="trabalho"
-          rotulo="Trabalho"
-          ativo={ativo === 'trabalho'}
-          onClick={() => ir('/trabalho')}
-        />
-        <ItemTrilho
-          icone="biblioteca"
+          icone="pilha"
           rotulo="Biblioteca"
-          ativo={ativo === 'biblioteca'}
+          ativo={pagina === 'biblioteca'}
           onClick={() => ir('/biblioteca')}
         />
-        <ItemTrilho icone="loja" rotulo="Loja" ativo={ativo === 'loja'} onClick={() => ir('/loja')} />
+        <ItemTrilho
+          icone="grafico"
+          rotulo="Uso e custo"
+          ativo={pagina === 'uso'}
+          onClick={() => ir('/ajustes/uso')}
+          so="largo"
+        />
         <span className="trilho-espaco" />
-        {trabalhando > 0 && (
-          <button
-            type="button"
-            className="trilho-vivo"
-            title={`${trabalhando} trabalhando agora`}
-            onClick={() => ir('/trabalho')}
-          >
-            {trabalhando}
-          </button>
-        )}
+        <ItemTrilho
+          icone="loja"
+          rotulo="Loja"
+          ativo={pagina === 'loja'}
+          onClick={() => ir('/loja')}
+          so="largo"
+        />
+        <ItemTrilho
+          icone="ajuda"
+          rotulo="Atalhos (⌘/)"
+          ativo={false}
+          onClick={() => setAtalhos(true)}
+          so="largo"
+        />
         <ItemTrilho
           icone="ajustes"
           rotulo="Configurações"
-          ativo={ativo === 'ajustes'}
+          ativo={pagina === 'ajustes'}
           onClick={() => ir('/ajustes')}
+          so="largo"
         />
-        <div className="trilho-conta">
+        <div className="trilho-conta so-largo">
           <button
             type="button"
-            className="avatar-pessoa"
-            aria-label="Sua conta"
+            className="trilho-time"
+            aria-label={`${painel.workspace.nome} e sua conta`}
+            title={painel.workspace.nome}
             onClick={() => setMenuConta((v) => !v)}
           >
-            {iniciais(conta.pessoa.nome)}
+            <Broto cor="ouro" estado={estadoTime} tamanho={30} interativo />
           </button>
           {menuConta && (
             <div className="menu menu-conta">
               <p className="menu-cabeca">
-                <strong>{conta.pessoa.nome}</strong>
-                <span>{conta.pessoa.email}</span>
+                <strong>{painel.workspace.nome}</strong>
+                <span>
+                  {conta.pessoa.nome} · {conta.pessoa.email}
+                </span>
               </p>
               <button
                 type="button"
@@ -232,45 +405,29 @@ export function Casca({ caminho }: { caminho: string }) {
             </div>
           )}
         </div>
+        <button
+          type="button"
+          className="trilho-item so-celular"
+          aria-label="Sua conta"
+          onClick={() => ir('/ajustes')}
+        >
+          <span className="avatar-pessoa pequeno">{iniciais(conta.pessoa.nome)}</span>
+        </button>
       </nav>
 
-      <Lista
-        aberta={lista}
-        ir={ir}
-        rota={rota}
-        novoAgente={() => setNovoAgente('')}
-        buscar={() => setBusca(true)}
-      />
+      <div className="app-cartao">
+        {comLista && (
+          <ListaLateral
+            compacta={compacta}
+            conversaAberta={conversaAberta}
+            ir={ir}
+            buscar={() => setBusca(true)}
+            novoAgente={() => novoAgente()}
+          />
+        )}
+        <main className="app-conteudo">{tela}</main>
+      </div>
 
-      <main className="conteudo">{tela}</main>
-
-      <nav className="barra-celular" aria-label="Principal">
-        <ItemCelular icone="inicio" texto="Início" ativo={ativo === 'inicio'} onClick={() => ir('')} />
-        <ItemCelular icone="conversa" texto="Conversas" ativo={lista} onClick={() => setLista((v) => !v)} />
-        <ItemCelular
-          icone="caixa"
-          texto="Caixa"
-          ativo={ativo === 'caixa' || ativo === 'aprovar'}
-          contador={caixaNova}
-          onClick={() => ir('/caixa')}
-        />
-        <ItemCelular
-          icone="grade"
-          texto="Agentes"
-          ativo={ativo === 'agente'}
-          onClick={() => ir('/agentes')}
-        />
-        <ItemCelular
-          icone="trabalho"
-          texto="Trabalho"
-          ativo={ativo === 'trabalho'}
-          onClick={() => ir('/trabalho')}
-        />
-      </nav>
-
-      {novoAgente !== null && (
-        <NovoAgente modeloInicial={novoAgente || undefined} fecha={() => setNovoAgente(null)} />
-      )}
       {busca && <Busca fecha={() => setBusca(false)} />}
       {atalhos && <Atalhos fecha={() => setAtalhos(false)} />}
     </div>
@@ -282,6 +439,7 @@ function ItemTrilho({
   rotulo,
   ativo,
   contador,
+  vivo,
   onClick,
   so,
 }: {
@@ -289,187 +447,23 @@ function ItemTrilho({
   rotulo: string
   ativo: boolean
   contador?: number
+  vivo?: boolean
   onClick: () => void
-  so?: 'celular'
+  so?: 'largo'
 }) {
   return (
     <button
       type="button"
-      className={`trilho-item ${ativo ? 'ativo' : ''} ${so === 'celular' ? 'so-celular' : ''}`}
+      className={`trilho-item ${ativo ? 'ativo' : ''} ${so === 'largo' ? 'so-largo' : ''}`}
       aria-label={rotulo}
+      aria-current={ativo ? 'page' : undefined}
       title={rotulo}
       onClick={onClick}
     >
       <Icone nome={icone} tamanho={19} />
-      {contador ? <span className="contador">{contador}</span> : null}
+      <span className="trilho-rotulo">{rotulo.replace(/ \(.*\)$/, '')}</span>
+      {contador ? <span className="contador">{contador > 99 ? '99+' : contador}</span> : null}
+      {vivo && !contador ? <span className="trilho-vivo" /> : null}
     </button>
-  )
-}
-
-function ItemCelular({
-  icone,
-  texto,
-  ativo,
-  contador,
-  onClick,
-}: {
-  icone: string
-  texto: string
-  ativo: boolean
-  contador?: number
-  onClick: () => void
-}) {
-  return (
-    <button type="button" className={ativo ? 'ativo' : ''} onClick={onClick}>
-      <Icone nome={icone} tamanho={20} />
-      <span>{texto}</span>
-      {contador ? <span className="contador">{contador}</span> : null}
-    </button>
-  )
-}
-
-function Lista({
-  aberta,
-  ir,
-  rota,
-  novoAgente,
-  buscar,
-}: {
-  aberta: boolean
-  ir: (c: string) => void
-  rota: string
-  novoAgente: () => void
-  buscar: () => void
-}) {
-  const painel = useEstado((e) => e.painel)
-  const execucoes = useEstado((e) => e.execucoes)
-  const [criaCanal, setCriaCanal] = useState(false)
-  const [nomeCanal, setNomeCanal] = useState('')
-  const dados = useMemo(() => {
-    if (!painel) return null
-    const diretas = painel.conversas.filter((c) => c.tipo === 'direta')
-    const canais = painel.conversas.filter((c) => c.tipo === 'canal')
-    const conversaDo = new Map(diretas.map((c) => [c.agenteId, c]))
-    const pendentesPorAgente = new Map<string, number>()
-    for (const a of painel.aprovacoes)
-      pendentesPorAgente.set(a.agenteId, (pendentesPorAgente.get(a.agenteId) ?? 0) + 1)
-    const esperando = painel.agentes.filter((a) => pendentesPorAgente.has(a.id))
-    const outros = painel.agentes.filter((a) => !pendentesPorAgente.has(a.id))
-    return { canais, conversaDo, pendentesPorAgente, esperando, outros }
-  }, [painel])
-  if (!painel || !dados) return null
-  const ws = painel.workspace
-
-  const abreAgente = async (agenteId: string) => {
-    const c = dados.conversaDo.get(agenteId) ?? (await api.conversaCom(ws.id, agenteId))
-    ir(`/c/${c.id}`)
-  }
-  const trabalhoDe = (agenteId: string) =>
-    Object.values(execucoes).find((e) => e.agenteId === agenteId && e.estado === 'rodando')
-
-  const itemAgente = (a: (typeof painel.agentes)[number]) => {
-    const c = dados.conversaDo.get(a.id)
-    const sel = c && rota === `/c/${c.id}`
-    const info = ESTADO_INFO[a.estado]
-    const pend = dados.pendentesPorAgente.get(a.id)
-    const sub = pend
-      ? a.atividade || 'precisa do seu ok'
-      : trabalhoDe(a.id)?.titulo || (a.estado === 'parado' ? a.funcao : info.texto)
-    return (
-      <li key={a.id}>
-        <button type="button" className={`item-lista ${sel ? 'sel' : ''}`} onClick={() => abreAgente(a.id)}>
-          <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} agenteId={a.id} tamanho={32} />
-          <span className="item-textos">
-            <span className="item-nome">
-              {a.nome}
-              {painel.workspace.ajustes.principalId === a.id && (
-                <span className="estrela-principal" title="Agente principal">
-                  <Icone nome="estrela" tamanho={11} />
-                </span>
-              )}
-            </span>
-            <span className={`item-sub papel-texto-${pend ? 'atencao' : info.papel}`}>{sub}</span>
-          </span>
-          {c?.naoLidas ? <span className="nao-lidas">{c.naoLidas}</span> : null}
-        </button>
-      </li>
-    )
-  }
-
-  return (
-    <aside className={`lista ${aberta ? 'aberta' : ''}`} aria-label="Conversas">
-      <div className="lista-topo">
-        <span className="ws-nome">{ws.nome}</span>
-      </div>
-      <button type="button" className="busca-falsa" onClick={buscar}>
-        <Icone nome="busca" tamanho={15} />
-        <span>Buscar ou pedir</span>
-        <kbd>⌘K</kbd>
-      </button>
-      <div className="lista-rolagem">
-        {dados.esperando.length > 0 && (
-          <section className="bloco-atencao" aria-label="Precisa de você">
-            <p className="secao-titulo atencao">PRECISA DE VOCÊ · {painel.aprovacoes.length}</p>
-            <ul>{dados.esperando.map(itemAgente)}</ul>
-          </section>
-        )}
-        <p className="secao-titulo">AGENTES</p>
-        <ul>{dados.outros.map(itemAgente)}</ul>
-        <button type="button" className="item-acao" onClick={novoAgente}>
-          <Icone nome="mais" tamanho={15} /> Novo agente
-        </button>
-        <p className="secao-titulo">CANAIS</p>
-        <ul>
-          {dados.canais.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                className={`item-canal ${rota === `/c/${c.id}` ? 'sel' : ''} ${c.naoLidas ? 'forte' : ''}`}
-                onClick={() => ir(`/c/${c.id}`)}
-              >
-                <Icone nome="hash" tamanho={15} />
-                <span>{c.nome}</span>
-                {c.naoLidas ? <span className="nao-lidas">{c.naoLidas}</span> : null}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <button type="button" className="item-acao so-celular" onClick={() => ir('/biblioteca')}>
-          <Icone nome="biblioteca" tamanho={15} /> Biblioteca
-        </button>
-        <button type="button" className="item-acao so-celular" onClick={() => ir('/loja')}>
-          <Icone nome="loja" tamanho={15} /> Loja
-        </button>
-        <button type="button" className="item-acao so-celular" onClick={() => ir('/ajustes')}>
-          <Icone nome="ajustes" tamanho={15} /> Configurações
-        </button>
-        {criaCanal ? (
-          <form
-            className="form-canal"
-            onSubmit={async (e) => {
-              e.preventDefault()
-              if (!nomeCanal.trim()) return
-              const c = await api.criaCanal(ws.id, { nome: nomeCanal })
-              setNomeCanal('')
-              setCriaCanal(false)
-              ir(`/c/${c.id}`)
-            }}
-          >
-            <input
-              autoFocus
-              value={nomeCanal}
-              onChange={(e) => setNomeCanal(e.target.value)}
-              placeholder="nome-do-canal"
-              aria-label="Nome do canal"
-              onBlur={() => !nomeCanal && setCriaCanal(false)}
-            />
-          </form>
-        ) : (
-          <button type="button" className="item-acao" onClick={() => setCriaCanal(true)}>
-            <Icone nome="mais" tamanho={15} /> Novo canal
-          </button>
-        )}
-      </div>
-    </aside>
   )
 }
