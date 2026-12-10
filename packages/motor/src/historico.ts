@@ -63,6 +63,8 @@ export interface Pedido {
   esforco: 'baixo' | 'medio' | 'alto'
   /** pasta do agente, para provedores que rodam um programa local */
   pasta: string
+  /** as ferramentas do broto por MCP, para provedores que rodam um programa próprio (Claude Code) */
+  ponte?: { url: string; token: string }
   sinal?: AbortSignal
 }
 

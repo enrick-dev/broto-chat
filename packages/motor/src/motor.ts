@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import type { Banco } from '@broto/db'
@@ -28,11 +29,25 @@ import {
   type Passo,
   type Rotina,
   SISTEMA_VERIFICADOR,
+  sugereNomes,
   type Veredito,
   type Verificacao,
   verificaPorRegras,
   type Workspace,
 } from '@broto/tipos'
+
+/**
+ * Como os agentes escrevem e agem na conversa. Vem dos problemas vistos de verdade: plano
+ * repetido a cada mensagem, pergunta depois de a pessoa já ter decidido, travessão em toda frase,
+ * desculpa inventada ("a ação não está ligada, veja em Configurações") e espiar pastas da pessoa.
+ */
+const COMO_ESCREVER = [
+  'Como escrever: frases curtas e diretas, como uma colega de trabalho. Sem travessão (—): use ponto ou vírgula. Sem negrito em toda linha, sem listas para uma coisa só.',
+  'Quando a pessoa já decidiu, faça. Não repita o plano que já mostrou nem peça a mesma confirmação de novo.',
+  'Pergunte só o que bloqueia e não tem um padrão razoável: no máximo uma pergunta por mensagem.',
+  'Se faltar uma ferramenta ou permissão, diga exatamente qual e o que a pessoa pode fazer. Nunca invente um menu ou um ajuste que você não viu.',
+  'Não olhe pastas da pessoa fora da sua sem ela pedir, e não cite projetos que viu de passagem.',
+].join('\n')
 
 const IDIOMA_RESPOSTA: Record<Idioma, string> = {
   'pt-BR': 'Responda em português do Brasil.',
@@ -111,6 +126,11 @@ export interface OpcoesMotor {
   cofre?: (itemId: Id) => Promise<string | null>
   /** o que a gestão do braço direito faz fora do banco */
   ganchos?: GanchosGestao
+  /**
+   * endereço deste servidor visto daqui (http://localhost:PORT): os provedores que rodam um
+   * programa próprio (Claude Code) usam as ferramentas do broto por ele, pela ponte MCP
+   */
+  enderecoPonte?: () => string
   /** quem é este processo para o lease das execuções (padrão: máquina, pid e um sorteio) */
   workerId?: string
   /** quanto tempo uma execução fica presa a este processo sem renovar (padrão 60 s) */
@@ -139,6 +159,16 @@ const MAX_ABERTAS = 6
 const TEMPORARIO =
   /\b(429|500|502|503|504|529)\b|rate.?limit|overload|timed? ?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|fetch failed|socket hang up|temporar|unavailable|indispon/i
 
+/** As ferramentas de uma execução abertas pela ponte MCP (para o Claude Code). */
+export interface PonteDaExecucao {
+  execucaoId: Id
+  ferramentas: { nome: string; descricao: string; parametros: Record<string, unknown> }[]
+  chama: (
+    nome: string,
+    argumentos: Record<string, unknown>,
+  ) => Promise<{ texto: string; imagem?: string; erro?: boolean }>
+}
+
 export class Motor {
   private readonly o: OpcoesMotor
   private readonly emCurso = new Map<Id, AbortController>()
@@ -149,6 +179,8 @@ export class Motor {
   readonly workerId: string
   private readonly leaseMs: number
   private readonly juntaMs: number
+  /** execuções abertas para a ponte MCP: token → as ferramentas daquela execução */
+  private readonly pontes = new Map<string, PonteDaExecucao>()
 
   constructor(o: OpcoesMotor) {
     this.o = o
@@ -159,6 +191,22 @@ export class Motor {
 
   private get db() {
     return this.o.db
+  }
+
+  /** A execução por trás de um token da ponte MCP (ou null, se já acabou ou o token é falso). */
+  ponte(token: string): PonteDaExecucao | null {
+    return this.pontes.get(token) ?? null
+  }
+
+  /** Espera uma pessoa decidir uma aprovação pedida pela ponte (até 30 min). */
+  private async esperaDecisao(aprovacaoId: Id, sinal?: AbortSignal) {
+    const fim = Date.now() + 30 * 60_000
+    while (Date.now() < fim && !sinal?.aborted) {
+      const ap = this.db.aprovacao(aprovacaoId)
+      if (ap && ap.estado !== 'pendente') return ap.estado
+      await new Promise((r) => setTimeout(r, 1000))
+    }
+    return 'expirou'
   }
 
   /** Avisa todos de um workspace. */
@@ -449,6 +497,7 @@ export class Motor {
       `Você é ${agente.nome}, ${agente.funcao || 'um agente'} do time "${ws.nome}" no broto.chat.`,
       `${IDIOMA_RESPOSTA[this.idiomaDe(agente) ?? 'pt-BR']} Comece pelo resultado, em 2 ou 3 frases curtas; detalhes só se pedirem.`,
       linguagem,
+      COMO_ESCREVER,
       agente.maquinaId
         ? 'Você tem um computador próprio, com tela de 1280×800, navegador e terminal. Para sites que pedem login ou cliques, abra no navegador (navegador_abrir); leia a página por dentro (navegador_ler) e clique ou preencha pelo nome (navegador_clicar, navegador_preencher); quando isso não bastar, olhe a tela (tela_ver) e use mouse e teclado. Os comandos rodam nele. Senhas e chaves vêm do cofre (cofre_listar, cofre_digitar, rodar_comando com segredos); se faltar uma, peça com cofre_pedir, nunca na conversa.'
         : 'Você tem um computador próprio: uma pasta de trabalho onde pode ler e escrever arquivos.',
@@ -478,6 +527,7 @@ export class Motor {
       '\nVocê é o braço direito do time: vê e gere tudo, sempre no limite do que a pessoa que pediu pode fazer.',
       'Para entender: ver_time, ver_agente, ver_acessos, historico_de_mudancas. Para agir: criar_agente, alterar_agente, alterar_ajustes, agendar_rotina_para, gerir_pessoas, gerir_cargos, gerir_setores, gerir_cofre, gerir_apps, gerir_maquinas, mandar_fazer (sem esperar) ou chamar_agente (esperando).',
       'Segredos nunca passam por você: valor do cofre, token e endereço de app só pela tela. Apagar do cofre, um app ou uma máquina não tem volta e só vai por proposta.',
+      `Nome de agente é curto e de gente, fácil de chamar com @ (como ${sugereNomes(this.db.agentes(ws.id).map((a) => a.nome)).join(', ')}). O que ele faz vai na função, nunca no nome: nada de "Dev SIM 1". Para dois agentes iguais, dois nomes diferentes.`,
       'Leia antes de mudar. Mude só o que foi pedido e diga o motivo. Várias mudanças de uma vez, reorganizações ou algo que a pessoa pode não querer: use propor_mudancas e deixe ela decidir.',
       'Tudo vai para o histórico de mudanças e pode ser desfeito.',
     ].join(' ')
@@ -814,6 +864,7 @@ export class Motor {
       }
     }
 
+    let tokenPonte: string | null = null
     try {
       // caiu no meio de uma volta (reinício): as chamadas ficaram sem turno de resultado
       const fimAntes = historico[historico.length - 1]
@@ -914,6 +965,83 @@ export class Motor {
       }))
       this.estado(ws.id, agente.id, 'pensando', e.titulo)
 
+      // provedores com programa próprio (Claude Code) recebem as ferramentas do broto pela ponte
+      // MCP: as mesmas regras de autonomia, aprovação e registro de efeitos
+      if (cerebro.provedor === 'claude-code' && this.o.enderecoPonte) {
+        tokenPonte = randomBytes(24).toString('base64url')
+        this.pontes.set(tokenPonte, {
+          execucaoId: e.id,
+          // arquivos e comandos o Claude Code já faz na pasta do agente, com as ferramentas dele
+          ferramentas: kit
+            .filter((f) => f.grupo !== 'arquivos' && f.grupo !== 'comandos')
+            .map(({ nome, descricao, parametros }) => ({ nome, descricao, parametros })),
+          chama: async (nome, argumentos) => {
+            const f = acha(nome)
+            if (!f || f.grupo === 'arquivos' || f.grupo === 'comandos')
+              return { texto: `Você não tem a ferramenta ${nome}.`, erro: true }
+            const c: Chamada = { id: `ponte-${randomBytes(6).toString('hex')}`, nome, argumentos }
+            const v = decide(
+              acaoDe(f, argumentos),
+              camadasDe(agente, ws, agente.setorId ? db.setor(agente.setorId) : null),
+            )
+            if (v.decisao === 'negar')
+              return {
+                texto: `Bloqueado pela política de autonomia (${v.motivo}). Não tente de novo nem contorne; diga à pessoa o que ficou faltando.`,
+                erro: true,
+              }
+            if (v.decisao === 'perguntar') {
+              const ap = db.criaAprovacao({
+                workspaceId: ws.id,
+                execucaoId: e.id,
+                agenteId: agente.id,
+                conversaId: e.conversaId,
+                ferramenta: nome,
+                argumentos,
+                chamadaId: c.id,
+                titulo: f.titulo(argumentos),
+                resumo: resumoDe(c),
+                risco: f.risco(argumentos),
+                motivo: v.motivo,
+                liberavel: v.liberavel,
+              })
+              this.avisa(ws.id, { tipo: 'aprovacao', aprovacao: ap })
+              this.posta(e, agente, 'Preciso do seu ok para continuar.', [
+                { tipo: 'aprovacao', aprovacaoId: ap.id },
+              ])
+              this.estado(ws.id, agente.id, 'esperando', f.titulo(argumentos))
+              const decisao = await this.esperaDecisao(ap.id, sinal)
+              this.estado(ws.id, agente.id, 'trabalhando', f.titulo(argumentos))
+              if (decisao !== 'aprovada')
+                return {
+                  texto:
+                    decisao === 'expirou'
+                      ? 'Ninguém decidiu em 30 minutos. Diga à pessoa que a ação ficou esperando o ok dela.'
+                      : 'A pessoa recusou esta ação. Não tente de novo; diga o que ficou faltando.',
+                  erro: true,
+                }
+            } else if (v.verificar) {
+              const ver = await this.verifica(agente, ws, e, f, c, (uso) => salva({ tokens: uso }))
+              if (!ver.permitir)
+                return {
+                  texto: `O verificador do modo automático barrou esta ação: ${ver.motivo}.`,
+                  erro: true,
+                }
+            }
+            const r = await executa(c)
+            if (r.aguarda) return { texto: 'Pedido feito. A resposta chega depois, nesta conversa.' }
+            return {
+              texto: r.conteudo,
+              ...(r.imagem ? { imagem: r.imagem } : {}),
+              ...(r.erro ? { erro: true } : {}),
+            }
+          },
+        })
+      }
+      const ponte =
+        tokenPonte && this.o.enderecoPonte
+          ? { url: `${this.o.enderecoPonte()}/api/mcp/ponte`, token: tokenPonte }
+          : undefined
+
       // modo automático: bloqueios do verificador nesta execução
       let barradasSeguidas = 0
       let barradas = 0
@@ -927,6 +1055,7 @@ export class Motor {
             modelo: cerebro.modelo,
             esforco: agente.esforco,
             pasta,
+            ...(ponte ? { ponte } : {}),
             ...(sinal ? { sinal } : {}),
           })
         let r: Awaited<ReturnType<Provedor['responde']>>
@@ -1084,6 +1213,8 @@ export class Motor {
         const rot = db.atualizaRotina(e.rotinaId, { ultimoEstado: 'falhou' })
         if (rot) this.avisa(ws.id, { tipo: 'rotina', rotina: rot })
       }
+    } finally {
+      if (tokenPonte) this.pontes.delete(tokenPonte)
     }
   }
 

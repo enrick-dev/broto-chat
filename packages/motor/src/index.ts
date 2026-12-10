@@ -25,5 +25,5 @@ export {
   resumoMudanca,
 } from './gestao'
 export type { Chamada, Pedido, Provedor, Resposta, Turno } from './historico'
-export { Motor, type OpcoesMotor } from './motor'
+export { Motor, type OpcoesMotor, type PonteDaExecucao } from './motor'
 export { demo } from './provedores/demo'
