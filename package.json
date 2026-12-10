@@ -19,7 +19,8 @@
     "app:mac": "bun run --filter '@broto/desktop' build",
     "app:windows": "cd apps/desktop && PLATAFORMA=windows ARCH=x64 bun run scripts/empacota.ts",
     "app:linux": "cd apps/desktop && PLATAFORMA=linux ARCH=x64 bun run scripts/empacota.ts",
-    "app:servidor": "cd apps/desktop && bun run scripts/empacota.ts --servidor"
+    "app:servidor": "cd apps/desktop && bun run scripts/empacota.ts --servidor",
+    "smoke:release": "bun scripts/smoke-release.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.8",
