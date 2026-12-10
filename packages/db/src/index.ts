@@ -264,6 +264,7 @@ const paraMaquina = (l: Linha): Maquina => ({
   sistema: json<Maquina['sistema']>(l.sistema, null),
   ultimoSinal: l.ultimo_sinal === null ? null : n(l.ultimo_sinal),
   erro: ou(l.erro),
+  nuvem: json<Maquina['nuvem']>(l.nuvem, null),
   criadoEm: n(l.criado_em),
 })
 
@@ -1452,7 +1453,7 @@ export class Banco {
 
   atualizaMaquina(
     id: Id,
-    d: Partial<Pick<Maquina, 'nome' | 'estado' | 'sistema' | 'ultimoSinal' | 'erro'>> & {
+    d: Partial<Pick<Maquina, 'nome' | 'estado' | 'sistema' | 'ultimoSinal' | 'erro' | 'nuvem'>> & {
       tokenHash?: string
     },
   ): Maquina | null {
@@ -1460,12 +1461,13 @@ export class Banco {
     if (!m) return null
     const x = { ...m, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) }
     this.roda(
-      'UPDATE maquinas SET nome = ?, estado = ?, sistema = ?, ultimo_sinal = ?, erro = ? WHERE id = ?',
+      'UPDATE maquinas SET nome = ?, estado = ?, sistema = ?, ultimo_sinal = ?, erro = ?, nuvem = ? WHERE id = ?',
       x.nome,
       x.estado,
       x.sistema ? JSON.stringify(x.sistema) : null,
       x.ultimoSinal,
       x.erro,
+      x.nuvem ? JSON.stringify(x.nuvem) : null,
       id,
     )
     if (d.tokenHash) this.roda('UPDATE maquinas SET token_hash = ? WHERE id = ?', d.tokenHash, id)

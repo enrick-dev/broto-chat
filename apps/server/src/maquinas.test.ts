@@ -192,6 +192,73 @@ describe('máquinas', () => {
     30_000,
   )
 
+  test.skipIf(!recursos().tela || !recursos().navegador)(
+    'navegador por dentro: lê a página, preenche e clica pelo nome',
+    async () => {
+      const site = Bun.serve({
+        port: 0,
+        fetch(req) {
+          const u = new URL(req.url)
+          if (u.pathname === '/enviado')
+            return new Response(`<title>Ok</title><p>Recebido: ${u.searchParams.get('q')}</p>`, {
+              headers: { 'content-type': 'text/html; charset=utf-8' },
+            })
+          return new Response(
+            `<title>Busca</title><h1>Busca do teste</h1><a href="/sobre">Sobre nós</a>
+            <form action="/enviado"><label>Termo <input name="q"></label><button>Buscar agora</button></form>`,
+            { headers: { 'content-type': 'text/html; charset=utf-8' } },
+          )
+        },
+      })
+      try {
+        const id = (await pede('GET', `/api/w/${ws}/maquinas`)).dados[0].id
+        const lia = (await pede('GET', `/api/w/${ws}`)).dados.agentes[0]
+        await app.maquinas.pede(
+          id,
+          { tipo: 'navegador', agente: lia.id, url: `http://127.0.0.1:${site.port}/` },
+          60_000,
+        )
+        // o Chrome leva um instante para escrever a porta de depuração
+        let lida: Json = null
+        await ate(async () => {
+          lida = await app.maquinas
+            .pede(id, { tipo: 'pagina', agente: lia.id, acao: 'ler' })
+            .catch(() => null)
+          return Boolean(lida?.pagina?.titulo === 'Busca')
+        }, 20_000)
+        expect(lida.pagina.texto).toContain('Busca do teste')
+        expect(lida.pagina.links.map((l: Json) => l.texto)).toContain('Sobre nós')
+        expect(lida.pagina.campos.some((c: Json) => c.nome === 'q')).toBe(true)
+        const p: Json = await app.maquinas.pede(id, {
+          tipo: 'pagina',
+          agente: lia.id,
+          acao: 'preencher',
+          alvo: 'Termo',
+          texto: 'brotos',
+        })
+        expect(p.feito).toContain('Preenchi')
+        const c: Json = await app.maquinas.pede(id, {
+          tipo: 'pagina',
+          agente: lia.id,
+          acao: 'clicar',
+          alvo: 'buscar agora',
+        })
+        expect(c.feito).toContain('Buscar agora')
+        expect(
+          await ate(async () => {
+            const r: Json = await app.maquinas
+              .pede(id, { tipo: 'pagina', agente: lia.id, acao: 'ler' })
+              .catch(() => null)
+            return Boolean(r?.pagina?.texto?.includes('Recebido: brotos'))
+          }, 10_000),
+        ).toBe(true)
+      } finally {
+        site.stop(true)
+      }
+    },
+    60_000,
+  )
+
   test('remover a máquina desliga e solta os agentes', async () => {
     const id = (await pede('GET', `/api/w/${ws}/maquinas`)).dados[0].id
     expect((await pede('DELETE', `/api/w/${ws}/maquinas/${id}`)).status).toBe(200)

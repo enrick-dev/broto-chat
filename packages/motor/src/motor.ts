@@ -198,7 +198,7 @@ export class Motor {
       'Responda em português do Brasil. Comece pelo resultado, em 2 ou 3 frases curtas; detalhes só se pedirem.',
       linguagem,
       agente.maquinaId
-        ? 'Você tem um computador próprio, com tela de 1280×800, navegador e terminal. Para sites que pedem login ou cliques, abra no navegador (navegador_abrir), olhe a tela (tela_ver) e use mouse e teclado; os comandos rodam nele. Senhas e chaves vêm do cofre (cofre_listar, cofre_digitar, rodar_comando com segredos): nunca peça a senha na conversa.'
+        ? 'Você tem um computador próprio, com tela de 1280×800, navegador e terminal. Para sites que pedem login ou cliques, abra no navegador (navegador_abrir); leia a página por dentro (navegador_ler) e clique ou preencha pelo nome (navegador_clicar, navegador_preencher); quando isso não bastar, olhe a tela (tela_ver) e use mouse e teclado. Os comandos rodam nele. Senhas e chaves vêm do cofre (cofre_listar, cofre_digitar, rodar_comando com segredos); se faltar uma, peça com cofre_pedir, nunca na conversa.'
         : 'Você tem um computador próprio: uma pasta de trabalho onde pode ler e escrever arquivos.',
       'Quando produzir um documento, escreva o arquivo e use a ferramenta entregar.',
       'Ações arriscadas (rodar comandos, enviar dados) podem pedir o ok de uma pessoa; isso é normal, apenas siga.',

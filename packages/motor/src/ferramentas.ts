@@ -10,6 +10,7 @@ import type {
   Id,
   Parte,
   RespostaExec,
+  RespostaPagina,
   RespostaTela,
   Risco,
 } from '@broto/tipos'
@@ -44,6 +45,8 @@ export interface Ferramenta extends DefinicaoFerramenta {
   /** frase curta para o passo e para a aprovação */
   titulo: (args: Record<string, unknown>) => string
   executa: (ctx: Contexto, args: Record<string, unknown>) => Promise<Saida>
+  /** sempre para e pede algo a uma pessoa (não basta aprovar: ela responde no cartão) */
+  pedePessoa?: boolean
 }
 
 const texto = (v: unknown, padrao = '') => (typeof v === 'string' ? v : padrao)
@@ -562,6 +565,9 @@ export const DA_MAQUINA = new Set([
   'tela_rolar',
   'navegador_abrir',
   'cofre_digitar',
+  'navegador_ler',
+  'navegador_clicar',
+  'navegador_preencher',
 ])
 
 FERRAMENTAS.push(
@@ -684,7 +690,102 @@ FERRAMENTAS.push(
       return foto(ctx, `Abri ${url}.`)
     },
   },
+  {
+    nome: 'navegador_ler',
+    grupo: 'computador',
+    nivel: 'ler',
+    descricao:
+      'Lê a página aberta no seu navegador por dentro: endereço, título, texto, links e campos (com os nomes que servem para navegador_clicar e navegador_preencher). Mais preciso que a foto para ler.',
+    parametros: obj({}),
+    risco: () => 'baixo',
+    titulo: () => 'Ler a página aberta',
+    async executa(ctx) {
+      const r = await naPagina(ctx, { acao: 'ler' })
+      return descrevePagina(r.pagina, 12_000)
+    },
+  },
+  {
+    nome: 'navegador_clicar',
+    grupo: 'computador',
+    nivel: 'escrever',
+    descricao:
+      'Clica num link ou botão da página aberta pelo texto dele ("Entrar", "Próxima página") ou por um seletor CSS. Devolve a tela e o texto da página depois.',
+    parametros: obj({ alvo: str('o texto do botão ou link, ou um seletor CSS') }, ['alvo']),
+    risco: () => 'baixo',
+    titulo: (a) => `Clicar em "${texto(a.alvo).slice(0, 40)}"`,
+    async executa(ctx, a) {
+      const r = await naPagina(ctx, { acao: 'clicar', alvo: texto(a.alvo) })
+      return comFoto(ctx, `${r.feito}\n\n${descrevePagina(r.pagina, 3000)}`)
+    },
+  },
+  {
+    nome: 'navegador_preencher',
+    grupo: 'computador',
+    nivel: 'escrever',
+    descricao:
+      'Preenche um campo da página aberta, achado pelo rótulo, pelo placeholder, pelo nome ou por um seletor CSS. Com enviar, envia o formulário. Nunca use para senhas: para isso há cofre_digitar.',
+    parametros: obj(
+      {
+        alvo: str('rótulo, placeholder, nome do campo ou seletor CSS'),
+        texto: str('o que escrever'),
+        enviar: { type: 'boolean', description: 'enviar o formulário depois' },
+      },
+      ['alvo', 'texto'],
+    ),
+    risco: () => 'baixo',
+    titulo: (a) => `Preencher "${texto(a.alvo).slice(0, 30)}"${a.enviar ? ' e enviar' : ''}`,
+    async executa(ctx, a) {
+      const r = await naPagina(ctx, {
+        acao: 'preencher',
+        alvo: texto(a.alvo),
+        texto: texto(a.texto),
+        enviar: Boolean(a.enviar),
+      })
+      return comFoto(ctx, `${r.feito}\n\n${descrevePagina(r.pagina, 3000)}`)
+    },
+  },
 )
+
+type AcaoPagina =
+  | { acao: 'ler' }
+  | { acao: 'clicar'; alvo: string }
+  | { acao: 'preencher'; alvo: string; texto: string; enviar?: boolean }
+
+async function naPagina(ctx: Contexto, a: AcaoPagina) {
+  const m = maquinaLivre(ctx)
+  return m.central.pede<RespostaPagina>(m.id, { tipo: 'pagina', agente: ctx.agente.id, ...a }, 30_000)
+}
+
+/** A página em texto para o modelo: o essencial primeiro, o texto cortado no limite. */
+export function descrevePagina(p: RespostaPagina['pagina'], limite: number) {
+  const links = p.links
+    .filter((l) => l.texto)
+    .slice(0, 40)
+    .map((l) => `- ${l.texto} → ${l.href}`)
+    .join('\n')
+  const campos = p.campos
+    .slice(0, 40)
+    .map((c) => `- ${c.tipo}${c.nome ? ` (${c.nome})` : ''}: ${c.rotulo || 'sem rótulo'}`)
+    .join('\n')
+  return [
+    `${p.titulo || 'Sem título'} · ${p.url}`,
+    p.texto.length > limite ? `${p.texto.slice(0, limite)}\n[… cortado]` : p.texto,
+    links && `Links:\n${links}`,
+    campos && `Campos e botões:\n${campos}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+/** Texto e uma foto da tela; se a foto falhar, só o texto. */
+async function comFoto(ctx: Contexto, t: string): Promise<Saida> {
+  try {
+    const f = await foto(ctx, '')
+    return typeof f === 'string' ? t : { texto: t, ...(f.imagem ? { imagem: f.imagem } : {}) }
+  } catch {
+    return t
+  }
+}
 
 // ---- cofre: logins e chaves que o agente usa sem nunca ver
 
@@ -753,6 +854,37 @@ FERRAMENTAS.push(
   },
 )
 
+FERRAMENTAS.push({
+  nome: 'cofre_pedir',
+  grupo: 'cofre',
+  nivel: 'ler',
+  pedePessoa: true,
+  descricao:
+    'Pede a uma pessoa um login ou uma chave que ainda não está no cofre (veja antes com cofre_listar). Ela digita num cartão da conversa, o valor vai direto para o cofre e você nunca o vê. Depois use com cofre_digitar ou nos segredos de rodar_comando.',
+  parametros: obj(
+    {
+      tipo: {
+        type: 'string',
+        enum: ['login', 'chave'],
+        description: 'login (usuário e senha de um site) ou chave',
+      },
+      nome: str('para chaves, em maiúsculas como GITHUB_TOKEN; para logins, um nome como "Painel da Stripe"'),
+      site: str('login: endereço do site'),
+      motivo: str('por que você precisa, em uma frase, para a pessoa decidir'),
+    },
+    ['tipo', 'nome', 'motivo'],
+  ),
+  risco: () => 'medio',
+  titulo: (a) => `Pedir ${a.tipo === 'login' ? 'o login' : 'a chave'} "${texto(a.nome)}"`,
+  async executa(ctx, a) {
+    const it = ctx.db.itemCofrePorNome(ctx.agente.workspaceId, texto(a.nome))
+    if (!it) throw new Error('a pessoa não guardou nada com esse nome')
+    return it.tipo === 'login'
+      ? `Guardado no cofre: login "${it.nome}" (usuário ${it.usuario || 'sem usuário'}). Para entrar, clique no campo e use cofre_digitar.`
+      : `Guardada no cofre: ${it.nome}. Use em rodar_comando com segredos: ["${it.nome}"], ou cofre_digitar.`
+  },
+})
+
 export function disponiveis(acessos: Record<string, Acesso>): Ferramenta[] {
   return FERRAMENTAS.filter((f) => {
     const a = acessos[f.grupo] ?? 'nenhum'
@@ -767,6 +899,7 @@ export function precisaAprovacao(
   agente: Agente,
   regra: AjustesWorkspace['aprovacoes'],
 ): boolean {
+  if (f.pedePessoa) return true
   if (agente.sempreAprovado.includes(f.nome)) return false
   if (regra === 'nada') return false
   if (regra === 'escrita') return f.nivel === 'escrever'

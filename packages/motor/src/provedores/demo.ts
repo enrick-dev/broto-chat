@@ -40,6 +40,14 @@ export function demo(): Provedor {
         if (nomes.includes('memorizar')) return r('Anotado. Vou lembrar disso nas próximas conversas.')
         if (nomes.includes('navegador_abrir'))
           return r(`Abri no meu navegador. Dá para assistir (ou assumir) a minha tela no meu painel.`)
+        if (nomes.includes('cofre_pedir'))
+          return r(
+            res[0]?.erro
+              ? 'Tudo bem, sigo sem. Se mudar de ideia, é só guardar no cofre.'
+              : `Obrigada! ${res[0]?.conteudo} Eu não vejo o valor.`,
+          )
+        if (nomes.includes('navegador_ler'))
+          return r(`Li a página aberta no meu navegador:\n\n${res[0]?.conteudo.slice(0, 1200)}`)
         if (nomes.includes('tela_ver'))
           return r('Olhei a minha tela. Ela está no meu painel, se quiser ver ao vivo.')
         if (nomes.includes('escrever_wiki')) return r(`Pronto, está na wiki do time. ${res[0]?.conteudo}`)
@@ -72,6 +80,24 @@ export function demo(): Provedor {
       const endereco = pedido.match(/https?:\/\/[^\s)]+/)?.[0]
       if (endereco && /\b(abra|abre|abrir|entre|acesse|navegue)\b/.test(baixo) && tem('navegador_abrir'))
         return r('', [chamada('navegador_abrir', { url: endereco })])
+      if (
+        /\b(peça|pede|pedir|precisa d[ae])\b.*\b(chave|senha|login|token)\b/.test(baixo) &&
+        tem('cofre_pedir')
+      ) {
+        const login = /\b(senha|login)\b/.test(baixo)
+        const host = endereco ? new URL(endereco).host : ''
+        const nome = login ? host || 'Login' : (pedido.match(/\b[A-Z][A-Z0-9_]{2,}\b/)?.[0] ?? 'CHAVE_API')
+        return r('', [
+          chamada('cofre_pedir', {
+            tipo: login ? 'login' : 'chave',
+            nome,
+            ...(endereco ? { site: endereco } : {}),
+            motivo: 'para fazer o que você pediu',
+          }),
+        ])
+      }
+      if (/\b(leia|ler|resuma) (a|essa|esta) p[aá]gina\b/.test(baixo) && tem('navegador_ler'))
+        return r('', [chamada('navegador_ler', {})])
       if (/\b(sua tela|olhe a tela|veja a tela)\b/.test(baixo) && tem('tela_ver'))
         return r('', [chamada('tela_ver', {})])
       if (/\b(documente|registre|coloque|escreva|anote)\b.*\bwiki\b/.test(baixo) && tem('escrever_wiki')) {

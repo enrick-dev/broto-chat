@@ -26,8 +26,8 @@ atrás de NAT e de firewall, sem abrir porta na máquina. O servidor manda orden
 |---|---|---|
 | `servidor` | o próprio servidor do broto.chat abre o programa como processo filho e o religa ao subir | quem roda tudo num computador ou numa VPS |
 | `docker` | `docker run` da imagem `broto-maquina` (Dockerfile em `apps/maquina`) | isolar os agentes do servidor |
-| `conectada` | a pessoa roda `bunx @broto/maquina --servidor URL --token T` em outra máquina | notebook, servidor da empresa, outra VPS |
-| `nuvem` | em breve: máquinas prontas na nuvem do broto.chat | quem não quer configurar nada |
+| `conectada` | a pessoa roda o instalador (`curl …/api/maquina/instalar.sh \| sh -s -- --token T`) em outra máquina | notebook, servidor da empresa, outra VPS |
+| `nuvem` | o broto.chat cria uma VPS na conta da pessoa (ADR 0011) | quem não quer configurar nada |
 
 O token só é guardado como hash; o do tipo `servidor` fica também cifrado no banco para o
 servidor conseguir religar.

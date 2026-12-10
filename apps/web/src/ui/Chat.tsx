@@ -5,7 +5,7 @@ import { useEstado } from '../store'
 import { Broto, COR_HEX } from './Broto'
 import { hora, iniciais } from './base'
 import { Icone } from './Icone'
-import { CartaoMemoria, CartaoMudanca, CartaoPagina, nomeDoAutor } from './pecas'
+import { CartaoMemoria, CartaoMudanca, CartaoPagina, FormSegredo, nomeDoAutor } from './pecas'
 import { Texto } from './Texto'
 
 /** Data do separador: "hoje, 20:47", "ontem, 09:10" ou "qua, 9 de dez, 20:47". */
@@ -204,7 +204,11 @@ export function Bolha({
         fora.push(
           <p key={i} className={`marca-decisao ${ap.estado}`}>
             <Icone nome={ap.estado === 'aprovada' ? 'feito' : 'falhou'} tamanho={13} />
-            {ap.estado === 'aprovada' ? 'Você permitiu' : 'Você recusou'}: {ap.titulo}
+            {ap.ferramenta === 'cofre_pedir'
+              ? ap.estado === 'aprovada'
+                ? `Você guardou no cofre: ${String(ap.argumentos.nome ?? '')}`
+                : `Você recusou: ${ap.titulo}`
+              : `${ap.estado === 'aprovada' ? 'Você permitiu' : 'Você recusou'}: ${ap.titulo}`}
           </p>,
         )
     }
@@ -387,35 +391,41 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
                 {ap.risco === 'alto' ? 'Ação de risco' : 'Esperando você'}
               </span>
             </div>
-            {ap.resumo && <pre className="pedido-aberto-resumo">{ap.resumo}</pre>}
-            <div className="linha pedido-aberto-acoes">
-              <button
-                type="button"
-                className="link-botao pequeno discreto"
-                disabled={ocupado === ap.id}
-                title="Esta ferramenta não pede mais aprovação para este agente"
-                onClick={() => decide(ap, 'aprovada', true)}
-              >
-                Sempre permitir
-              </button>
-              <span className="espaco" />
-              <button
-                type="button"
-                className="botao botao-fantasma botao-p"
-                disabled={ocupado === ap.id}
-                onClick={() => decide(ap, 'recusada')}
-              >
-                Recusar
-              </button>
-              <button
-                type="button"
-                className="botao botao-claro botao-p"
-                disabled={ocupado === ap.id}
-                onClick={() => decide(ap, 'aprovada')}
-              >
-                Permitir
-              </button>
-            </div>
+            {ap.ferramenta === 'cofre_pedir' ? (
+              <FormSegredo aprovacao={ap} />
+            ) : (
+              <>
+                {ap.resumo && <pre className="pedido-aberto-resumo">{ap.resumo}</pre>}
+                <div className="linha pedido-aberto-acoes">
+                  <button
+                    type="button"
+                    className="link-botao pequeno discreto"
+                    disabled={ocupado === ap.id}
+                    title="Esta ferramenta não pede mais aprovação para este agente"
+                    onClick={() => decide(ap, 'aprovada', true)}
+                  >
+                    Sempre permitir
+                  </button>
+                  <span className="espaco" />
+                  <button
+                    type="button"
+                    className="botao botao-fantasma botao-p"
+                    disabled={ocupado === ap.id}
+                    onClick={() => decide(ap, 'recusada')}
+                  >
+                    Recusar
+                  </button>
+                  <button
+                    type="button"
+                    className="botao botao-claro botao-p"
+                    disabled={ocupado === ap.id}
+                    onClick={() => decide(ap, 'aprovada')}
+                  >
+                    Permitir
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         ))}
       {erro && <p className="erro-texto pequeno">{erro}</p>}

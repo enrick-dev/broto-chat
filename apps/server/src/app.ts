@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { Config } from '@broto/config'
 import type { Banco } from '@broto/db'
 import {
@@ -39,6 +40,7 @@ import { abreSessao, confereSenha, fechaSessao, hashSenha, pessoaDoPedido } from
 import type { Cifra } from './cifra'
 import { Central } from './eventos'
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
+import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
 
 type Vars = { pessoa: Pessoa; workspace: Workspace; cargo: string }
 
@@ -50,6 +52,8 @@ export interface Dependencias {
   motor?: Motor
   /** troca as conexões com apps (testes) */
   apps?: Apps
+  /** troca os provedores de nuvem (testes) */
+  nuvens?: ProvedorNuvem[]
 }
 
 const SEGREDOS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OLLAMA_URL'] as const
@@ -177,6 +181,34 @@ export function criaApp(d: Dependencias) {
   })
 
   app.get('/api/health', (c) => c.json({ ok: true, versao: process.env.npm_package_version ?? 'dev' }))
+
+  // ---- instalar uma máquina: o script e o programa, num arquivo só, servidos daqui mesmo
+
+  const DIR_MAQUINA = join(import.meta.dir, '..', '..', 'maquina')
+  let programa: Promise<string> | null = null
+  app.get('/api/maquina/instalar.sh', async (c) => {
+    const sh = await readFile(join(DIR_MAQUINA, 'instalar.sh'), 'utf8')
+    c.header('content-type', 'text/x-shellscript; charset=utf-8')
+    return c.body(sh.replaceAll('__SERVIDOR__', cfg.PUBLIC_URL.replace(/\/$/, '')))
+  })
+  app.get('/api/maquina/programa.js', async (c) => {
+    programa ??= Bun.build({
+      entrypoints: [join(DIR_MAQUINA, 'src', 'main.ts')],
+      target: 'bun',
+      minify: true,
+    }).then(async (r) => {
+      const saida = r.outputs[0]
+      if (!r.success || !saida)
+        throw new Error(r.logs.map(String).join('\n') || 'não deu para montar o programa')
+      return saida.text()
+    })
+    const js = await programa.catch((e) => {
+      programa = null
+      throw e
+    })
+    c.header('content-type', 'text/javascript; charset=utf-8')
+    return c.body(js)
+  })
 
   // ---- conta
 
@@ -746,8 +778,57 @@ export function criaApp(d: Dependencias) {
     const ap = doWs(db.aprovacao(c.req.param('id')), ws)
     const b = await corpo(
       c,
-      z.object({ decisao: z.enum(['aprovada', 'recusada']), sempre: z.boolean().default(false) }),
+      z.object({
+        decisao: z.enum(['aprovada', 'recusada']),
+        sempre: z.boolean().default(false),
+        // cofre_pedir: o que a pessoa digitou no cartão; vai direto para o cofre
+        valor: z.string().min(1).max(20_000).optional(),
+        usuario: z.string().trim().max(200).optional(),
+      }),
     )
+    if (ap.ferramenta === 'cofre_pedir' && b.decisao === 'aprovada') {
+      if (ap.estado !== 'pendente') throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
+      if (!b.valor) throw new ErroPedido(400, 'Digite o valor para guardar.')
+      const args = ap.argumentos as { tipo?: string; nome?: string; site?: string; motivo?: string }
+      const tipo = args.tipo === 'login' ? 'login' : 'chave'
+      const nome = String(args.nome ?? '').trim()
+      if (!nome) throw new ErroPedido(400, 'O pedido veio sem nome.')
+      const valorCifrado = await cifra.cifra(b.valor)
+      const existe = db.itemCofrePorNome(ws.id, nome)
+      const it = existe
+        ? db.atualizaItemCofre(existe.id, {
+            valorCifrado,
+            ...(b.usuario ? { usuario: b.usuario } : {}),
+            agentes:
+              existe.agentes && !existe.agentes.includes(ap.agenteId)
+                ? [...existe.agentes, ap.agenteId]
+                : existe.agentes,
+          })
+        : db.criaItemCofre(
+            {
+              workspaceId: ws.id,
+              tipo,
+              nome,
+              site: String(args.site ?? ''),
+              usuario: b.usuario ?? '',
+              descricao: String(args.motivo ?? '').slice(0, 300),
+              agentes: [ap.agenteId],
+              criadoPor: c.get('pessoa').id,
+            },
+            valorCifrado,
+          )
+      if (it) {
+        db.registra({
+          workspaceId: ws.id,
+          tipo: 'cofre.criado',
+          atorTipo: 'pessoa',
+          atorId: c.get('pessoa').id,
+          resumo: `Guardou ${it.nome} no cofre a pedido de um agente`,
+          dados: { itemId: it.id, aprovacaoId: ap.id },
+        })
+        avisa(ws.id, { tipo: 'cofre', item: it })
+      }
+    }
     const feita = motor.decide(ap.id, b.decisao, c.get('pessoa').id)
     if (!feita) throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
     if (b.sempre && b.decisao === 'aprovada') {
@@ -1078,7 +1159,44 @@ export function criaApp(d: Dependencias) {
   // ---- máquinas
 
   const comandoMaquina = (token: string) =>
-    `bunx @broto/maquina --servidor ${cfg.PUBLIC_URL} --token ${token}`
+    `curl -fsSL ${cfg.PUBLIC_URL.replace(/\/$/, '')}/api/maquina/instalar.sh | sh -s -- --token ${token}`
+
+  const nuvens = d.nuvens ?? criaNuvens()
+  const chaveDaNuvem = async (ws: Id, n: ProvedorNuvem) => {
+    const it = db.itemCofrePorNome(ws, n.chave)
+    const v = it && db.valorCofre(it.id)
+    return v ? await cifra.decifra(v) : null
+  }
+
+  w.get('/nuvens', (c) => {
+    const ws = c.get('workspace')
+    return c.json({
+      publico: !/^https?:\/\/(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(cfg.PUBLIC_URL),
+      provedores: nuvens.map(({ id, nome, chave, regioes, tamanhos }) => ({
+        id,
+        nome,
+        chave,
+        regioes,
+        tamanhos,
+        temChave: Boolean(db.itemCofrePorNome(ws.id, chave)),
+      })),
+    })
+  })
+
+  /** Espera a VPS ganhar um IP público (uns minutos) e anota na máquina. */
+  const esperaIp = async (ws: Id, maquinaId: Id, n: ProvedorNuvem, token: string, idExterno: string) => {
+    for (let i = 0; i < 30; i++) {
+      await Bun.sleep(i === 0 ? 5_000 : 10_000)
+      const m = db.maquina(maquinaId)
+      if (!m?.nuvem) return
+      const ip = await n.ip(token, idExterno).catch(() => null)
+      if (ip) {
+        const nova = db.atualizaMaquina(m.id, { nuvem: { ...m.nuvem, ip } })
+        if (nova) avisa(ws, { tipo: 'maquina', maquina: nova })
+        return
+      }
+    }
+  }
 
   w.get('/maquinas', (c) => c.json(db.maquinas(c.get('workspace').id)))
 
@@ -1089,13 +1207,42 @@ export function criaApp(d: Dependencias) {
       c,
       z.object({
         nome: z.string().trim().min(1).max(60),
-        tipo: z.enum(['servidor', 'docker', 'conectada']),
+        tipo: z.enum(['servidor', 'docker', 'conectada', 'nuvem']),
+        provedor: z.enum(['digitalocean', 'hetzner']).optional(),
+        regiao: z.string().max(20).optional(),
+        tamanho: z.string().max(40).optional(),
       }),
     )
+    const nuvem = b.tipo === 'nuvem' ? nuvens.find((n) => n.id === b.provedor) : undefined
+    let chaveNuvem: string | null = null
+    if (b.tipo === 'nuvem') {
+      if (!nuvem) throw new ErroPedido(400, 'Escolha o provedor de nuvem.')
+      if (/^https?:\/\/(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(cfg.PUBLIC_URL))
+        throw new ErroPedido(
+          400,
+          'A máquina na nuvem precisa chegar até este servidor: defina PUBLIC_URL com um endereço público.',
+        )
+      chaveNuvem = await chaveDaNuvem(ws.id, nuvem)
+      if (!chaveNuvem) throw new ErroPedido(400, `Guarde a chave da API em ${nuvem.chave} no cofre antes.`)
+    }
     const token = novoToken()
     const m = db.criaMaquina({ workspaceId: ws.id, nome: b.nome, tipo: b.tipo }, hashToken(token))
     try {
-      if (b.tipo === 'servidor') {
+      if (nuvem && chaveNuvem) {
+        const regiao = b.regiao ?? nuvem.regioes[0]?.id ?? ''
+        const tamanho = b.tamanho ?? nuvem.tamanhos[0]?.id ?? ''
+        const { idExterno } = await nuvem.cria(chaveNuvem, {
+          nome: nomeDeHost(b.nome, m.id),
+          regiao,
+          tamanho,
+          inicio: inicioDaVps(cfg.PUBLIC_URL.replace(/\/$/, ''), token),
+        })
+        const nova = db.atualizaMaquina(m.id, {
+          nuvem: { provedor: nuvem.id, idExterno, regiao, tamanho, ip: null },
+        })
+        if (nova) Object.assign(m, nova)
+        void esperaIp(ws.id, m.id, nuvem, chaveNuvem, idExterno)
+      } else if (b.tipo === 'servidor') {
         db.guardaSegredo(ws.id, `maquina:${m.id}`, await cifra.cifra(token))
         maquinas.ligaNoServidor(m, token)
       } else if (b.tipo === 'docker') await maquinas.ligaNoDocker(m, token)
@@ -1140,10 +1287,19 @@ export function criaApp(d: Dependencias) {
     return c.json(nova)
   })
 
-  w.delete('/maquinas/:id', (c) => {
+  w.delete('/maquinas/:id', async (c) => {
     admin(c.get('cargo'))
     const ws = c.get('workspace')
     const m = doWs(db.maquina(c.req.param('id')), ws)
+    if (m.nuvem) {
+      // apaga a VPS primeiro: se o provedor recusar, a máquina continua aqui para tentar de novo
+      const n = nuvens.find((x) => x.id === m.nuvem?.provedor)
+      const chave = n && (await chaveDaNuvem(ws.id, n))
+      if (n && chave)
+        await n.apaga(chave, m.nuvem.idExterno).catch((e) => {
+          throw new ErroPedido(409, `Não consegui apagar a VPS: ${(e as Error).message}`)
+        })
+    }
     maquinas.remove(m)
     const usam = db.agentes(ws.id).filter((a) => a.maquinaId === m.id)
     db.apagaMaquina(m.id)

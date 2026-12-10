@@ -14,6 +14,87 @@ const RISCO: Record<Aprovacao['risco'], string> = {
   alto: 'ação de risco',
 }
 
+/**
+ * O agente pediu um login ou uma chave: a pessoa digita aqui e o valor vai direto para o cofre.
+ * Nada do que se digita volta para a conversa nem para o modelo.
+ */
+export function FormSegredo({ aprovacao, compacto }: { aprovacao: Aprovacao; compacto?: boolean }) {
+  const ws = useEstado((e) => e.ws) as string
+  const args = aprovacao.argumentos as { tipo?: string; nome?: string; site?: string; motivo?: string }
+  const login = args.tipo === 'login'
+  const [usuario, setUsuario] = useState('')
+  const [valor, setValor] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [erro, setErro] = useState('')
+  const guarda = async () => {
+    if (!valor) return
+    setOcupado(true)
+    setErro('')
+    try {
+      await api.guardaSegredo(ws, aprovacao.id, valor, login ? usuario : undefined)
+      setValor('')
+    } catch (e) {
+      setErro((e as Error).message)
+    } finally {
+      setOcupado(false)
+    }
+  }
+  const recusa = async () => {
+    setOcupado(true)
+    await api.decide(ws, aprovacao.id, 'recusada').catch((e) => setErro((e as Error).message))
+    setOcupado(false)
+  }
+  return (
+    <form
+      className={`form-segredo ${compacto ? 'compacto' : ''}`}
+      onSubmit={(e) => {
+        e.preventDefault()
+        guarda()
+      }}
+    >
+      {!compacto && (
+        <p className="discreto pequeno">
+          <Icone nome="cadeado" tamanho={12} /> {login ? 'Login' : 'Chave'} <code>{args.nome}</code>
+          {args.site ? ` · ${args.site}` : ''}
+          {args.motivo ? ` · ${args.motivo}` : ''}
+        </p>
+      )}
+      <div className="linha form-segredo-campos">
+        {login && (
+          <input
+            className="campo"
+            placeholder="usuário"
+            autoComplete="off"
+            value={usuario}
+            onChange={(e) => setUsuario(e.target.value)}
+            aria-label="Usuário"
+          />
+        )}
+        <input
+          className="campo"
+          type="password"
+          placeholder={login ? 'senha' : 'valor da chave'}
+          autoComplete="new-password"
+          value={valor}
+          onChange={(e) => setValor(e.target.value)}
+          aria-label={login ? 'Senha' : 'Valor da chave'}
+        />
+      </div>
+      <div className="linha">
+        <span className="discreto pequeno">Vai direto para o cofre; o agente nunca vê.</span>
+        <span className="espaco" />
+        <Botao pequeno tipo="fantasma" disabled={ocupado} onClick={recusa}>
+          Recusar
+        </Botao>
+        <Botao pequeno tipo="principal" icone="cadeado" disabled={ocupado || !valor} type="submit">
+          Guardar no cofre
+        </Botao>
+      </div>
+      {erro && <p className="erro-texto">{erro}</p>}
+    </form>
+  )
+}
+
 export function CartaoAprovacao({ aprovacao, compacto }: { aprovacao: Aprovacao; compacto?: boolean }) {
   const ws = useEstado((e) => e.ws) as string
   const agente = useEstado((e) => e.painel?.agentes.find((a) => a.id === aprovacao.agenteId))
@@ -54,7 +135,8 @@ export function CartaoAprovacao({ aprovacao, compacto }: { aprovacao: Aprovacao;
         <Texto texto={aprovacao.titulo} />
       </p>
       {aprovacao.resumo && <p className="aprovacao-resumo">{aprovacao.resumo}</p>}
-      {!decidida && (
+      {!decidida && aprovacao.ferramenta === 'cofre_pedir' && <FormSegredo aprovacao={aprovacao} />}
+      {!decidida && aprovacao.ferramenta !== 'cofre_pedir' && (
         <div className="linha">
           <Botao tipo="principal" icone="ok" pequeno disabled={ocupado} onClick={() => decide('aprovada')}>
             Aprovar

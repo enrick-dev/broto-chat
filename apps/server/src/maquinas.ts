@@ -15,7 +15,9 @@ import type { Server, ServerWebSocket, Subprocess } from 'bun'
 import { COOKIE } from './auth'
 
 const hash = (t: string) => new Bun.CryptoHasher('sha256').update(t).digest('hex')
-export const novoToken = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
+// prefixo fixo: nunca começa com hífen (parece opção na linha de comando) e é fácil de reconhecer
+export const novoToken = () =>
+  `bm_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')}`
 export const hashToken = hash
 
 type Dados =

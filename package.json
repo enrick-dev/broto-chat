@@ -8,6 +8,7 @@
   ],
   "packageManager": "bun@1.3.11",
   "scripts": {
+    "broto": "bun apps/broto/src/main.ts",
     "dev": "bun run --filter '@broto/server' --filter '@broto/web' dev",
     "build": "bun run --filter '@broto/web' build && bun run --filter '@broto/server' build",
     "start": "bun run --filter '@broto/server' start",
