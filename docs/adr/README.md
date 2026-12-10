@@ -24,3 +24,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0018](0018-contexto-modo-automatico-e-trabalho-longo.md) | Contexto barato, modo automático, trabalho longo e skills abertas |
 | [0019](0019-scim-saml-e-escopo-completo.md) | SCIM, SAML e escopo de visão em todo lugar |
 | [0020](0020-app-para-mac.md) | App para Mac: Electron em volta do servidor compilado |
+| [0021](0021-efeitos-avaliador-curadoria-e-traco.md) | Registro de efeitos, avaliador, curadoria da memória e traço das execuções |

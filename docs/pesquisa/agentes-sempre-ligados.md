@@ -42,13 +42,13 @@ passa, o que ele lembra, o que pode fazer sem perguntar e o que sai.
 | Credenciais fora do alcance do modelo | Cofre com digitação pela máquina, já existia | Sem mudança | 0010, 0011 |
 | Ações adiadas (perguntar sem travar) | Pedido de ok pausa a execução e retoma depois | Sem mudança | 0005, 0014 |
 
-## O que fica para depois
+## O que veio depois (ADR 0021)
 
-- **Sonhar** (curadoria periódica da memória por um modelo, juntando e podando): hoje a curadoria
-  é só na escrita.
-- **Avaliador separado** para tarefas longas (um agente que confere o trabalho de outro, cético):
-  dá para montar com delegação, mas não é automático.
-- **Rastreamento** de cada volta do laço para depurar agentes em produção: o histórico da execução
-  já guarda os passos; falta uma tela de traço.
-- **Saída por fila** (outbox) para mensagens a apps de fora, com reenvio: hoje a ferramenta manda
-  na hora.
+- **Sonhar:** a curadoria da memória por modelo roda uma vez por dia, só no que o agente
+  aprendeu sozinho.
+- **Avaliador separado:** confere uma tarefa longa antes de ela ir para uma pessoa e pode
+  devolver itens para refazer.
+- **Traço:** cada execução mostra por que rodou, o que fez e o que mudou fora.
+- **Saída sem repetir:** um registro de efeitos faz a retomada não repetir o que já foi feito.
+  A fila de saída com reenvio automático ficou de fora de propósito: repetir uma mensagem sem
+  saber se ela saiu é pior do que perguntar.
