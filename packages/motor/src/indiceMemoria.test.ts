@@ -36,18 +36,29 @@ test('híbrido: sem vetores é só texto; com vetores funde; falha de vetor não
   await sem.grava({ id: 'a', agenteId: 'x', texto: 'gato preto' })
   expect((await sem.busca('x', 'gato')).map((a) => a.id)).toEqual(['a'])
 
-  const emb = { vetoriza: async (t: string) => (t.includes('felino') || t.includes('gato') ? [1, 0] : [0, 1]) }
+  const emb = {
+    vetoriza: async (t: string) => (t.includes('felino') || t.includes('gato') ? [1, 0] : [0, 1]),
+  }
   const com = new IndiceHibrido(txt, new IndiceVetores(emb))
   await com.grava({ id: 'b', agenteId: 'x', texto: 'o felino dorme' })
   const ids = (await com.busca('x', 'gato')).map((a) => a.id)
   expect(ids).toContain('b')
   expect(ids).toContain('a')
 
-  const quebrado = new IndiceHibrido(txt, new IndiceVetores({ vetoriza: async () => Promise.reject(new Error('x')) }))
+  const quebrado = new IndiceHibrido(
+    txt,
+    new IndiceVetores({ vetoriza: async () => Promise.reject(new Error('x')) }),
+  )
   expect((await quebrado.busca('x', 'gato')).map((a) => a.id)).toEqual(['a'])
 })
 
 test('fundeRankings premia o que aparece nas duas listas', () => {
-  const r = fundeRankings([[{ id: 'a', pontos: 1 }, { id: 'b', pontos: 1 }], [{ id: 'b', pontos: 1 }]])
+  const r = fundeRankings([
+    [
+      { id: 'a', pontos: 1 },
+      { id: 'b', pontos: 1 },
+    ],
+    [{ id: 'b', pontos: 1 }],
+  ])
   expect(r[0]?.id).toBe('b')
 })
