@@ -6,9 +6,12 @@ import {
   type Aprovacao,
   type Aviso,
   CATALOGO_APPS,
+  type CargoTime,
   type Conexao,
   type Conversa,
   type Convite,
+  criaCiclo,
+  custo,
   type Entrega,
   type EstadoTela,
   type Evento,
@@ -18,6 +21,8 @@ import {
   HABILIDADES_PRONTAS,
   type Habilidade,
   type ItemCofre,
+  inicioDoMes,
+  limiteDe,
   type Maquina,
   type Memoria,
   type Mensagem,
@@ -30,10 +35,14 @@ import {
   PREFERENCIAS_PADRAO,
   PROVEDORES,
   type Preferencias,
+  QUEM_FALA_PADRAO,
   type Risco,
   type Rotina,
   type Sessao,
+  type Setor,
+  somaUsoPorPessoa,
   type Tarefa,
+  TODAS_PERMISSOES,
   type Workspace,
 } from '@broto/tipos'
 import { descreve, proxima, valida } from '../../../../packages/motor/src/cron'
@@ -70,6 +79,8 @@ interface PessoaD {
   nome: string
   email: string
   cargo: 'dono' | 'admin' | 'membro'
+  /** cargos do time */
+  cargos: string[]
   foto?: string | null
   idioma?: 'pt-BR' | 'en' | 'es'
   doisFatores?: boolean
@@ -81,6 +92,7 @@ const eu: PessoaD = {
   nome: 'Enrick Santos',
   email: 'enrick@broto.chat',
   cargo: 'dono',
+  cargos: [],
   criadoEm: agora() - 40 * DIA,
 }
 const pessoas: PessoaD[] = [
@@ -90,6 +102,7 @@ const pessoas: PessoaD[] = [
     nome: 'Marina Costa',
     email: 'marina@broto.chat',
     cargo: 'admin',
+    cargos: [],
     criadoEm: agora() - 30 * DIA,
   },
   {
@@ -97,9 +110,20 @@ const pessoas: PessoaD[] = [
     nome: 'Caio Lima',
     email: 'caio@broto.chat',
     cargo: 'membro',
+    cargos: ['ct-lider'],
     criadoEm: agora() - 12 * DIA,
   },
+  {
+    id: 'p-julia',
+    nome: 'Júlia Reis',
+    email: 'julia@broto.chat',
+    cargo: 'membro',
+    cargos: ['ct-vendas'],
+    criadoEm: agora() - 8 * DIA,
+  },
 ]
+const membrosDemo = () =>
+  pessoas.map(({ id, nome, email, cargo, cargos }) => ({ id, nome, email, cargo, cargos }))
 let logado = true
 let preferencias: Preferencias = structuredClone(PREFERENCIAS_PADRAO)
 const convites: Convite[] = []
@@ -132,6 +156,27 @@ const ws: Workspace = {
 }
 
 const agentes: Agente[] = []
+const setores: Setor[] = []
+const cargosTime: CargoTime[] = [
+  {
+    id: 'ct-lider',
+    workspaceId: 'broto',
+    nome: 'Líder de área',
+    cor: 'violet',
+    descricao: 'Organiza a equipe e aprova o trabalho dos agentes da área',
+    permissoes: ['equipe.organizar', 'agentes.aprovar', 'custos.ver'],
+    criadoEm: agora() - 20 * DIA,
+  },
+  {
+    id: 'ct-vendas',
+    workspaceId: 'broto',
+    nome: 'Vendas',
+    cor: 'orange',
+    descricao: 'Fala com os agentes de vendas e conecta o CRM',
+    permissoes: ['apps.conectar'],
+    criadoEm: agora() - 8 * DIA,
+  },
+]
 const conversas: (Conversa & { lidaEm: number })[] = []
 const participantes = new Map<string, Participante[]>()
 const mensagens: Mensagem[] = []
@@ -322,7 +367,11 @@ function criaAgente(d: Partial<Agente> & { nome: string }, criadoEm = agora()): 
     estado: d.estado ?? 'parado',
     estadoDesde: criadoEm,
     atividade: d.atividade ?? '',
-    responsavelId: eu.id,
+    responsavelId: d.responsavelId === undefined ? eu.id : d.responsavelId,
+    setorId: d.setorId ?? null,
+    respondeA: d.respondeA ?? null,
+    quemFala: d.quemFala ?? QUEM_FALA_PADRAO,
+    criadoPor: d.responsavelId ?? eu.id,
     maquinaId: d.maquinaId ?? null,
     pausado: d.pausado ?? false,
     limiteMensal: d.limiteMensal ?? null,
@@ -429,7 +478,9 @@ function conversaParaLista(c: (typeof conversas)[number]): Conversa {
 
 function criaExecucao(
   d: Pick<Execucao, 'agenteId' | 'pedido'> &
-    Partial<Pick<Execucao, 'conversaId' | 'threadId' | 'tarefaId' | 'rotinaId' | 'titulo' | 'criadoEm'>>,
+    Partial<
+      Pick<Execucao, 'conversaId' | 'threadId' | 'tarefaId' | 'rotinaId' | 'titulo' | 'criadoEm' | 'pessoaId'>
+    >,
 ): Execucao {
   const e: Execucao = {
     id: novoId('ex'),
@@ -446,6 +497,7 @@ function criaExecucao(
     erro: null,
     criadoEm: agora(),
     atualizadoEm: agora(),
+    pessoaId: agente(d.agenteId)?.responsavelId ?? null,
     ...d,
   }
   execucoes.unshift(e)
@@ -1396,6 +1448,36 @@ function documento(titulo: string, pedido: string, a: Agente) {
 
 // ---- dados de exemplo
 
+function criaSetorDemo(nome: string, cor: string, responsavelId: string | null, criadoEm = agora()): Setor {
+  const s: Setor = {
+    id: novoId('st'),
+    workspaceId: ws.id,
+    nome,
+    cor,
+    responsavelId,
+    substitutoId: null,
+    supervisorId: null,
+    ordem: setores.length,
+    criadoEm,
+  }
+  setores.push(s)
+  return s
+}
+
+function aplicaSupervisorDemo(s: Setor, antes: string | null) {
+  for (const a of agentes) {
+    if (a.setorId !== s.id) continue
+    let r = a.respondeA
+    if (antes && r === antes) r = null
+    if (s.supervisorId && a.id !== s.supervisorId && !criaCiclo(a.id, s.supervisorId, agentes))
+      r = s.supervisorId
+    if (r !== a.respondeA) {
+      a.respondeA = r
+      avisa({ tipo: 'agente', agente: a })
+    }
+  }
+}
+
 function semeia() {
   const t0 = agora()
   const lia = criaAgente(
@@ -1484,6 +1566,25 @@ function semeia() {
   )
 
   ws.ajustes.principalId = lia.id
+
+  // a equipe: dois setores, cada um com quem cuida, e a hierarquia dos agentes
+  const setorProduto = criaSetorDemo('Produto', 'violet', eu.id, t0 - 25 * DIA)
+  setorProduto.substitutoId = 'p-marina'
+  setorProduto.supervisorId = teo.id
+  const operacoes = criaSetorDemo('Operações', 'vert', 'p-marina', t0 - 18 * DIA)
+  for (const a of [teo, ana, bia]) a.setorId = setorProduto.id
+  for (const a of [rui, max]) a.setorId = operacoes.id
+  bia.respondeA = teo.id
+  ana.respondeA = teo.id
+  teo.respondeA = lia.id
+  max.respondeA = rui.id
+  rui.responsavelId = 'p-marina'
+  rui.criadoPor = 'p-marina'
+  bia.responsavelId = 'p-caio'
+  bia.criadoPor = 'p-caio'
+  max.responsavelId = 'p-julia'
+  max.criadoPor = 'p-julia'
+  max.quemFala = { todos: false, cargos: ['ct-vendas'], pessoas: [] }
 
   // máquinas: o próprio servidor e um notebook conectado
   const doServidor = criaMaquinaDemo('Este servidor', 'servidor', true, t0 - 20 * DIA)
@@ -1669,8 +1770,13 @@ function semeia() {
     const e = criaExecucao({ agenteId: a.id, pedido: titulo, titulo, conversaId, criadoEm: t0 - atras })
     Object.assign(e, {
       estado,
-      tokensEntrada: 1500 + Math.round(Math.random() * 9000),
-      tokensSaida: 200 + Math.round(Math.random() * 2400),
+      tokensEntrada: 15_000 + Math.round(Math.random() * 90_000),
+      tokensSaida: 2_000 + Math.round(Math.random() * 24_000),
+      // quem pediu: em geral quem cuida do agente, às vezes outra pessoa do time
+      pessoaId:
+        Math.random() < 0.7
+          ? (a.responsavelId ?? eu.id)
+          : (['p-enrick', 'p-marina', 'p-caio', 'p-julia'][Math.floor(Math.random() * 4)] ?? eu.id),
       atualizadoEm: t0 - atras + 40_000,
       passos: [{ texto: 'Feito', estado: estado === 'falhou' ? 'falhou' : 'feito', em: t0 - atras }],
       ...(estado === 'falhou' ? { erro: 'O Ollama não respondeu em 60 s.' } : {}),
@@ -1705,6 +1811,30 @@ function semeia() {
       }
     }
   }
+
+  // limites por pessoa: o Caio perto do dele, para a governança ter o que mostrar
+  const gastoCaio = usoDaPessoa('p-caio').gasto
+  ws.ajustes.limites = {
+    padrao: 40,
+    porCargo: { 'ct-vendas': 25 },
+    porPessoa: { 'p-caio': Math.max(0.5, Math.round((gastoCaio / 0.86) * 100) / 100) },
+    noLimite: 'parar',
+    aviso80: true,
+  }
+  // quem pediu ajuda a quem hoje (as linhas tracejadas do mapa)
+  for (const [de, para, vezes] of [
+    [lia, teo, 2],
+    [teo, bia, 3],
+    [ana, lia, 1],
+    [max, rui, 1],
+  ] as const)
+    for (let i = 0; i < vezes; i++)
+      registra(
+        'agente.chamou',
+        `${de.nome} pediu ajuda a ${para.nome}`,
+        { tipo: 'agente', id: de.id },
+        { para: para.id },
+      )
 
   // #geral
   m(
@@ -2327,7 +2457,11 @@ function painel() {
   return {
     workspace: ws,
     cargo: eu.cargo,
-    membros: pessoas.map(({ id, nome, email, cargo }) => ({ id, nome, email, cargo })),
+    permissoes: TODAS_PERMISSOES,
+    membros: membrosDemo(),
+    setores: [...setores].sort((a, b) => a.ordem - b.ordem),
+    cargosTime,
+    meuUso: usoDaPessoa(eu.id),
     agentes: agentes.filter((a) => !a.arquivado),
     conversas: conversas
       .map(conversaParaLista)
@@ -2338,6 +2472,32 @@ function painel() {
     provedores: PROVEDORES,
     grupos: GRUPOS_FERRAMENTAS,
     maquinas,
+  }
+}
+
+function precoDemo(agenteId: string, entrada: number, saida: number) {
+  const a = agente(agenteId)
+  return a ? (custo(a.provedor, a.modelo, entrada, saida, ws.ajustes.precos) ?? 0) : 0
+}
+function donoDemo(agenteId: string) {
+  return agente(agenteId)?.responsavelId ?? null
+}
+
+function usoDaPessoa(pessoaId: string) {
+  const m = membrosDemo().find((x) => x.id === pessoaId)
+  const desde = inicioDoMes()
+  const u = somaUsoPorPessoa(
+    execucoes.filter((e) => e.criadoEm >= desde),
+    precoDemo,
+    donoDemo,
+  ).find((x) => x.pessoaId === pessoaId)
+  const lim = m ? limiteDe(m, ws.ajustes.limites) : { valor: null, origem: 'padrao' as const }
+  return {
+    gasto: u?.gasto ?? 0,
+    pedidos: u?.pedidos ?? 0,
+    limite: lim.valor,
+    origem: lim.origem,
+    noLimite: ws.ajustes.limites.noLimite,
   }
 }
 
@@ -2385,6 +2545,7 @@ function enviaMensagem(conv: (typeof conversas)[number], texto: string, threadId
       agenteId: a.id,
       conversaId: conv.id,
       threadId,
+      pessoaId: eu.id,
       pedido,
       ...(titulo ? { titulo } : {}),
     })
@@ -2522,7 +2683,7 @@ function trata(p: Pedido): [number, unknown] {
       return [
         200,
         {
-          membros: pessoas.map(({ id, nome, email, cargo }) => ({ id, nome, email, cargo })),
+          membros: membrosDemo(),
           convites: convites.filter((x) => !x.aceitoEm),
           email: false,
         },
@@ -2559,12 +2720,20 @@ function trata(p: Pedido): [number, unknown] {
       )
       const donos = pessoas.filter((x) => x.cargo === 'dono').length
       if (m === 'PATCH') {
-        const cargo = b.cargo as PessoaD['cargo']
-        if (alvo.cargo === 'dono' && cargo !== 'dono' && donos < 2)
-          throw new ErroPedido(409, 'O time precisa de pelo menos um dono.')
-        alvo.cargo = cargo
-        registra('pessoa.cargo', `Mudou ${alvo.nome} para ${cargo}`, { tipo: 'pessoa', id: eu.id })
-        return [200, pessoas.map(({ id, nome, email, cargo: c }) => ({ id, nome, email, cargo: c }))]
+        if (Array.isArray(b.cargos)) {
+          alvo.cargos = (b.cargos as string[]).filter((id) => cargosTime.some((c) => c.id === id))
+          registra('pessoa.cargo', `Mudou os cargos de ${alvo.nome}`, { tipo: 'pessoa', id: eu.id })
+          avisa({ tipo: 'membros' })
+        }
+        const cargo = b.cargo as PessoaD['cargo'] | undefined
+        if (cargo && cargo !== alvo.cargo) {
+          if (alvo.cargo === 'dono' && cargo !== 'dono' && donos < 2)
+            throw new ErroPedido(409, 'O time precisa de pelo menos um dono.')
+          alvo.cargo = cargo
+          registra('pessoa.cargo', `Mudou ${alvo.nome} para ${cargo}`, { tipo: 'pessoa', id: eu.id })
+          avisa({ tipo: 'membros' })
+        }
+        return [200, membrosDemo()]
       }
       if (m === 'DELETE') {
         if (alvo.cargo === 'dono' && donos < 2)
@@ -2866,12 +3035,37 @@ function trata(p: Pedido): [number, unknown] {
         }
         return [200, agentes.filter((a) => p.busca.get('arquivados') === '1' || !a.arquivado)]
       }
+      if (r3 === 'lote' && m === 'POST') {
+        const feitos: Agente[] = []
+        const recusados: { id: string; nome: string; motivo: string }[] = []
+        for (const it of b.itens as (Partial<Agente> & { id: string })[]) {
+          const a = agente(it.id)
+          if (!a) continue
+          const { id: _, ...mud } = it
+          if (mud.respondeA && criaCiclo(a.id, mud.respondeA, agentes)) {
+            recusados.push({ id: a.id, nome: a.nome, motivo: 'fecharia um ciclo' })
+            continue
+          }
+          Object.assign(a, mud)
+          feitos.push(a)
+          avisa({ tipo: 'agente', agente: a })
+        }
+        if (feitos.length)
+          registra(
+            'agente.lote',
+            `Mudou ${feitos.length === 1 ? feitos[0]?.nome : `${feitos.length} agentes`} de uma vez`,
+            { tipo: 'pessoa', id: eu.id },
+          )
+        return [200, { feitos, recusados }]
+      }
       const a = exige(agente(r3))
       if (!r4) {
         if (m === 'PATCH') {
           const novo = b as Partial<Agente>
           if (novo.nome && novo.nome.toLowerCase() !== a.nome.toLowerCase() && agentePorNome(novo.nome))
             throw new ErroPedido(409, `Já existe um agente chamado ${novo.nome}.`)
+          if (novo.respondeA && criaCiclo(a.id, novo.respondeA, agentes))
+            throw new ErroPedido(409, 'Assim um agente acabaria respondendo a si mesmo.')
           const antes = Object.fromEntries(Object.keys(novo).map((k) => [k, a[k as keyof Agente]]))
           Object.assign(a, novo)
           registra(
@@ -3038,6 +3232,13 @@ function trata(p: Pedido): [number, unknown] {
         if (m === 'PATCH') {
           if (typeof b.nome === 'string') conv.nome = b.nome
           if (typeof b.descricao === 'string') conv.descricao = b.descricao
+          if (Array.isArray(b.permissoes)) {
+            conv.permissoes = b.permissoes as Conversa['permissoes']
+            registra('conversa.permissoes', `Mudou as permissões de #${conv.nome}`, {
+              tipo: 'pessoa',
+              id: eu.id,
+            })
+          }
           avisa({ tipo: 'conversa', conversa: conversaParaLista(conv) })
           return [200, conversaParaLista(conv)]
         }
@@ -3415,6 +3616,188 @@ function trata(p: Pedido): [number, unknown] {
         registra('segredo.salvo', `Salvou ${nome}`, { tipo: 'pessoa', id: eu.id })
       }
       return [200, { ok: true }]
+    }
+
+    case 'setores': {
+      if (r3 === 'ordem' && m === 'POST') {
+        ;(b.ids as string[]).forEach((id, i) => {
+          const s = setores.find((x) => x.id === id)
+          if (s) s.ordem = i
+        })
+        for (const s of setores) avisa({ tipo: 'setor', setor: s })
+        return [200, setores]
+      }
+      if (!r3 && m === 'POST') {
+        const nome = String(b.nome ?? '').trim()
+        if (!nome) throw new ErroPedido(400, 'Dê um nome ao setor.')
+        if (setores.some((s) => s.nome.toLowerCase() === nome.toLowerCase()))
+          throw new ErroPedido(409, `Já existe o setor ${nome}.`)
+        const s = criaSetorDemo(nome, String(b.cor ?? 'violet'), (b.responsavelId as string | null) ?? eu.id)
+        for (const id of (b.agentes as string[] | undefined) ?? []) {
+          const a = agente(id)
+          if (a) {
+            a.setorId = s.id
+            avisa({ tipo: 'agente', agente: a })
+          }
+        }
+        registra('setor.criado', `Criou o setor ${s.nome}`, { tipo: 'pessoa', id: eu.id })
+        avisa({ tipo: 'setor', setor: s })
+        return [201, s]
+      }
+      const s = exige(setores.find((x) => x.id === r3))
+      if (m === 'PATCH') {
+        const antes = s.supervisorId
+        const nome = typeof b.nome === 'string' ? b.nome.trim() : null
+        if (
+          nome &&
+          nome.toLowerCase() !== s.nome.toLowerCase() &&
+          setores.some((x) => x.nome.toLowerCase() === nome.toLowerCase())
+        )
+          throw new ErroPedido(409, `Já existe o setor ${nome}.`)
+        Object.assign(s, b, nome ? { nome } : {})
+        if (b.supervisorId !== undefined && b.supervisorId !== antes) aplicaSupervisorDemo(s, antes)
+        registra('setor.alterado', `Mudou ${Object.keys(b).join(', ')} do setor ${s.nome}`, {
+          tipo: 'pessoa',
+          id: eu.id,
+        })
+        avisa({ tipo: 'setor', setor: s })
+        return [200, s]
+      }
+      if (m === 'DELETE') {
+        for (const a of agentes)
+          if (a.setorId === s.id) {
+            a.setorId = null
+            avisa({ tipo: 'agente', agente: a })
+          }
+        setores.splice(setores.indexOf(s), 1)
+        registra('setor.apagado', `Apagou o setor ${s.nome}`, { tipo: 'pessoa', id: eu.id })
+        avisa({ tipo: 'setor', setor: s, removido: true })
+        return [200, { ok: true }]
+      }
+      break
+    }
+
+    case 'cargos': {
+      if (!r3 && m === 'POST') {
+        const nome = String(b.nome ?? '').trim()
+        if (!nome) throw new ErroPedido(400, 'Dê um nome ao cargo.')
+        if (
+          ['dono', 'admin', 'membro', 'todos'].includes(nome.toLowerCase()) ||
+          cargosTime.some((c) => c.nome.toLowerCase() === nome.toLowerCase())
+        )
+          throw new ErroPedido(409, `Já existe o cargo ${nome}.`)
+        const ct: CargoTime = {
+          id: novoId('ct'),
+          workspaceId: ws.id,
+          nome,
+          cor: String(b.cor ?? 'bleu'),
+          descricao: String(b.descricao ?? ''),
+          permissoes: (b.permissoes as CargoTime['permissoes']) ?? [],
+          criadoEm: agora(),
+        }
+        cargosTime.push(ct)
+        registra('cargo.criado', `Criou o cargo ${ct.nome}`, { tipo: 'pessoa', id: eu.id })
+        avisa({ tipo: 'cargoTime', cargo: ct })
+        return [201, ct]
+      }
+      const ct = exige(cargosTime.find((x) => x.id === r3))
+      if (m === 'PATCH') {
+        Object.assign(ct, b)
+        registra('cargo.alterado', `Mudou o cargo ${ct.nome}`, { tipo: 'pessoa', id: eu.id })
+        avisa({ tipo: 'cargoTime', cargo: ct })
+        return [200, ct]
+      }
+      if (m === 'DELETE') {
+        cargosTime.splice(cargosTime.indexOf(ct), 1)
+        for (const p of pessoas) p.cargos = p.cargos.filter((x) => x !== ct.id)
+        registra('cargo.apagado', `Apagou o cargo ${ct.nome}`, { tipo: 'pessoa', id: eu.id })
+        avisa({ tipo: 'cargoTime', cargo: ct, removido: true })
+        avisa({ tipo: 'membros' })
+        return [200, { ok: true }]
+      }
+      break
+    }
+
+    case 'equipe': {
+      if (r3 === 'mapa' && r4 === 'mover' && m === 'POST') {
+        const a = exige(agente(String(b.agenteId)))
+        const de = b.de ? exige(conversas.find((c) => c.id === b.de)) : null
+        const para = b.para ? exige(conversas.find((c) => c.id === b.para)) : null
+        if (para) adicionaParticipante(para.id, { tipo: 'agente', id: a.id })
+        if (de && de.id !== para?.id)
+          participantes.set(
+            de.id,
+            (participantes.get(de.id) ?? []).filter((x) => !(x.tipo === 'agente' && x.id === a.id)),
+          )
+        registra(
+          'agente.canal',
+          para
+            ? de
+              ? `Levou ${a.nome} de #${de.nome} para #${para.nome}`
+              : `Colocou ${a.nome} em #${para.nome}`
+            : `Tirou ${a.nome} de #${de?.nome ?? '?'}`,
+          { tipo: 'pessoa', id: eu.id },
+        )
+        for (const x of [de, para]) if (x) avisa({ tipo: 'conversa', conversa: conversaParaLista(x) })
+        return [200, { ok: true }]
+      }
+      if (r3 === 'mapa') {
+        const canais = conversas
+          .filter((c) => c.tipo === 'canal')
+          .map((c) => ({
+            id: c.id,
+            nome: c.nome,
+            agentes: (participantes.get(c.id) ?? []).filter((x) => x.tipo === 'agente').map((x) => x.id),
+          }))
+        const ajudas = new Map<string, { de: string; para: string; vezes: number }>()
+        for (const e of eventos) {
+          if (e.tipo !== 'agente.chamou' || e.criadoEm < agora() - DIA || !e.atorId) continue
+          const para = String(e.dados.para)
+          const k = `${e.atorId}>${para}`
+          const u = ajudas.get(k) ?? { de: e.atorId, para, vezes: 0 }
+          u.vezes++
+          ajudas.set(k, u)
+        }
+        return [200, { canais, ajudas: [...ajudas.values()] }]
+      }
+      if (r3 === 'uso') {
+        const dias = Number(p.busca.get('dias') ?? 0)
+        const desde = dias > 0 ? agora() - Math.min(365, dias) * DIA : inicioDoMes()
+        const somados = somaUsoPorPessoa(
+          execucoes.filter((e) => e.criadoEm >= desde),
+          precoDemo,
+          donoDemo,
+        )
+        const pessoasUso = membrosDemo().map((mb) => {
+          const u = somados.find((x) => x.pessoaId === mb.id)
+          const lim = limiteDe(mb, ws.ajustes.limites)
+          return {
+            pessoaId: mb.id,
+            pedidos: u?.pedidos ?? 0,
+            gasto: u?.gasto ?? 0,
+            gastoMes: usoDaPessoa(mb.id).gasto,
+            agentes: u?.agentes.slice(0, 5) ?? [],
+            limite: lim.valor,
+            origem: lim.origem,
+            cuidaDe: agentes.filter((a) => !a.arquivado && a.responsavelId === mb.id).map((a) => a.id),
+            criou: agentes.filter((a) => a.criadoPor === mb.id).length,
+          }
+        })
+        const ativas = execucoes
+          .filter((e) => ['rodando', 'esperando', 'na_fila'].includes(e.estado))
+          .slice(0, 50)
+          .map((e) => ({
+            id: e.id,
+            agenteId: e.agenteId,
+            pessoaId: e.pessoaId,
+            titulo: e.titulo,
+            estado: e.estado,
+            conversaId: e.conversaId,
+            desde: e.criadoEm,
+          }))
+        return [200, { desde, todos: true, pessoas: pessoasUso, agora: ativas }]
+      }
+      break
     }
 
     case 'uso': {

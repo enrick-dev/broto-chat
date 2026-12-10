@@ -4,6 +4,7 @@ import { Casca } from './Casca'
 import { casa, useCaminho, vai } from './rota'
 import { abreWorkspace, fechaWorkspace, muda, useEstado } from './store'
 import { type ConviteAberto, Entrar } from './telas/Entrar'
+import { Avisos } from './ui/Avisos'
 import { Dicas } from './ui/Dicas'
 
 export function App() {
@@ -11,6 +12,7 @@ export function App() {
     <>
       <Dicas />
       <Conteudo />
+      <Avisos />
     </>
   )
 }

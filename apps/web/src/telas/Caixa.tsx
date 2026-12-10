@@ -195,6 +195,7 @@ export function Inicio() {
           </Botao>
         )}
       </header>
+      <AvisoDoLimite />
       <PedidoRapido />
       {ativas.length > 0 && <TrabalhandoAgora ativas={ativas} />}
       <div className="filtros margem-baixo">
@@ -559,5 +560,32 @@ function TrabalhandoAgora({ ativas }: { ativas: Execucao[] }) {
         )
       })}
     </section>
+  )
+}
+
+/** Perto do limite do mês (80%) ou nele: avisa no Início, com quanto falta. */
+function AvisoDoLimite() {
+  const uso = useEstado((e) => e.painel?.meuUso)
+  const ws = useEstado((e) => e.ws) as string
+  if (!uso?.limite || uso.gasto < uso.limite * 0.8) return null
+  const no = uso.gasto >= uso.limite
+  const v = (x: number) =>
+    `US$ ${x.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  return (
+    <output className={`aviso-limite ${no ? 'no' : 'perto'}`}>
+      <Icone nome="aviso" tamanho={16} />
+      <span>
+        <strong>{no ? 'Você chegou ao seu limite do mês.' : 'Você já usou 80% do seu limite do mês.'}</strong>{' '}
+        {v(uso.gasto)} de {v(uso.limite)}.{' '}
+        {no
+          ? uso.noLimite === 'parar'
+            ? 'Os agentes não começam trabalho novo pedido por você até o mês virar.'
+            : 'Os agentes continuam, e quem cuida dos custos já sabe.'
+          : `Faltam ${v(uso.limite - uso.gasto)}.`}
+      </span>
+      <button type="button" className="link-botao" onClick={() => vai(`/w/${ws}/equipe/governanca`)}>
+        Ver uso
+      </button>
+    </output>
   )
 }

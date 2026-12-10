@@ -20,5 +20,9 @@ export default defineConfig({
   plugins: [react(), brotoInline(), viteSingleFile()],
   define: { 'import.meta.env.VITE_ROTA': JSON.stringify('memoria') },
   publicDir: false,
-  build: { outDir: 'dist-demo', rollupOptions: { input: 'demo.html' } },
+  build: {
+    minify: process.env.SEM_MINIFICAR ? false : 'esbuild',
+    outDir: 'dist-demo',
+    rollupOptions: { input: 'demo.html' },
+  },
 })

@@ -5,6 +5,7 @@ import { vai } from '../rota'
 import { useEstado } from '../store'
 import { Broto, EscolheExpressao, reage } from '../ui/Broto'
 import { Escolha } from '../ui/Escolha'
+import { opcoesSetores } from '../ui/Gente'
 import { Icone } from '../ui/Icone'
 import { nomeDoModelo } from '../ui/Modelo'
 import { MODELOS } from './modelos'
@@ -79,6 +80,7 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
   )
   const [aparencia, setAparencia] = useState(false)
   const [importado, setImportado] = useState<Partial<Agente> | null>(null)
+  const [setorId, setSetorId] = useState('')
   const [instrucoes, setInstrucoes] = useState(inicial?.instrucoes ?? '')
   const [provedor, setProvedor] = useState<Provedor>('demo')
   const [modeloIa, setModeloIa] = useState('demo')
@@ -141,6 +143,7 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
         instrucoes,
         provedor,
         modelo: modeloIa,
+        ...(setorId ? { setorId } : {}),
         ...(m?.acessos && painel
           ? { acessos: { ...Object.fromEntries(painel.grupos.map((g) => [g.id, g.padrao])), ...m.acessos } }
           : {}),
@@ -280,6 +283,19 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
               <Icone nome="ia" tamanho={13} /> Pelo nome, parece um agente de {pista.toLowerCase()}. Já
               preenchi a função e as instruções.
             </p>
+          )}
+          {(painel?.setores.length ?? 0) > 0 && (
+            <div className="linha-modelo">
+              <span>Setor</span>
+              <span className="espaco" />
+              <Escolha
+                rotulo="Setor"
+                variante="fantasma"
+                valor={setorId}
+                muda={setSetorId}
+                opcoes={opcoesSetores(painel?.setores ?? [], [{ valor: '', rotulo: 'Sem setor' }])}
+              />
+            </div>
           )}
           <div className="linha-modelo">
             <span>Modelo</span>

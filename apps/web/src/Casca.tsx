@@ -3,13 +3,13 @@ import { api } from './api'
 import { casa, vai } from './rota'
 import { fechaWorkspace, muda, ouveAvisos, useEstado } from './store'
 import { Agente } from './telas/Agente'
-import { Agentes } from './telas/Agentes'
 import { Ajustes } from './telas/Ajustes'
 import { Atalhos } from './telas/Atalhos'
 import { Biblioteca } from './telas/Biblioteca'
 import { Busca } from './telas/Busca'
 import { entregasNovas, Inicio, naoVistos, pedeVoce } from './telas/Caixa'
 import { Conversa } from './telas/Conversa'
+import { Equipe } from './telas/Equipe'
 import { NovoAgente } from './telas/NovoAgente'
 import { Trabalho } from './telas/Trabalho'
 import { Broto, reage } from './ui/Broto'
@@ -117,7 +117,7 @@ export function Casca({ caminho }: { caminho: string }) {
         setAtalhos((v) => !v)
       } else if (mod && e.shiftKey && k === 'a') {
         e.preventDefault()
-        if (ws0) vai(`/w/${ws0}/agentes`)
+        if (ws0) vai(`/w/${ws0}/equipe`)
       } else if (mod && e.shiftKey && k === 'n') {
         e.preventDefault()
         if (ws0) vai(`/w/${ws0}/novo`)
@@ -149,7 +149,9 @@ export function Casca({ caminho }: { caminho: string }) {
     p = casa('/a/:id', rota) ?? casa('/a/:id/:aba', rota)
     if (p) return <Agente key={p.id} id={p.id as string} aba={p.aba ?? 'visao'} />
     if (rota === '/agentes' || rota === '/trabalho/agentes')
-      return <Agentes novoAgente={() => novoAgente()} />
+      return <Equipe vista="lista" novoAgente={() => novoAgente()} />
+    p = casa('/equipe', rota) ?? casa('/equipe/:vista', rota)
+    if (p) return <Equipe vista={p.vista ?? 'lista'} novoAgente={() => novoAgente()} />
     if (rota === '/trabalho/entregas') return <Biblioteca aba="arquivos" />
     p = casa('/biblioteca', rota) ?? casa('/biblioteca/:aba', rota) ?? casa('/biblioteca/:aba/:id', rota)
     if (p) return <Biblioteca aba={p.aba ?? 'arquivos'} id={p.id} />
@@ -173,18 +175,20 @@ export function Casca({ caminho }: { caminho: string }) {
     ? 'conversa'
     : rota.startsWith('/novo')
       ? 'novo'
-      : rota.startsWith('/a/') || rota === '/agentes' || rota === '/trabalho/agentes'
-        ? 'agentes'
-        : rota.startsWith('/biblioteca') || rota === '/trabalho/entregas'
-          ? 'biblioteca'
-          : rota.startsWith('/trabalho')
-            ? 'trabalho'
-            : rota.startsWith('/ajustes') || rota === '/uso'
-              ? 'ajustes'
-              : 'inicio'
+      : rota.startsWith('/equipe') || rota === '/agentes' || rota === '/trabalho/agentes'
+        ? 'equipe'
+        : rota.startsWith('/a/')
+          ? 'agentes'
+          : rota.startsWith('/biblioteca') || rota === '/trabalho/entregas'
+            ? 'biblioteca'
+            : rota.startsWith('/trabalho')
+              ? 'trabalho'
+              : rota.startsWith('/ajustes') || rota === '/uso'
+                ? 'ajustes'
+                : 'inicio'
   // a lista de conversas fica sempre ao lado, como num app de mensagens; só as Configurações têm
   // navegação própria no lugar dela
-  const comLista = pagina !== 'ajustes'
+  const comLista = pagina !== 'ajustes' && pagina !== 'equipe'
 
   // o Broto da moldura resume o time: esperando seu ok, trabalhando, ou dormindo de madrugada
   const pendentes = pede
@@ -363,10 +367,11 @@ export function Casca({ caminho }: { caminho: string }) {
           onClick={() => ir('/trabalho')}
         />
         <ItemTrilho
-          icone="bot"
-          rotulo="Agentes"
-          ativo={pagina === 'agentes' && !listaCelular}
-          onClick={() => ir('/agentes')}
+          icone="pessoas"
+          rotulo="Equipe"
+          titulo="Equipe: agentes, pessoas, setores e governança"
+          ativo={(pagina === 'agentes' || pagina === 'equipe') && !listaCelular}
+          onClick={() => ir('/equipe')}
         />
         <ItemTrilho
           icone="biblioteca"
