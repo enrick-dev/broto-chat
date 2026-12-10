@@ -92,6 +92,21 @@ describe('máquinas', () => {
     expect(e.saida).toContain(join(dir, 'm', 'agentes', 'a1'))
   })
 
+  test('saúde, registro das ordens e reiniciar', async () => {
+    const maq = (await pede('GET', `/api/w/${ws}/maquinas`)).dados[0]
+    const s = await pede('GET', `/api/w/${ws}/maquinas/${maq.id}/saude`)
+    expect(s.status).toBe(200)
+    expect(s.dados.memoriaMb).toBeGreaterThan(0)
+    expect(s.dados.ligadaHa).toBeGreaterThan(0)
+    const r = (await pede('GET', `/api/w/${ws}/maquinas/${maq.id}/registro`)).dados
+    expect(r.ordens[0].resumo).toContain('Rodou: echo oi-$FULANO')
+    expect(r.eventos.some((e: { tipo: string }) => e.tipo === 'maquina.ligou')).toBe(true)
+    expect((await pede('POST', `/api/w/${ws}/maquinas/${maq.id}/reiniciar`)).status).toBe(200)
+    // reconecta sozinha
+    await Bun.sleep(300)
+    expect(await ate(() => app.maquinas.ligada(maq.id))).toBe(true)
+  })
+
   test('token errado é recusado', async () => {
     const m = conectaMaquina({ servidor: base, token: 'nada', raiz: join(dir, 'x') })
     await Bun.sleep(400)

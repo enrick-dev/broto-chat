@@ -1,4 +1,5 @@
-import { cpus, hostname, platform, release, totalmem } from 'node:os'
+import { statfs } from 'node:fs/promises'
+import { cpus, freemem, hostname, loadavg, platform, release, totalmem, uptime } from 'node:os'
 import { type DaMaquina, type DoServidor, type Ordem, VERSAO_PROTOCOLO } from '@broto/tipos'
 import { spawn } from 'bun'
 import { filtroSomenteVer, recursos, Telas } from './tela'
@@ -71,6 +72,36 @@ export function conectaMaquina(op: OpcoesMaquina) {
       }
       case 'desliga-tela':
         telas.desliga(o.agente)
+        return { ok: true }
+      case 'saude': {
+        const disco = await statfs(op.raiz).catch(() => null)
+        const gb = (n: number) => Math.round((n / 1024 ** 3) * 10) / 10
+        return {
+          carga: Math.round(((loadavg()[0] ?? 0) / Math.max(1, cpus().length)) * 100) / 100,
+          memoriaUsadaMb: Math.round((totalmem() - freemem()) / 1024 / 1024),
+          memoriaMb: Math.round(totalmem() / 1024 / 1024),
+          disco: disco
+            ? {
+                usadoGb: gb((disco.blocks - disco.bfree) * disco.bsize),
+                totalGb: gb(disco.blocks * disco.bsize),
+              }
+            : null,
+          ligadaHa: Math.round(uptime()),
+          telas: telas.abertas(),
+        }
+      }
+      case 'reinicia':
+        // responde antes, fecha tudo e reconecta logo em seguida
+        setTimeout(() => {
+          log('reiniciando a pedido do servidor')
+          for (const st of streams.values()) {
+            st.vnc.destroy()
+            st.canal.close()
+          }
+          streams.clear()
+          telas.desligaTudo()
+          socket?.close()
+        }, 50)
         return { ok: true }
     }
   }

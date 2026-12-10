@@ -224,6 +224,11 @@ export class Telas {
     this.telas.delete(agente)
   }
 
+  /** Quantos agentes estão com a tela ligada agora. */
+  abertas() {
+    return this.telas.size
+  }
+
   desligaTudo() {
     for (const a of [...this.telas.keys()]) this.desliga(a)
   }
