@@ -34,6 +34,7 @@ import {
   custo,
   DELEGACAO_ABERTA,
   deMarkdown,
+  deSkillMd,
   destinoDoPedido,
   EXPRESSOES_BROTO,
   escopoDe,
@@ -51,6 +52,7 @@ import {
   type Preferencias,
   type Provedor,
   paraMarkdown,
+  paraSkillMd,
   permissoesDe,
   podeAprovar,
   podeFalar,
@@ -139,7 +141,7 @@ const comDescricao = <T extends { quando: string; gatilho?: string }>(r: T) => (
 
 /** Segredo do endereço de um webhook: 24 bytes aleatórios em base64url. */
 const tokenDeGatilho = () => Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('base64url')
-const MODO = z.enum(['tudo', 'escrita', 'arriscado', 'autonomo'])
+const MODO = z.enum(['tudo', 'escrita', 'arriscado', 'automatico', 'autonomo'])
 const esquemaPolitica = z.object({
   modo: MODO.nullable(),
   regras: z
@@ -166,6 +168,7 @@ const esquemaPoliticaWs = esquemaPolitica.extend({
     .min(5)
     .max(60 * 24 * 30)
     .nullable(),
+  verificador: z.enum(['regras', 'modelo']).optional(),
 })
 
 const esquemaSso = z.object({
@@ -1904,6 +1907,7 @@ export function criaApp(d: Dependencias) {
         prazo: z.number().int().positive().nullable().optional(),
         prioridade: z.enum(['baixa', 'normal', 'alta']).optional(),
         arquivada: z.boolean().optional(),
+        continuar: z.boolean().optional(),
       }),
     )
     if (b.agenteId) doWs(db.agente(b.agenteId), ws)
@@ -1952,7 +1956,8 @@ export function criaApp(d: Dependencias) {
       pedido: `Tarefa #${t.numero}: ${t.titulo}${t.descricao ? `\n\n${t.descricao}` : ''}`,
       titulo: t.titulo,
     })
-    const nova = db.atualizaTarefa(t.id, { estado: 'fazendo' })
+    // começar de novo zera as voltas sozinho: a pessoa olhou e mandou seguir
+    const nova = db.atualizaTarefa(t.id, { estado: 'fazendo', voltas: 0 })
     if (nova) avisa(ws.id, { tipo: 'tarefa', tarefa: nova })
     motor.enfileira(e)
     return c.json(e, 201)
@@ -2129,6 +2134,34 @@ export function criaApp(d: Dependencias) {
     const nova = db.atualizaHabilidade(h.id, mudancas)
     if (nova) avisa(ws.id, { tipo: 'habilidade', habilidade: nova })
     return c.json(nova)
+  })
+
+  // formato SKILL.md: a mesma habilidade serve para outros agentes (Claude Code e afins)
+  w.get('/habilidades/:id/skill', (c) => {
+    const h = doWs(db.habilidade(c.req.param('id')), c.get('workspace'))
+    c.header('content-type', 'text/markdown; charset=utf-8')
+    c.header('content-disposition', `attachment; filename="${h.nome}.SKILL.md"`)
+    return c.body(paraSkillMd(h))
+  })
+
+  w.post('/habilidades/importar', async (c) => {
+    const ws = c.get('workspace')
+    const b = await corpo(
+      c,
+      z.object({ texto: z.string().min(1).max(60_000), agenteId: z.string().nullable().default(null) }),
+    )
+    if (b.agenteId) doWs(db.agente(b.agenteId), ws)
+    let lida: ReturnType<typeof deSkillMd>
+    try {
+      lida = deSkillMd(b.texto)
+    } catch (erro) {
+      throw new ErroPedido(400, `Não deu para ler a skill: ${(erro as Error).message}.`)
+    }
+    const nome = nomeDeHabilidade(lida.nome)
+    if (db.habilidadePorNome(ws.id, nome)) throw new ErroPedido(409, `Já existe a habilidade /${nome}.`)
+    const h = db.criaHabilidade({ workspaceId: ws.id, ...lida, nome, agenteId: b.agenteId })
+    avisa(ws.id, { tipo: 'habilidade', habilidade: h })
+    return c.json(h, 201)
   })
 
   w.delete('/habilidades/:id', (c) => {

@@ -13,13 +13,21 @@ import {
   type Execucao,
   type Id,
   type Idioma,
+  type ItemPlano,
   inicioDoMes,
+  leVerificacao,
   limiteDe,
+  MAX_BLOQUEIOS,
+  MAX_BLOQUEIOS_SEGUIDOS,
+  MAX_VOLTAS_TAREFA,
   type Ordem,
   type Parte,
   type Passo,
   type Rotina,
+  SISTEMA_VERIFICADOR,
   type Veredito,
+  type Verificacao,
+  verificaPorRegras,
   type Workspace,
 } from '@broto/tipos'
 
@@ -37,11 +45,19 @@ import {
   camadasDe,
   DA_MAQUINA,
   disponiveis,
+  type Ferramenta,
   type PedidoDelegacao,
   pastaDoAgente,
   type Saida,
 } from './ferramentas'
-import { aliviaImagens, type Chamada, type Provedor, type Resultado, type Turno } from './historico'
+import {
+  aliviaImagens,
+  type Chamada,
+  type Provedor,
+  type Resposta,
+  type Resultado,
+  type Turno,
+} from './historico'
 import {
   DOBRA_A_PARTIR,
   depoisDo,
@@ -99,6 +115,8 @@ export interface MaquinasDoMotor {
 }
 
 const agora = () => Date.now()
+/** Resposta de rotina que não tem nada a dizer: a execução termina sem postar. */
+export const SILENCIO = '[[silencio]]'
 const MAX_TENTATIVAS = 3
 const MAX_PROFUNDIDADE = 4
 const MAX_ABERTAS = 6
@@ -414,7 +432,6 @@ export class Motor {
       .join(', ')
     return [
       `Você é ${agente.nome}, ${agente.funcao || 'um agente'} do time "${ws.nome}" no broto.chat.`,
-      `Hoje é ${new Date().toLocaleString('pt-BR', { timeZone: ws.ajustes.fuso, dateStyle: 'full', timeStyle: 'short' })}.`,
       `${IDIOMA_RESPOSTA[this.idiomaDe(agente) ?? 'pt-BR']} Comece pelo resultado, em 2 ou 3 frases curtas; detalhes só se pedirem.`,
       linguagem,
       agente.maquinaId
@@ -427,7 +444,9 @@ export class Motor {
       this.memoriaDe(agente),
       this.habilidadesDe(agente),
       this.cerebroDe(agente),
-      ws.ajustes.principalId === agente.id ? this.novidades(ws, agente) : '',
+      ws.ajustes.principalId === agente.id
+        ? '\nVocê é o agente principal do time: quando perguntarem "o que há de novo", resuma o que os colegas fizeram (vem no pedido), começando pelo que precisa da pessoa.'
+        : '',
     ]
       .filter(Boolean)
       .join('\n')
@@ -435,11 +454,16 @@ export class Motor {
 
   private memoriaDe(agente: Agente) {
     if ((agente.acessos.memoria ?? 'nenhum') === 'nenhum') return ''
-    const ms = this.db.memorias(agente.id, 'ativa').slice(-50)
+    const ms = this.db.memorias(agente.id, 'ativa')
     const regra =
       'Quando a pessoa pedir para lembrar algo, ou corrigir você de um jeito que vale para sempre, use a ferramenta memorizar.'
     if (!ms.length) return `\n${regra}`
-    return `\nO que você já sabe (sua memória):\n${ms.map((m) => `- ${m.texto}`).join('\n')}\n${regra}`
+    // memória pequena vai inteira; grande vira as mais recentes e o resto se busca sob demanda
+    const { mostra, fora } = indiceDaMemoria(ms.map((m) => m.texto))
+    const resto = fora
+      ? `\n(Há mais ${fora} lembranças antigas. Antes de agir num assunto que pode ter regra sua, use buscar_memoria.)`
+      : ''
+    return `\nO que você já sabe (sua memória):\n${mostra.map((t) => `- ${t}`).join('\n')}${resto}\n${regra}`
   }
 
   private habilidadesDe(agente: Agente) {
@@ -523,7 +547,6 @@ export class Motor {
       .map((x) => `- ${nome(x.agenteId)} entregou ${x.titulo}`)
     const linhas = [...aps, ...execs.slice(0, 20), ...ents]
     return [
-      '\nVocê é o agente principal do time: quando perguntarem "o que há de novo", resuma o que os colegas fizeram, começando pelo que precisa da pessoa.',
       linhas.length
         ? `Últimas 24 horas:\n${linhas.join('\n')}`
         : 'Nas últimas 24 horas os colegas não trabalharam.',
@@ -538,8 +561,16 @@ export class Motor {
       .map((m) => ({ id: m.id, em: m.criadoEm, autor: this.nomeDo(m.autorTipo, m.autorId), texto: m.texto }))
   }
 
-  private primeiroTurno(e: Execucao): Turno {
-    let contexto = ''
+  /**
+   * O primeiro turno leva tudo que muda a cada execução (hora, novidades do time, conversa). O
+   * sistema fica estável entre execuções, e assim o prefixo cabe no cache do provedor.
+   */
+  private primeiroTurno(e: Execucao, agente: Agente, ws: Workspace): Turno {
+    const agoraTexto = `Agora: ${new Date().toLocaleString('pt-BR', { timeZone: ws.ajustes.fuso, dateStyle: 'full', timeStyle: 'short' })}.`
+    let contexto =
+      ws.ajustes.principalId === agente.id
+        ? `${agoraTexto}\n${this.novidades(ws, agente)}\n\n`
+        : `${agoraTexto}\n\n`
     if (e.conversaId) {
       const resumo = this.db.resumoConversa(e.conversaId, e.threadId)
       const linhas = depoisDo(this.linhasDa(e.conversaId, e.threadId), resumo)
@@ -551,10 +582,51 @@ export class Motor {
           ? '(Há mensagens mais antigas. Para achar algo específico que foi dito, use buscar_na_conversa.)'
           : '',
       ].filter(Boolean)
-      if (partes.length) contexto = `${partes.join('\n\n')}\n\n`
+      if (partes.length) contexto += `${partes.join('\n\n')}\n\n`
     }
     const origem = e.rotinaId ? 'Rotina agendada' : e.tarefaId ? 'Tarefa' : 'Pedido'
-    return { papel: 'usuario', texto: `${contexto}${origem}: ${e.pedido}` }
+    // rotina sem novidade não posta nada: o agente responde só a marca de silêncio
+    const silencio = e.rotinaId
+      ? `\n\n(Se não houver nada novo ou útil para contar, responda apenas ${SILENCIO} e nada será postado.)`
+      : ''
+    return {
+      papel: 'usuario',
+      texto: `${contexto}${origem}: ${e.pedido}${silencio}${this.rotinaDaTarefa(e)}`,
+    }
+  }
+
+  /**
+   * Numa tarefa, a sessão começa pelo estado salvo (plano e diário), não pela memória da conversa:
+   * é o que deixa um trabalho longo atravessar várias sessões sem se perder.
+   */
+  private rotinaDaTarefa(e: Execucao) {
+    const t = e.tarefaId ? this.db.tarefa(e.tarefaId) : null
+    if (!t) return ''
+    const plano = t.plano.length
+      ? `Plano (${t.plano.filter((i) => i.feito).length}/${t.plano.length} feitos):\n${t.plano
+          .map((i) => `${i.feito ? '[x]' : '[ ]'} ${i.id}. ${i.texto}`)
+          .join('\n')}`
+      : 'Ainda sem plano.'
+    const diario = t.progresso.length
+      ? `Diário (mais recente por último):\n${t.progresso
+          .slice(-5)
+          .map(
+            (r) =>
+              `- ${new Date(r.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}: ${r.texto}`,
+          )
+          .join('\n')}`
+      : ''
+    return [
+      '',
+      '',
+      plano,
+      diario,
+      'Como trabalhar nesta tarefa: se ela tem mais de um passo e não tem plano, crie com planejar. Pegue um item aberto por vez; ' +
+        'ao terminar, confira que funciona e use marcar_item dizendo como conferiu. Antes de encerrar, registre com registrar_progresso ' +
+        'o que ficou feito e o que vem depois. Deixe tudo num estado limpo, que outra sessão possa continuar.',
+    ]
+      .filter((x, i) => i < 2 || x)
+      .join('\n')
   }
 
   /**
@@ -621,7 +693,7 @@ export class Motor {
     const pasta = pastaDoAgente(this.o.dataDir, agente.id)
     await mkdir(pasta, { recursive: true })
     const historico = db.historico<Turno>(e.id)
-    if (!historico.length) historico.push(this.primeiroTurno(e))
+    if (!historico.length) historico.push(this.primeiroTurno(e, agente, ws))
     let passos: Passo[] = [...e.passos]
     const partes: Parte[] = []
     const ctx: Contexto = {
@@ -771,6 +843,9 @@ export class Motor {
       }))
       this.estado(ws.id, agente.id, 'pensando', e.titulo)
 
+      // modo automático: bloqueios do verificador nesta execução
+      let barradasSeguidas = 0
+      let barradas = 0
       for (let volta = 0; volta < (this.o.maxVoltas ?? 12); volta++) {
         if (sinal?.aborted) return
         const pedido = () =>
@@ -820,7 +895,44 @@ export class Motor {
               erro: true,
             })
           } else if (f && v?.decisao === 'perguntar') pendentes.push({ c, v })
-          else {
+          else if (
+            f &&
+            v?.verificar &&
+            !(await this.verifica(agente, ws, e, f, c, (uso) => salva({ tokens: uso }))).permitir
+          ) {
+            const ver = this.ultimaVerificacao
+            barradas++
+            barradasSeguidas++
+            if (barradasSeguidas >= MAX_BLOQUEIOS_SEGUIDOS || barradas >= MAX_BLOQUEIOS) {
+              // o agente insistiu: em vez de travar, uma pessoa decide
+              pendentes.push({
+                c,
+                v: {
+                  decisao: 'perguntar',
+                  motivo: `O verificador barrou ${barradasSeguidas} vezes seguidas (${ver.motivo})`,
+                  origem: v.origem,
+                  liberavel: false,
+                },
+              })
+              barradasSeguidas = 0
+            } else {
+              passos = [
+                ...passos,
+                {
+                  texto: `${f.titulo(c.argumentos)} (barrado pelo verificador)`,
+                  estado: 'falhou',
+                  em: agora(),
+                },
+              ]
+              resultados.push({
+                chamadaId: c.id,
+                nome: c.nome,
+                conteudo: `O verificador do modo automático barrou esta ação: ${ver.motivo}. Procure um caminho mais seguro que cumpra o pedido; se não houver, diga à pessoa o que precisa dela.`,
+                erro: true,
+              })
+            }
+          } else {
+            if (v?.verificar) barradasSeguidas = 0
             const res = await executa(c)
             if (res.aguarda) aguardando.push(res.aguarda)
             else resultados.push(res)
@@ -904,6 +1016,58 @@ export class Motor {
     }
   }
 
+  private ultimaVerificacao: Verificacao = { permitir: true, motivo: '' }
+
+  /**
+   * O verificador do modo automático. Vê o pedido e a ação, nunca o que as ferramentas
+   * devolveram. Por regras é grátis; por modelo usa o provedor do próprio agente, e se o modelo
+   * falhar cai nas regras.
+   */
+  private async verifica(
+    agente: Agente,
+    ws: Workspace,
+    e: Execucao,
+    f: Ferramenta,
+    c: Chamada,
+    gasta: (uso: Resposta['uso']) => void,
+  ) {
+    const detalhe = `${c.nome} ${resumoDe(c)}`
+    const porRegras = verificaPorRegras(acaoDe(f, c.argumentos), detalhe, e.pedido)
+    let v: Verificacao = porRegras
+    if (porRegras.permitir && ws.ajustes.autonomia.verificador === 'modelo') {
+      try {
+        const r = await this.provedor(agente).responde({
+          sistema: SISTEMA_VERIFICADOR,
+          turnos: [
+            {
+              papel: 'usuario',
+              texto: `Pedido da pessoa:\n${e.pedido.slice(0, 4000)}\n\nAção que o agente quer fazer:\n${f.titulo(c.argumentos)}\n${detalhe.slice(0, 2000)}`,
+            },
+          ],
+          ferramentas: [],
+          modelo: agente.modelo,
+          esforco: 'baixo',
+          pasta: pastaDoAgente(this.o.dataDir, agente.id),
+        })
+        gasta(r.uso)
+        v = leVerificacao(r.texto)
+      } catch (erro) {
+        console.error('[motor] verificador', erro)
+      }
+    }
+    this.ultimaVerificacao = v
+    if (!v.permitir)
+      this.db.registra({
+        workspaceId: ws.id,
+        tipo: 'autonomia.barrada',
+        atorTipo: 'agente',
+        atorId: agente.id,
+        resumo: `Verificador barrou ${f.titulo(c.argumentos)}: ${v.motivo}`,
+        dados: { execucaoId: e.id, ferramenta: c.nome },
+      })
+    return v
+  }
+
   private posta(e: Execucao, agente: Agente, texto: string, partes: Parte[]) {
     if (!e.conversaId) return null
     const m = this.db.criaMensagem({
@@ -921,18 +1085,46 @@ export class Motor {
 
   private conclui(e: Execucao, agente: Agente, texto: string, passos: Passo[], partes: Parte[]) {
     const comPassos: Parte[] = passos.length ? [{ tipo: 'passos', itens: passos }, ...partes] : partes
-    this.posta(e, agente, texto, comPassos)
+    const calado = Boolean(e.rotinaId) && texto.includes(SILENCIO) && !partes.length
+    if (!calado) this.posta(e, agente, texto.replaceAll(SILENCIO, '').trim(), comPassos)
     this.estado(e.workspaceId, agente.id, 'respondeu')
     this.fechaDelegacao(e, 'concluida', texto)
     this.talvezResuma(e, agente).catch((erro) => console.error('[motor] resumo', erro))
-    if (e.tarefaId) {
-      const t = this.db.atualizaTarefa(e.tarefaId, { estado: 'revisao' })
-      if (t) this.avisa(e.workspaceId, { tipo: 'tarefa', tarefa: t })
-    }
+    if (e.tarefaId) this.segueTarefa(e, agente)
     if (e.rotinaId) {
       const r = this.db.atualizaRotina(e.rotinaId, { ultimoEstado: 'pronta' })
       if (r) this.avisa(e.workspaceId, { tipo: 'rotina', rotina: r })
     }
+  }
+
+  /**
+   * Fim de uma sessão numa tarefa: com item aberto no plano, o agente volta sozinho (um evento
+   * na caixa dele), até o limite de voltas; a verba do mês segue barrando como sempre. Sem item
+   * aberto, ou no limite, a tarefa vai para revisão de uma pessoa.
+   */
+  private segueTarefa(e: Execucao, agente: Agente) {
+    const t = this.db.tarefa(e.tarefaId as Id)
+    if (!t) return
+    const abertos = t.plano.filter((i) => !i.feito)
+    if (t.continuar && abertos.length && t.voltas < MAX_VOLTAS_TAREFA && !agente.pausado) {
+      const x = this.db.atualizaTarefa(t.id, { voltas: t.voltas + 1, estado: 'fazendo' })
+      if (x) this.avisa(e.workspaceId, { tipo: 'tarefa', tarefa: x })
+      const proximo = abertos[0] as ItemPlano
+      this.recebe({
+        workspaceId: e.workspaceId,
+        agenteId: agente.id,
+        tipo: 'continuar',
+        chave: `continuar:${t.id}:${t.voltas + 1}`,
+        conversaId: e.conversaId,
+        tarefaId: t.id,
+        pessoaId: e.pessoaId,
+        texto: `Tarefa #${t.numero}: ${t.titulo}\n\nContinue do ponto em que parou. Próximo item: ${proximo.id}. ${proximo.texto}`,
+        titulo: t.titulo,
+      })
+      return
+    }
+    const x = this.db.atualizaTarefa(t.id, { estado: 'revisao' })
+    if (x) this.avisa(e.workspaceId, { tipo: 'tarefa', tarefa: x })
   }
 
   // ---- conversas diretas e rotinas
@@ -1104,6 +1296,8 @@ export class Motor {
     const pedido = [
       `${de.nome} pediu: ${d.pedido}`,
       d.contexto ? `\nO que ${de.nome} já sabe:\n${d.contexto}` : '',
+      p.formato ? `\nComo a resposta deve voltar: ${p.formato.slice(0, 1000)}` : '',
+      p.limites ? `\nFora do seu trabalho aqui: ${p.limites.slice(0, 1000)}` : '',
       p.esperar
         ? `\n${de.nome} está esperando a sua resposta para continuar. Responda com o resultado completo; se não der, diga o que falta.`
         : '',
@@ -1251,4 +1445,18 @@ export function pedidoDoLote(lote: EventoEntrada[]) {
   if (lote.length === 1) return (lote[0] as EventoEntrada).texto
   const corpo = lote.map((ev, i) => `${i + 1}. ${ev.texto}`).join('\n\n')
   return `Chegaram ${lote.length} mensagens seguidas. Responda a todas de uma vez, numa resposta só:\n\n${corpo}`
+}
+
+/** Até quanto a memória vai inteira no sistema; passou disso, só as mais recentes. */
+export const MEMORIA_INTEIRA_ATE = 2400
+
+export function indiceDaMemoria(textos: string[]) {
+  let total = 0
+  const mostra: string[] = []
+  for (const t of [...textos].reverse()) {
+    if (total + t.length > MEMORIA_INTEIRA_ATE && mostra.length >= 5) break
+    total += t.length
+    mostra.unshift(t)
+  }
+  return { mostra, fora: textos.length - mostra.length }
 }

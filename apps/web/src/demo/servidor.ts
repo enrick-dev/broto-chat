@@ -19,6 +19,7 @@ import {
   type Delegacao,
   decide as decideAutonomia,
   deMarkdown,
+  deSkillMd,
   type Entrega,
   type Escopo,
   type EstadoTela,
@@ -57,6 +58,7 @@ import {
   type Tarefa,
   TODAS_PERMISSOES,
   trechoDe,
+  verificaPorRegras,
   type Workspace,
 } from '@broto/tipos'
 import { descreve, proxima, valida } from '../../../../packages/motor/src/cron'
@@ -556,6 +558,10 @@ function criaTarefa(d: Partial<Tarefa> & { titulo: string }): Tarefa {
     prioridade: 'normal',
     arquivada: false,
     comentarios: [],
+    plano: [],
+    progresso: [],
+    continuar: true,
+    voltas: 0,
     criadoEm: agora(),
     atualizadoEm: agora(),
     ...d,
@@ -923,6 +929,38 @@ async function roda(e: Execucao) {
       e,
       a,
       `Não fiz: ${veredito.motivo}. Se precisar, peça a quem cuida da autonomia para mudar a regra.`,
+      [],
+    )
+    return
+  }
+  // modo automático: o mesmo verificador por regras do motor; barrado, o agente não insiste
+  const verificado =
+    plano.aprova && veredito?.verificar
+      ? verificaPorRegras(
+          {
+            ferramenta: plano.aprova.ferramenta,
+            categoria: categoriaDe({
+              nome: plano.aprova.ferramenta,
+              grupo: GRUPO_DEMO[plano.aprova.ferramenta] ?? '',
+            }),
+            risco: plano.aprova.risco,
+            nivel: plano.aprova.nivel ?? 'escrever',
+          },
+          `${plano.aprova.ferramenta} ${plano.aprova.resumo}`,
+          e.pedido,
+        )
+      : null
+  if (plano.aprova && verificado && !verificado.permitir) {
+    salva(e, {
+      passos: [
+        ...e.passos,
+        { texto: `${plano.aprova.titulo} (barrado pelo verificador)`, estado: 'falhou', em: agora() },
+      ],
+    })
+    termina(
+      e,
+      a,
+      `O verificador do modo automático barrou "${plano.aprova.titulo}": ${verificado.motivo}. Não achei outro caminho seguro; se essa ação é mesmo o que você quer, me diga com essas palavras.`,
       [],
     )
     return
@@ -2617,6 +2655,30 @@ function semeia() {
     30 * MIN,
     'Com teclado também. Rodar os testes antes de mandar.',
   )
+  // tarefa longa: o Teo planejou, já fez e conferiu dois itens e segue sozinho
+  Object.assign(quadro, {
+    voltas: 2,
+    plano: [
+      {
+        id: '1',
+        texto: 'Ler como o quadro guarda a ordem',
+        feito: true,
+        verificacao: 'li o código e os 4 testes do quadro',
+      },
+      {
+        id: '2',
+        texto: 'Arrastar com o mouse entre colunas',
+        feito: true,
+        verificacao: 'arrastei 5 cartões; a ordem volta igual depois de recarregar',
+      },
+      { id: '3', texto: 'Mover com o teclado (espaço e setas)', feito: false, verificacao: '' },
+      { id: '4', texto: 'Rodar os testes e abrir o PR', feito: false, verificacao: '' },
+    ],
+    progresso: [
+      { em: t0 - 40 * MIN, texto: 'Ordem salva por posição; li os testes do quadro.' },
+      { em: t0 - 12 * MIN, texto: 'Arrastar com mouse pronto e conferido. Falta teclado e testes.' },
+    ],
+  })
   tf('Comparar preços dos concorrentes', 'fazendo', ana, 15 * MIN)
   tf('Relatório de custos de outubro', 'revisao', rui, 3 * DIA)
   tf('Testar a tela de rotinas no celular', 'a_fazer', bia, 5 * HORA)
@@ -4199,6 +4261,20 @@ function trata(p: Pedido): [number, unknown] {
           return [201, h]
         }
         return [200, habilidades]
+      }
+      if (r3 === 'importar' && m === 'POST') {
+        let lida: ReturnType<typeof deSkillMd>
+        try {
+          lida = deSkillMd(String(b.texto ?? ''))
+        } catch (x) {
+          throw new ErroPedido(400, `Não deu para ler a skill: ${(x as Error).message}.`)
+        }
+        const nome = nomeDeHabilidade(lida.nome)
+        if (habilidades.some((x) => x.nome === nome))
+          throw new ErroPedido(409, `Já existe a habilidade /${nome}.`)
+        const h = criaHabilidade({ ...lida, nome, agenteId: null })
+        avisa({ tipo: 'habilidade', habilidade: h })
+        return [201, h]
       }
       const h = exige(habilidades.find((x) => x.id === r3))
       if (m === 'DELETE') {

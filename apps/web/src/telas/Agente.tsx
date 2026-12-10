@@ -13,6 +13,7 @@ import { vai } from '../rota'
 import { ouveAvisos, recarrega, useEstado } from '../store'
 import { camadasDoAgente, Efeito, EscolheModo, heranca, Regras, Temporario } from '../ui/Autonomia'
 import { Broto, EscolheExpressao, reage } from '../ui/Broto'
+import { baixa } from '../ui/baixar'
 import { Botao, Campo, duracao, ESTADO_INFO, Etiqueta, quando, Segmentado, Vazio } from '../ui/base'
 import { Escolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
@@ -347,12 +348,7 @@ export function exportaAgente(a: Ag) {
     sitesLiberados: a.sitesLiberados,
     limiteMensal: a.limiteMensal,
   }
-  const url = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `${a.nome.toLowerCase().replace(/[^\p{L}\d]+/gu, '-')}.broto.json`
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  baixa(`${a.nome.toLowerCase().replace(/[^\p{L}\d]+/gu, '-')}.broto.json`, JSON.stringify(dados, null, 2))
 }
 
 function Salvar({ salvando, salvo, erro }: { salvando: boolean; salvo: boolean; erro: string }) {

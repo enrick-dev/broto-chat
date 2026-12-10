@@ -54,6 +54,10 @@ export interface PedidoDelegacao {
   agente: string
   pedido: string
   contexto: string
+  /** como a resposta deve voltar */
+  formato?: string
+  /** o que fica fora do trabalho */
+  limites?: string
   esperar: boolean
   prazoMin: number
 }
@@ -341,6 +345,101 @@ export const FERRAMENTAS: Ferramenta[] = [
     },
   },
   {
+    nome: 'planejar',
+    grupo: 'tarefas',
+    nivel: 'escrever',
+    categoria: 'tarefas',
+    descricao:
+      'Numa tarefa longa, escreve o plano: itens pequenos e verificáveis, na ordem. Fica salvo na tarefa, e a próxima sessão retoma dele. ' +
+      'Um plano já começado não é trocado: use substituir=true só se a pessoa mudou o pedido.',
+    parametros: obj(
+      {
+        itens: { type: 'array', items: { type: 'string' }, description: 'os itens, do primeiro ao último' },
+        substituir: { type: 'boolean', description: 'trocar um plano que já existe' },
+      },
+      ['itens'],
+    ),
+    risco: () => 'baixo',
+    titulo: (a) => `Planejar ${Array.isArray(a.itens) ? a.itens.length : 0} itens`,
+    async executa(ctx, a) {
+      const t = tarefaDa(ctx)
+      const itens = (Array.isArray(a.itens) ? a.itens : [])
+        .map((x) => texto(x).trim())
+        .filter(Boolean)
+        .slice(0, 40)
+      if (!itens.length) throw new Error('mande ao menos um item')
+      if (t.plano.length && a.substituir !== true)
+        throw new Error(
+          'esta tarefa já tem plano; siga com marcar_item, ou use substituir=true se o pedido mudou',
+        )
+      const x = ctx.db.atualizaTarefa(t.id, {
+        plano: itens.map((texto, i) => ({
+          id: String(i + 1),
+          texto: texto.slice(0, 300),
+          feito: false,
+          verificacao: '',
+        })),
+      })
+      if (x) ctx.avisa({ tipo: 'tarefa', tarefa: x })
+      return `Plano salvo com ${itens.length} itens. Trabalhe num item por vez.`
+    },
+  },
+  {
+    nome: 'marcar_item',
+    grupo: 'tarefas',
+    nivel: 'escrever',
+    categoria: 'tarefas',
+    descricao:
+      'Marca um item do plano como feito. Só marque depois de conferir que funciona de verdade (rodou, abriu, o teste passou), e diga como conferiu.',
+    parametros: obj(
+      {
+        numero: { type: 'number', description: 'número do item no plano' },
+        verificacao: str('como você conferiu que ficou pronto'),
+      },
+      ['numero', 'verificacao'],
+    ),
+    risco: () => 'baixo',
+    titulo: (a) => `Concluir o item ${Number(a.numero)}`,
+    async executa(ctx, a) {
+      const t = tarefaDa(ctx)
+      const id = String(Number(a.numero))
+      const item = t.plano.find((i) => i.id === id)
+      if (!item) throw new Error(`o plano não tem item ${id}`)
+      const verificacao = texto(a.verificacao).trim()
+      if (verificacao.length < 8) throw new Error('diga como conferiu que o item ficou pronto')
+      const plano = t.plano.map((i) =>
+        i.id === id ? { ...i, feito: true, verificacao: verificacao.slice(0, 500) } : i,
+      )
+      const x = ctx.db.atualizaTarefa(t.id, { plano })
+      if (x) ctx.avisa({ tipo: 'tarefa', tarefa: x })
+      const falta = plano.filter((i) => !i.feito)
+      return falta.length
+        ? `Feito. Próximo: ${falta[0]?.id}. ${falta[0]?.texto}`
+        : 'Feito. Todos os itens do plano estão prontos.'
+    },
+  },
+  {
+    nome: 'registrar_progresso',
+    grupo: 'tarefas',
+    nivel: 'escrever',
+    categoria: 'tarefas',
+    descricao:
+      'Escreve no diário da tarefa o que foi feito e o que vem depois. Faça antes de terminar uma sessão: a próxima começa lendo isto, sem o resto da conversa.',
+    parametros: obj({ texto: str('o que ficou feito, o que falta, o que a próxima sessão precisa saber') }, [
+      'texto',
+    ]),
+    risco: () => 'baixo',
+    titulo: () => 'Registrar progresso',
+    async executa(ctx, a) {
+      const t = tarefaDa(ctx)
+      const linha = texto(a.texto).trim().slice(0, 1500)
+      if (!linha) throw new Error('nada para registrar')
+      const x = ctx.db.atualizaTarefa(t.id, { progresso: [...t.progresso, { em: Date.now(), texto: linha }] })
+      if (x) ctx.avisa({ tipo: 'tarefa', tarefa: x })
+      return 'Registrado.'
+    },
+  },
+  {
     nome: 'agendar_retorno',
     grupo: 'tarefas',
     nivel: 'escrever',
@@ -403,13 +502,20 @@ export const FERRAMENTAS: Ferramenta[] = [
     categoria: 'agentes',
     descricao:
       'Pede trabalho a outro agente do time. Por padrão você espera a resposta dele e continua daqui com ela. ' +
-      'Ele não vê o que você viu: ponha em contexto os dados, decisões e restrições que importam, e diga o que ' +
-      'espera receber. Use esperar=false só para avisos que não precisam de retorno.',
+      'Ele não vê o que você viu: diga o objetivo, ponha em contexto os dados, decisões e restrições que importam, ' +
+      'diga o formato da resposta e o que fica fora do trabalho dele. Dimensione: o que você resolve em poucos passos, ' +
+      'faça você; um assunto, um agente; partes independentes, vários agentes chamados na mesma volta. ' +
+      'Resultado longo: peça que ele entregue um arquivo e devolva só o resumo e o nome. ' +
+      'Use esperar=false só para avisos que não precisam de retorno.',
     parametros: obj(
       {
         agente: str('nome do agente'),
         pedido: str('o que ele deve fazer e o que você espera receber de volta'),
         contexto: str('o que ele precisa saber para fazer sem perguntar'),
+        formato: str(
+          'como a resposta deve voltar (ex.: lista de 5 itens com link; tabela; sim/não e o porquê)',
+        ),
+        limites: str('o que ele não deve fazer ou até onde ir (ex.: só ler, não mandar nada para fora)'),
         esperar: { type: 'boolean', description: 'esperar a resposta para continuar (padrão: sim)' },
         prazo_minutos: { type: 'number', description: 'quanto esperar antes de desistir (padrão 30)' },
       },
@@ -423,6 +529,8 @@ export const FERRAMENTAS: Ferramenta[] = [
         agente: texto(a.agente),
         pedido: texto(a.pedido),
         contexto: texto(a.contexto),
+        formato: texto(a.formato),
+        limites: texto(a.limites),
         esperar: a.esperar !== false,
         prazoMin: typeof a.prazo_minutos === 'number' ? a.prazo_minutos : 30,
       })
@@ -471,6 +579,16 @@ FERRAMENTAS.push(
     async executa(ctx, a) {
       const t = texto(a.texto).trim().slice(0, 500)
       if (!t) throw new Error('nada para guardar')
+      // curadoria na escrita: o que já está guardado não vira uma segunda linha
+      const ja = ctx.db.memorias(ctx.agente.id).find((m) => mesmaLembranca(m.texto, t))
+      if (ja) {
+        if (t.length > ja.texto.length) {
+          const m = ctx.db.atualizaMemoria(ja.id, { texto: t })
+          if (m) ctx.avisa({ tipo: 'memoria', memoria: m })
+          return 'Já sabia disso; atualizei com o texto novo.'
+        }
+        return 'Já estava guardado.'
+      }
       const m = ctx.db.criaMemoria({
         workspaceId: ctx.agente.workspaceId,
         agenteId: ctx.agente.id,
@@ -480,6 +598,30 @@ FERRAMENTAS.push(
       ctx.avisa({ tipo: 'memoria', memoria: m })
       ctx.partes.push({ tipo: 'memoria', memoriaId: m.id, texto: m.texto })
       return 'Guardado.'
+    },
+  },
+  {
+    nome: 'buscar_memoria',
+    grupo: 'memoria',
+    nivel: 'ler',
+    descricao:
+      'Procura na sua memória lembranças que não estão no topo (as mais antigas). Use antes de agir num assunto em que você pode ter uma regra guardada.',
+    parametros: obj({ busca: str('palavras do assunto') }, ['busca']),
+    risco: () => 'baixo',
+    titulo: (a) => `Buscar na memória: ${texto(a.busca)}`,
+    async executa(ctx, a) {
+      const termos = normaliza(texto(a.busca))
+        .split(' ')
+        .filter((x) => x.length > 2)
+      if (!termos.length) throw new Error('diga o que buscar')
+      const achadas = ctx.db
+        .memorias(ctx.agente.id, 'ativa')
+        .map((m) => ({ m, n: termos.filter((t) => normaliza(m.texto).includes(t)).length }))
+        .filter((x) => x.n > 0)
+        .sort((x, y) => y.n - x.n)
+        .slice(0, 12)
+      if (!achadas.length) return 'Nada na memória sobre isso.'
+      return achadas.map((x) => `- ${x.m.texto}`).join('\n')
     },
   },
   {
@@ -1136,3 +1278,26 @@ export function camadasDe(agente: Agente, ws: Workspace, setor: Setor | null): C
 }
 
 export const pastaDoAgente = (dataDir: string, agenteId: string) => join(dataDir, 'agentes', agenteId)
+
+const normaliza = (t: string) =>
+  t
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+
+/** Duas lembranças dizem a mesma coisa: iguais sem acento e pontuação, ou uma contém a outra. */
+export function mesmaLembranca(a: string, b: string) {
+  const x = normaliza(a)
+  const y = normaliza(b)
+  if (!x || !y) return false
+  return x === y || (Math.min(x.length, y.length) >= 12 && (x.includes(y) || y.includes(x)))
+}
+
+/** A tarefa da execução atual; as ferramentas de plano só valem dentro de uma tarefa. */
+function tarefaDa(ctx: Contexto) {
+  const t = ctx.execucao.tarefaId ? ctx.db.tarefa(ctx.execucao.tarefaId) : null
+  if (!t) throw new Error('isto só vale dentro de uma tarefa do quadro')
+  return t
+}

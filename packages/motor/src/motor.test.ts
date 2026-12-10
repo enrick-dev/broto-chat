@@ -378,12 +378,15 @@ describe('cron', () => {
     ).toBe(true)
   })
 
-  test('o agente principal recebe as novidades do time', async () => {
-    // a execução da Lia também roda; guarda todos os sistemas e olha o do agente principal
+  test('o agente principal recebe as novidades do time no turno, não no sistema', async () => {
+    // a execução da Lia também roda; guarda todos os pedidos e olha o do agente principal
     const sistemas: string[] = []
+    const turnos: string[] = []
     const espia: Provedor = {
       async responde(p) {
         sistemas.push(p.sistema)
+        const t = p.turnos[0]
+        if (t?.papel === 'usuario') turnos.push(t.texto)
         return { texto: 'ok', chamadas: [], uso: { entrada: 1, saida: 1 } }
       },
     }
@@ -402,7 +405,12 @@ describe('cron', () => {
     pede('o que há de novo?')
     await motor.ocioso()
     const sistema = sistemas.find((x) => x.includes('agente principal')) ?? ''
-    expect(sistema).toContain('Lia: Fechar custos')
+    // o sistema fica estável entre execuções (cabe no cache): nada de hora nem novidades nele
+    expect(sistema).not.toContain('Fechar custos')
+    expect(sistema).not.toMatch(/\d{2}:\d{2}/)
+    const turno = turnos.find((x) => x.includes('o que há de novo')) ?? ''
+    expect(turno).toContain('Lia: Fechar custos')
+    expect(turno).toContain('Agora:')
   })
 })
 

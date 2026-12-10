@@ -1,18 +1,23 @@
 import type { Chamada, Pedido, Provedor, Resposta, Turno } from '../historico'
 
-/** Anthropic Messages API, com ferramentas. */
+/**
+ * Anthropic Messages API, com ferramentas e cache de prompt. Três pontos de cache: o fim das
+ * ferramentas, o fim do sistema (os dois estáveis entre execuções) e o último turno, para que
+ * cada volta do laço releia o histórico do cache em vez de pagar a entrada inteira de novo.
+ */
 export function anthropic(chave: string, base = 'https://api.anthropic.com'): Provedor {
   return {
     async responde(p: Pedido): Promise<Resposta> {
       const corpo = {
         model: p.modelo,
         max_tokens: p.esforco === 'alto' ? 8000 : 4000,
-        system: p.sistema,
-        messages: traduz(p.turnos),
-        tools: p.ferramentas.map((f) => ({
+        system: [{ type: 'text', text: p.sistema, cache_control: CACHE }],
+        messages: comCache(traduz(p.turnos)),
+        tools: p.ferramentas.map((f, i, todas) => ({
           name: f.nome,
           description: f.descricao,
           input_schema: f.parametros,
+          ...(i === todas.length - 1 ? { cache_control: CACHE } : {}),
         })),
       }
       const r = await fetch(`${base}/v1/messages`, {
@@ -31,7 +36,12 @@ export function anthropic(chave: string, base = 'https://api.anthropic.com'): Pr
           | { type: 'text'; text: string }
           | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
         )[]
-        usage?: { input_tokens: number; output_tokens: number }
+        usage?: {
+          input_tokens: number
+          output_tokens: number
+          cache_creation_input_tokens?: number
+          cache_read_input_tokens?: number
+        }
       }
       const chamadas: Chamada[] = []
       let texto = ''
@@ -42,7 +52,7 @@ export function anthropic(chave: string, base = 'https://api.anthropic.com'): Pr
       return {
         texto: texto.trim(),
         chamadas,
-        uso: { entrada: d.usage?.input_tokens ?? 0, saida: d.usage?.output_tokens ?? 0 },
+        uso: { entrada: entradaDe(d.usage), saida: d.usage?.output_tokens ?? 0 },
       }
     },
   }
@@ -73,4 +83,34 @@ function traduz(turnos: Turno[]) {
       })),
     }
   })
+}
+
+const CACHE = { type: 'ephemeral' } as const
+
+/**
+ * Tokens de entrada em "equivalentes de entrada", para a conta de custo seguir valendo: gravar
+ * no cache custa 1,25× a entrada e ler dele custa 0,1×.
+ */
+function entradaDe(u?: {
+  input_tokens: number
+  cache_creation_input_tokens?: number
+  cache_read_input_tokens?: number
+}) {
+  if (!u) return 0
+  return Math.round(
+    u.input_tokens + (u.cache_creation_input_tokens ?? 0) * 1.25 + (u.cache_read_input_tokens ?? 0) * 0.1,
+  )
+}
+
+/** Marca o último bloco do último turno como ponto de cache. */
+function comCache(msgs: ReturnType<typeof traduz>) {
+  const ultima = msgs.at(-1)
+  if (!ultima) return msgs
+  const blocos: Record<string, unknown>[] =
+    typeof ultima.content === 'string'
+      ? [{ type: 'text', text: ultima.content }]
+      : [...(ultima.content as Record<string, unknown>[])]
+  const fim = blocos.at(-1)
+  if (fim) blocos[blocos.length - 1] = { ...fim, cache_control: CACHE }
+  return [...msgs.slice(0, -1), { ...ultima, content: blocos }]
 }
