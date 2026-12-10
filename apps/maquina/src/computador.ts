@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type Subprocess, spawn, spawnSync } from 'bun'
+import { spawnSync } from 'bun'
 import { type AcaoPagina, lancaNavegador, type Navegador, naPagina } from './pagina'
 
 /**
