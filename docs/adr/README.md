@@ -20,3 +20,6 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0014](0014-autonomia-em-camadas.md) | Autonomia em camadas: modo, regras por categoria e teto |
 | [0015](0015-comunicacao-entre-agentes-e-memoria.md) | Pedidos entre agentes com ciclo de vida, resiliência e memória de conversa |
 | [0016](0016-escala-de-empresa-visibilidade-e-sso.md) | Escala de empresa: visibilidade por escopo e SSO por OIDC |
+| [0017](0017-caixa-de-entrada-lease-e-temporizadores.md) | Caixa de entrada por agente, lease entre servidores e temporizadores |
+| [0018](0018-contexto-modo-automatico-e-trabalho-longo.md) | Contexto barato, modo automático, trabalho longo e skills abertas |
+| [0019](0019-scim-saml-e-escopo-completo.md) | SCIM, SAML e escopo de visão em todo lugar |

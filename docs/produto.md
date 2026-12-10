@@ -15,6 +15,21 @@ Resumo das decisões de produto tiradas das referências (agentes.chat, Gerencia
    (modo demonstração) e com Ollama sem nuvem.
 5. **Minimalismo com cor de papel.** A cor diz o estado; o resto é neutro (grafite).
 
+## Como os agentes trabalham sozinhos
+
+O broto.chat segue as premissas de agentes sempre ligados, para qualquer provedor (ver
+[pesquisa/agentes-sempre-ligados.md](pesquisa/agentes-sempre-ligados.md)):
+
+- **Tudo que acorda um agente passa pela caixa de entrada dele**, sem repetir e em lote; um
+  trabalho por agente de cada vez (ADR 0017).
+- **O contexto fica barato**: sistema estável no cache, memória e cérebro como índice, o resto
+  sob demanda (ADR 0018).
+- **Autonomia de verdade sem liberar tudo**: o modo automático tem um verificador que barra o
+  perigoso, e o agente procura outro caminho (ADR 0018).
+- **Trabalho longo atravessa sessões** com plano, diário e item feito só depois de conferido
+  (ADR 0018).
+- **Rotina sem novidade não fala nada.**
+
 ## Cores por papel
 
 | Papel | Uso | Nunca para |
