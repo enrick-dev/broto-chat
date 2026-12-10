@@ -233,4 +233,7 @@ export const MIGRACOES: string[] = [
   );
   CREATE INDEX conexoes_oauth ON conexoes(oauth_estado) WHERE oauth_estado IS NOT NULL;
   `,
+  `
+  ALTER TABLE agentes ADD COLUMN expressao TEXT NOT NULL DEFAULT 'neutre';
+  `,
 ]

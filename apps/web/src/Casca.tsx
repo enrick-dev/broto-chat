@@ -77,6 +77,21 @@ export function Casca({ caminho }: { caminho: string }) {
 
   const trabalhando = Object.values(execucoes).filter((e) => e.estado === 'rodando').length
   const pendentes = painel.aprovacoes.length
+  // o Broto do trilho resume o time: esperando seu ok, trabalhando, ou dormindo de madrugada
+  const rodando = Object.values(execucoes).some((x) => x.estado === 'rodando' || x.estado === 'na_fila')
+  const hora = new Date().getHours()
+  const estadoTime = pendentes
+    ? 'esperando'
+    : rodando
+      ? 'trabalhando'
+      : hora >= 23 || hora < 6
+        ? 'dormindo'
+        : 'parado'
+  const tituloTime = pendentes
+    ? `${pendentes} ${pendentes === 1 ? 'pedido espera' : 'pedidos esperam'} seu ok`
+    : rodando
+      ? 'O time está trabalhando'
+      : 'broto.chat'
   const ativo = rota.startsWith('/c/')
     ? 'conversa'
     : rota.startsWith('/a/') || rota === '/agentes' || rota === '/trabalho/agentes'
@@ -109,8 +124,9 @@ export function Casca({ caminho }: { caminho: string }) {
             ir('')
           }}
           aria-label="broto.chat"
+          title={tituloTime}
         >
-          <Broto cor="ouro" tamanho={30} />
+          <Broto cor="ouro" estado={estadoTime} tamanho={30} interativo seguir />
         </a>
         <ItemTrilho
           icone="inicio"
@@ -356,7 +372,7 @@ function Lista({
     return (
       <li key={a.id}>
         <button type="button" className={`item-lista ${sel ? 'sel' : ''}`} onClick={() => abreAgente(a.id)}>
-          <Broto cor={a.cor} estado={a.estado} tamanho={32} />
+          <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} agenteId={a.id} tamanho={32} />
           <span className="item-textos">
             <span className="item-nome">
               {a.nome}

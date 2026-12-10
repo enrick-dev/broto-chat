@@ -62,6 +62,7 @@ const paraAgente = (l: Linha): Agente => ({
   nome: s(l.nome),
   funcao: s(l.funcao),
   cor: s(l.cor),
+  expressao: s(l.expressao) || 'neutre',
   instrucoes: s(l.instrucoes),
   provedor: s(l.provedor) as Agente['provedor'],
   modelo: s(l.modelo),
@@ -387,13 +388,13 @@ export class Banco {
   criaAgente(
     workspaceId: Id,
     d: Pick<Agente, 'nome' | 'funcao' | 'cor' | 'instrucoes' | 'provedor' | 'modelo'> &
-      Partial<Pick<Agente, 'esforco' | 'acessos' | 'responsavelId' | 'reserva'>>,
+      Partial<Pick<Agente, 'expressao' | 'esforco' | 'acessos' | 'responsavelId' | 'reserva'>>,
   ): Agente {
     const id = novoId()
     const agora = Date.now()
     this.roda(
       `INSERT INTO agentes (id, workspace_id, nome, funcao, cor, instrucoes, provedor, modelo, esforco, acessos,
-        estado, estado_desde, responsavel_id, criado_em, reserva) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'parado', ?, ?, ?, ?)`,
+        estado, estado_desde, responsavel_id, criado_em, reserva, expressao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'parado', ?, ?, ?, ?, ?)`,
       id,
       workspaceId,
       d.nome.trim(),
@@ -408,6 +409,7 @@ export class Banco {
       d.responsavelId ?? null,
       agora,
       d.reserva ? JSON.stringify(d.reserva) : null,
+      d.expressao ?? 'neutre',
     )
     return this.agente(id) as Agente
   }
@@ -438,6 +440,7 @@ export class Banco {
       nome: 'nome',
       funcao: 'funcao',
       cor: 'cor',
+      expressao: 'expressao',
       instrucoes: 'instrucoes',
       provedor: 'provedor',
       modelo: 'modelo',

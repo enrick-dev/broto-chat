@@ -1,5 +1,6 @@
 import type { EstadoAgente } from '@broto/tipos'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { Broto } from './Broto'
 import { Icone } from './Icone'
 
 type Tipo = 'principal' | 'secundario' | 'fantasma' | 'perigo'
@@ -90,7 +91,13 @@ export function Vazio({
 }) {
   return (
     <div className="vazio">
-      <broto-pet state={estado === 'dormindo' ? 'dormindo' : 'idle'} size={96} color="ouro" />
+      <Broto
+        cor="ouro"
+        estado={estado === 'dormindo' ? 'dormindo' : 'parado'}
+        tamanho={96}
+        seguir
+        interativo
+      />
       <h2>{titulo}</h2>
       <p>{texto}</p>
       {children && <div className="linha">{children}</div>}

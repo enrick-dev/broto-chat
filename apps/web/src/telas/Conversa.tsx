@@ -17,6 +17,7 @@ export function Conversa({ id, thread }: { id: string; thread: string | null }) 
   const [participantes, setParticipantes] = useState<Participante[]>([])
   const [mensagens, setMensagens] = useState<Msg[] | null>(null)
   const [aprovacoes, setAprovacoes] = useState<Aprovacao[]>([])
+  const [digitando, setDigitando] = useState(false)
   const [lateral, setLateral] = useState(() => window.innerWidth > 1280)
   const [erro, setErro] = useState('')
   const fim = useRef<HTMLDivElement>(null)
@@ -103,7 +104,16 @@ export function Conversa({ id, thread }: { id: string; thread: string | null }) 
       <section className="conversa-principal">
         <header className="cabecalho">
           {agente ? (
-            <Broto cor={agente.cor} estado={agente.estado} tamanho={32} />
+            <Broto
+              cor={agente.cor}
+              estado={agente.estado}
+              tamanho={32}
+              agenteId={agente.id}
+              interativo
+              // enquanto você escreve, ele olha para o campo e presta atenção
+              expressao={digitando && agente.estado === 'parado' ? 'attentif' : agente.expressao}
+              olhar={digitando && agente.estado === 'parado' ? 'baixo' : undefined}
+            />
           ) : (
             <span className="icone-canal">
               <Icone nome="hash" tamanho={16} />
@@ -140,7 +150,20 @@ export function Conversa({ id, thread }: { id: string; thread: string | null }) 
           {mensagens.length === 0 && (
             <div className="conversa-vazia">
               {agente ? (
-                <Broto cor={agente.cor} estado="parado" tamanho={96} seguir />
+                <div className="vazio-broto">
+                  <span className="balao balao-cima">Oi! Sou {agente.nome}. No que posso ajudar?</span>
+                  <Broto
+                    cor={agente.cor}
+                    estado="parado"
+                    tamanho={96}
+                    seguir={!digitando}
+                    interativo
+                    agenteId={agente.id}
+                    expressao={digitando ? 'attentif' : agente.expressao}
+                    olhar={digitando ? 'baixo' : undefined}
+                    reacao="piscadinha"
+                  />
+                </div>
               ) : (
                 <Icone nome="hash" tamanho={40} />
               )}
@@ -172,6 +195,16 @@ export function Conversa({ id, thread }: { id: string; thread: string | null }) 
               />
             )
           })}
+          {agente && (agente.estado === 'pensando' || ativas.some((e) => e.estado === 'na_fila')) && (
+            <output className="digitando-agente" aria-label={`${agente.nome} está pensando`}>
+              <Broto cor={agente.cor} estado="pensando" tamanho={30} />
+              <span className="balao balao-pontos">
+                <i />
+                <i />
+                <i />
+              </span>
+            </output>
+          )}
           {agente && !mensagens.some((m) => m.autorTipo === 'pessoa') && !ativas.length && (
             <div className="sugestoes-inicio">
               <p className="discreto pequeno">Para começar</p>
@@ -207,7 +240,7 @@ export function Conversa({ id, thread }: { id: string; thread: string | null }) 
               const passo = e.passos.at(-1)
               return (
                 <div key={e.id} className="linha">
-                  {a && <Broto cor={a.cor} estado={a.estado} tamanho={20} />}
+                  {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={20} />}
                   <span>
                     <strong>{a?.nome}</strong>{' '}
                     {e.estado === 'na_fila'
@@ -232,6 +265,7 @@ export function Conversa({ id, thread }: { id: string; thread: string | null }) 
         <Composer
           para={nomeConversa}
           agente={agente}
+          onDigitando={setDigitando}
           envia={async (t) => {
             await api.envia(ws, id, t)
           }}
@@ -333,7 +367,7 @@ function PainelCanal({ conversa, participantes }: { conversa: Conv; participante
         <ul className="lista-simples">
           {agentes.map((a) => (
             <li key={a.id}>
-              <Broto cor={a.cor} estado={a.estado} tamanho={26} />
+              <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={26} />
               <span className="item-textos">
                 <span className="item-nome">{a.nome}</span>
                 <span className={`item-sub papel-texto-${ESTADO_INFO[a.estado].papel}`}>
@@ -360,7 +394,7 @@ function PainelCanal({ conversa, participantes }: { conversa: Conv; participante
                     setAdiciona(false)
                   }}
                 >
-                  <Broto cor={a.cor} tamanho={22} /> {a.nome}
+                  <Broto cor={a.cor} expressao={a.expressao} tamanho={22} /> {a.nome}
                 </button>
               </li>
             ))}
@@ -425,7 +459,15 @@ function PainelAgente({ agenteId }: { agenteId: string }) {
     <aside className="lateral" aria-label={`Painel de ${agente.nome}`}>
       <div className="lateral-rolagem">
         <div className="painel-agente-topo">
-          <Broto cor={agente.cor} estado={agente.estado} tamanho={88} seguir />
+          <Broto
+            cor={agente.cor}
+            estado={agente.estado}
+            expressao={agente.expressao}
+            agenteId={agente.id}
+            tamanho={88}
+            seguir
+            interativo
+          />
           <h2>{agente.nome}</h2>
           <p className={`papel-texto-${ESTADO_INFO[agente.estado].papel}`}>
             {agente.funcao || 'Agente'} · {ESTADO_INFO[agente.estado].texto}

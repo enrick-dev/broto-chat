@@ -315,7 +315,7 @@ export function ConectarApp({ app, fecha }: { app: string; fecha: () => void }) 
                         className={`pilula pilula-agente ${sel ? 'sel' : ''}`}
                         onClick={() => setQuem((q) => (sel ? q.filter((x) => x !== a.id) : [...q, a.id]))}
                       >
-                        <Broto cor={a.cor} tamanho={18} /> {a.nome}
+                        <Broto cor={a.cor} expressao={a.expressao} tamanho={18} /> {a.nome}
                       </button>
                     )
                   })}
@@ -351,7 +351,7 @@ function Resultado({ ligacao, fecha }: { ligacao: Ligacao; fecha: () => void }) 
       <div className="modal-corpo resultado-conexao">
         {c.estado === 'ligada' ? (
           <>
-            <Broto cor="vert" estado="respondeu" tamanho={72} />
+            <Broto cor="vert" estado="respondeu" tamanho={72} interativo />
             <h3>{c.nome} está ligado</h3>
             <p className="discreto">
               {c.ferramentas.length} {c.ferramentas.length === 1 ? 'ferramenta' : 'ferramentas'} para os
@@ -361,7 +361,7 @@ function Resultado({ ligacao, fecha }: { ligacao: Ligacao; fecha: () => void }) 
           </>
         ) : ligacao.entrar && c.estado !== 'erro' ? (
           <>
-            <Broto cor="ouro" estado="esperando" tamanho={72} />
+            <Broto cor="ouro" estado="esperando" tamanho={72} interativo />
             <h3>Falta entrar na sua conta</h3>
             <p className="discreto">
               Abrimos a página de entrada do {c.nome}. Se ela não abriu, use o botão.
@@ -372,7 +372,7 @@ function Resultado({ ligacao, fecha }: { ligacao: Ligacao; fecha: () => void }) 
           </>
         ) : (
           <>
-            <Broto cor="rose" estado="falhou" tamanho={72} />
+            <Broto cor="rose" estado="falhou" tamanho={72} interativo />
             <h3>Não consegui ligar</h3>
             <p className="erro-texto">{c.erro ?? 'Erro desconhecido.'}</p>
             <p className="discreto pequeno">

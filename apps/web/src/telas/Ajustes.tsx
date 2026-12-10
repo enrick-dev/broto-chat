@@ -504,7 +504,7 @@ function Uso() {
             return (
               <div key={u.agenteId} className="linha-ajuste">
                 <div className="linha">
-                  {a && <Broto cor={a.cor} tamanho={24} />}
+                  {a && <Broto cor={a.cor} expressao={a.expressao} tamanho={24} />}
                   <span className="item-textos">
                     <span className="item-nome">{a?.nome ?? 'Arquivado'}</span>
                     <span className="item-sub">

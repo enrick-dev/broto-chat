@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { api, type Provedores } from '../api'
 import { vai } from '../rota'
 import { useEstado } from '../store'
-import { Broto } from '../ui/Broto'
+import { Broto, EscolheExpressao, reage } from '../ui/Broto'
 import { Botao, BotaoIcone, Campo } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { MODELOS } from './modelos'
@@ -84,6 +84,7 @@ export function NovoAgente({
   )
   const [funcao, setFuncao] = useState(base?.funcao ?? '')
   const [cor, setCor] = useState<string>(base?.cor ?? 'ouro')
+  const [expressao, setExpressao] = useState('neutre')
   const [instrucoes, setInstrucoes] = useState(base?.instrucoes ?? '')
   const [provedor, setProvedor] = useState<Provedor>('demo')
   const [modeloIa, setModeloIa] = useState('demo')
@@ -141,6 +142,7 @@ export function NovoAgente({
         nome,
         funcao,
         cor,
+        expressao,
         instrucoes,
         provedor,
         modelo: modeloIa,
@@ -200,7 +202,15 @@ export function NovoAgente({
             </fieldset>
             <div className="novo-agente-prevista">
               <div className="previa-broto">
-                <Broto cor={cor} tamanho={150} seguir estado={ocupado ? 'pensando' : 'parado'} />
+                <Broto
+                  cor={cor}
+                  expressao={expressao}
+                  agenteId="previa-novo"
+                  tamanho={150}
+                  seguir
+                  interativo
+                  estado={ocupado ? 'pensando' : 'parado'}
+                />
                 <strong>{nome || 'Sem nome'}</strong>
                 <span className="discreto">{funcao || 'Função'}</span>
               </div>
@@ -245,12 +255,26 @@ export function NovoAgente({
                         aria-pressed={cor === c}
                         aria-label={c}
                         className={cor === c ? 'sel' : ''}
-                        onClick={() => setCor(c)}
+                        onClick={() => {
+                          setCor(c)
+                          reage('previa-novo', 'swirl')
+                        }}
                       >
                         <Broto cor={c} tamanho={30} />
                       </button>
                     ))}
                   </fieldset>
+                </div>
+                <div>
+                  <p className="campo-rotulo">Personalidade</p>
+                  <EscolheExpressao
+                    cor={cor}
+                    valor={expressao}
+                    muda={(e) => {
+                      setExpressao(e)
+                      reage('previa-novo', e)
+                    }}
+                  />
                 </div>
                 <div className="grade-2">
                   <Campo rotulo="Cérebro">
