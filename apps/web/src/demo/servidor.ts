@@ -139,7 +139,7 @@ const pessoas: PessoaD[] = [
   },
   {
     id: 'p-julia',
-    nome: 'Júlia Reis',
+    nome: 'Júseiva Reis',
     email: 'julia@broto.chat',
     cargo: 'membro',
     cargos: ['ct-vendas'],
@@ -1483,7 +1483,7 @@ function planeja(e: Execucao, a: Agente): Plano {
           execucaoId: e.id,
           conversaId: e.conversaId,
           titulo: 'Organizar o acesso do financeiro',
-          porque: `Ninguém além de você vê os gastos. Um cargo Financeiro resolve; convido ${email} e dou o cargo de líder à Júlia, que já aprova o trabalho de vendas.`,
+          porque: `Ninguém além de você vê os gastos. Um cargo Financeiro resolve; convido ${email} e dou o cargo de líder à Júseiva, que já aprova o trabalho de vendas.`,
           itens: [
             {
               tipo: 'criar_cargo',
@@ -1516,7 +1516,7 @@ function planeja(e: Execucao, a: Agente): Plano {
         avisa({ tipo: 'proposta', proposta: pr })
         return {
           texto:
-            'Montei uma proposta: um cargo Financeiro, o convite e mais acesso para a Júlia. Nada muda até você aplicar, e tudo fica no histórico para desfazer.',
+            'Montei uma proposta: um cargo Financeiro, o convite e mais acesso para a Júseiva. Nada muda até você aplicar, e tudo fica no histórico para desfazer.',
           partes: [{ tipo: 'proposta', propostaId: pr.id }],
         }
       },
@@ -2057,9 +2057,9 @@ function aplicaSupervisorDemo(s: Setor, antes: string | null) {
 
 function semeia() {
   const t0 = agora()
-  const lia = criaAgente(
+  const seiva = criaAgente(
     {
-      nome: 'Lia',
+      nome: 'Seiva',
       funcao: 'Braço direito',
       cor: 'ouro',
       expressao: 'heureux',
@@ -2142,7 +2142,7 @@ function semeia() {
     t0 - 6 * DIA,
   )
 
-  ws.ajustes.principalId = lia.id
+  ws.ajustes.principalId = seiva.id
 
   // a equipe: dois setores, cada um com quem cuida, e a hierarquia dos agentes
   const setorProduto = criaSetorDemo('Produto', 'violet', eu.id, t0 - 25 * DIA)
@@ -2153,7 +2153,7 @@ function semeia() {
   for (const a of [rui, max]) a.setorId = operacoes.id
   bia.respondeA = teo.id
   ana.respondeA = teo.id
-  teo.respondeA = lia.id
+  teo.respondeA = seiva.id
   max.respondeA = rui.id
   rui.responsavelId = 'p-marina'
   rui.criadoPor = 'p-marina'
@@ -2164,7 +2164,7 @@ function semeia() {
   max.quemFala = { todos: false, cargos: ['ct-vendas'], pessoas: [] }
 
   // autonomia: o workspace equilibrado; Operações autônoma (dinheiro e mensagens seguem pedindo
-  // ok, pela regra do workspace); Ana ainda cuidadosa; Lia liberada até o fim do dia; Max nunca apaga
+  // ok, pela regra do workspace); Ana ainda cuidadosa; Seiva liberada até o fim do dia; Max nunca apaga
   ws.ajustes.autonomia = {
     modo: 'arriscado',
     teto: 'autonomo',
@@ -2177,7 +2177,7 @@ function semeia() {
   }
   operacoes.autonomia = { modo: 'autonomo', regras: [], temporario: null }
 
-  // quem vê o quê: membros veem os próprios setores; Júlia, de vendas, só os agentes dela
+  // quem vê o quê: membros veem os próprios setores; Júseiva, de vendas, só os agentes dela
   ws.ajustes.visibilidade = 'setores'
   ws.ajustes.sso = {
     ...SSO_PADRAO,
@@ -2198,7 +2198,7 @@ function semeia() {
   ana.autonomia = { modo: 'escrita', regras: [], temporario: null }
   const fimDoDia = new Date()
   fimDoDia.setHours(23, 59, 0, 0)
-  lia.autonomia = { modo: null, regras: [], temporario: { modo: 'autonomo', ate: fimDoDia.getTime() } }
+  seiva.autonomia = { modo: null, regras: [], temporario: { modo: 'autonomo', ate: fimDoDia.getTime() } }
   max.autonomia = { modo: null, regras: [{ alvo: 'cat:apagar', decisao: 'negar' }], temporario: null }
 
   // máquinas: o próprio servidor e um notebook conectado
@@ -2206,7 +2206,7 @@ function semeia() {
   const notebook = criaMaquinaDemo('Notebook do Enrick', 'conectada', true, t0 - 9 * DIA)
   teo.maquinaId = notebook.id
   ana.maquinaId = doServidor.id
-  lia.maquinaId = doServidor.id
+  seiva.maquinaId = doServidor.id
   criaItemCofreDemo(
     {
       tipo: 'chave',
@@ -2236,9 +2236,9 @@ function semeia() {
   rui.reserva = { provedor: 'anthropic', modelo: 'claude-haiku-5-5' }
 
   // memória: o que cada um já sabe
-  criaMemoria(lia, 'Enrick prefere respostas curtas, em tópicos', 'pessoa', t0 - 30 * DIA)
-  criaMemoria(lia, 'O beta fecha na sexta; prioridade é aprovação e celular', 'agente', t0 - 2 * DIA)
-  criaMemoria(lia, 'Caio cuida do contrato com a Acme', 'agente', t0 - 26 * HORA)
+  criaMemoria(seiva, 'Enrick prefere respostas curtas, em tópicos', 'pessoa', t0 - 30 * DIA)
+  criaMemoria(seiva, 'O beta fecha na sexta; prioridade é aprovação e celular', 'agente', t0 - 2 * DIA)
+  criaMemoria(seiva, 'Caio cuida do contrato com a Acme', 'agente', t0 - 26 * HORA)
   criaMemoria(teo, 'Nunca fazer push sem pedir', 'pessoa', t0 - 34 * DIA)
   criaMemoria(teo, 'Os testes rodam com bun test, na raiz do projeto', 'agente', t0 - 20 * DIA)
   criaMemoria(teo, 'Ouro é só para "precisa de você"; botão principal é neutro', 'agente', t0 - 3 * DIA)
@@ -2253,7 +2253,7 @@ function semeia() {
   }
   criaPagina(
     'Como o time trabalha',
-    '# Como o time trabalha\n\nO **broto.chat** junta pessoas e agentes nas mesmas conversas.\n\n## Quem faz o quê\n\n- **Lia** é o braço direito: organiza a semana e responde "o que há de novo"\n- **Teo** cuida do código e dos testes\n- **Ana** pesquisa e sempre cita a fonte\n- **Rui** acompanha custos e boletos\n- **Bia** testa no celular antes de cada entrega\n\n## Combinados\n\n- Pedidos que mexem fora do computador do agente pedem o seu ok\n- Toda entrega vai para a Biblioteca, com o arquivo e quem fez\n- Antes de perguntar, o agente lê esta wiki\n\nVeja também [[guia-de-estilo]] e [[deploy-do-beta]].',
+    '# Como o time trabalha\n\nO **broto.chat** junta pessoas e agentes nas mesmas conversas.\n\n## Quem faz o quê\n\n- **Seiva** é o braço direito: organiza a semana e responde "o que há de novo"\n- **Teo** cuida do código e dos testes\n- **Ana** pesquisa e sempre cita a fonte\n- **Rui** acompanha custos e boletos\n- **Bia** testa no celular antes de cada entrega\n\n## Combinados\n\n- Pedidos que mexem fora do computador do agente pedem o seu ok\n- Toda entrega vai para a Biblioteca, com o arquivo e quem fez\n- Antes de perguntar, o agente lê esta wiki\n\nVeja também [[guia-de-estilo]] e [[deploy-do-beta]].',
     { tipo: 'pessoa', id: eu.id },
     {
       fixada: true,
@@ -2302,8 +2302,8 @@ function semeia() {
   )
   criaPagina(
     'Clientes',
-    '# Clientes\n\n- **Estúdio Norte**: fala com a Lia; prefere resumo às segundas\n- **Caio (contrato)**: retorno marcado; revisar cláusula de renovação\n- **Padaria Flor**: orçamento com o Rui, em reais\n\nAtualizada pela Lia a partir das conversas. Detalhes de cada um em [[como-o-time-trabalha]].',
-    { tipo: 'agente', id: lia.id },
+    '# Clientes\n\n- **Estúdio Norte**: fala com a Seiva; prefere resumo às segundas\n- **Caio (contrato)**: retorno marcado; revisar cláusula de renovação\n- **Padaria Flor**: orçamento com o Rui, em reais\n\nAtualizada pela Seiva a partir das conversas. Detalhes de cada um em [[como-o-time-trabalha]].',
+    { tipo: 'agente', id: seiva.id },
     {
       tipo: 'cliente',
       resumo: 'Estúdio Norte, Padaria Flor e o contrato do Caio: o que combinamos',
@@ -2376,7 +2376,7 @@ function semeia() {
   criaPagina(
     'Entrega',
     '## Significado\n\nUm arquivo que um agente terminou e deixou na Biblioteca.\n\n## Exemplo\n\n"A Ana fez a entrega do radar de concorrentes."',
-    { tipo: 'agente', id: lia.id },
+    { tipo: 'agente', id: seiva.id },
     {
       tipo: 'glossario',
       resumo: 'Arquivo pronto que um agente deixa na Biblioteca',
@@ -2433,10 +2433,10 @@ function semeia() {
     erro: 'Entre na sua conta para ligar esta conexão.',
     ferramentas: [],
   })
-  for (const ag of [lia, teo, ana, rui, bia, max]) {
+  for (const ag of [seiva, teo, ana, rui, bia, max]) {
     ag.acessos[`app:${slack.id}`] = 'escrever'
     ag.acessos[`app:${notion.id}`] = ag === rui ? 'ler' : 'escrever'
-    if (ag === teo || ag === bia || ag === lia)
+    if (ag === teo || ag === bia || ag === seiva)
       ag.acessos[`app:${github.id}`] = ag === bia ? 'ler' : 'escrever'
   }
 
@@ -2444,7 +2444,7 @@ function semeia() {
   const geral = criaConversa(
     'canal',
     'geral',
-    [...todos, ...[lia, rui].map((a) => ({ tipo: 'agente' as const, id: a.id }))],
+    [...todos, ...[seiva, rui].map((a) => ({ tipo: 'agente' as const, id: a.id }))],
     {
       descricao: 'Todo mundo do time',
       criadoEm: t0 - 40 * DIA,
@@ -2453,7 +2453,7 @@ function semeia() {
   const produto = criaConversa(
     'canal',
     'produto',
-    [...todos, ...[lia, teo, ana, bia].map((a) => ({ tipo: 'agente' as const, id: a.id }))],
+    [...todos, ...[seiva, teo, ana, bia].map((a) => ({ tipo: 'agente' as const, id: a.id }))],
     { descricao: 'Decisões do produto e do design', criadoEm: t0 - 30 * DIA },
   )
   const lancamento = criaConversa(
@@ -2540,7 +2540,7 @@ function semeia() {
     ['Proposta Acme', 'Lista de contatos do beta'],
   ]
   for (let d = 0; d < 7; d++) {
-    for (const [i, a] of [lia, teo, ana, rui, bia, max].entries()) {
+    for (const [i, a] of [seiva, teo, ana, rui, bia, max].entries()) {
       const vezes = [3, 4, 2, 1, 2, 1][i] ?? 1
       for (let k = 0; k < vezes; k++) {
         if (a === max && d < 2) continue
@@ -2565,9 +2565,9 @@ function semeia() {
   }
   // quem pediu ajuda a quem hoje (as linhas tracejadas do mapa)
   for (const [de, para, vezes] of [
-    [lia, teo, 2],
+    [seiva, teo, 2],
     [teo, bia, 3],
-    [ana, lia, 1],
+    [ana, seiva, 1],
     [max, rui, 1],
   ] as const)
     for (let i = 0; i < vezes; i++)
@@ -2590,7 +2590,7 @@ function semeia() {
     rui,
     'custos-semana.md',
     'Custos de IA da semana',
-    '# Custos de IA da semana\n\nRui · sexta\n\n| Agente | Execuções | Custo |\n|---|---|---|\n| Teo | 28 | R$ 41,20 |\n| Lia | 21 | R$ 18,90 |\n| Ana | 14 | R$ 33,10 |\n| Bia | 14 | R$ 6,40 |\n| Rui | 7 | R$ 0,00 (Ollama) |\n\nTotal: R$ 99,60, 12% abaixo da semana passada.\n\n## Onde economizar\n\n- Ana usa o modelo maior até em buscas simples\n- Teo roda o build completo a cada teste\n',
+    '# Custos de IA da semana\n\nRui · sexta\n\n| Agente | Execuções | Custo |\n|---|---|---|\n| Teo | 28 | R$ 41,20 |\n| Seiva | 21 | R$ 18,90 |\n| Ana | 14 | R$ 33,10 |\n| Bia | 14 | R$ 6,40 |\n| Rui | 7 | R$ 0,00 (Ollama) |\n\nTotal: R$ 99,60, 12% abaixo da semana passada.\n\n## Onde economizar\n\n- Ana usa o modelo maior até em buscas simples\n- Teo roda o build completo a cada teste\n',
     null,
   )
   custos.criadoEm = t0 - 1 * DIA - 5 * HORA
@@ -2626,7 +2626,7 @@ function semeia() {
       6,
     ],
     [
-      lia,
+      seiva,
       'atas/reuniao-produto.md',
       'Ata da reunião de produto',
       '# Ata\n\nDecidimos fechar o beta na sexta.\n',
@@ -2675,8 +2675,8 @@ function semeia() {
       ],
     },
   )
-  const fio = m(geral.id, caio, '@Lia consegue juntar as decisões da reunião de ontem numa ata?', 5 * HORA)
-  m(geral.id, lia, 'Claro. Escrevi a ata com as 4 decisões e os responsáveis.', 5 * HORA - 2 * MIN, {
+  const fio = m(geral.id, caio, '@Seiva consegue juntar as decisões da reunião de ontem numa ata?', 5 * HORA)
+  m(geral.id, seiva, 'Claro. Escrevi a ata com as 4 decisões e os responsáveis.', 5 * HORA - 2 * MIN, {
     threadId: fio.id,
     partes: [
       passos(
@@ -2688,7 +2688,7 @@ function semeia() {
     ],
   })
   m(geral.id, caio, 'Perfeito, valeu!', 5 * HORA - 6 * MIN, { threadId: fio.id })
-  disco(lia.id).set(
+  disco(seiva.id).set(
     'ata-reuniao.md',
     '# Ata da reunião\n\n## Decisões\n\n- Beta fecha na sexta\n- Ouro só para "precisa de você"\n- Celular entra no beta\n- Convites ficam para depois\n',
   )
@@ -2808,14 +2808,14 @@ function semeia() {
   )
   m(produto.id, teo, 'Perfeito, a Bia confirmou. Pode subir a 0.9.3.', 6 * HORA - 5 * MIN)
   const d2 = pede(
-    lia,
+    seiva,
     rui,
     'Somar o gasto de IA da semana por agente e apontar quem passou do teto',
     25 * MIN,
     { estado: 'trabalhando', prazoEm: t0 + 20 * MIN, atualizadoEm: t0 - 2 * MIN },
     geral.id,
   )
-  m(geral.id, lia, 'Pedi ao Rui o gasto da semana; trago o resumo assim que ele responder.', 25 * MIN, {
+  m(geral.id, seiva, 'Pedi ao Rui o gasto da semana; trago o resumo assim que ele responder.', 25 * MIN, {
     partes: [{ tipo: 'delegacao', delegacaoId: d2.id }],
   })
   pede(
@@ -2827,7 +2827,7 @@ function semeia() {
     lancamento.id,
   )
   pede(
-    lia,
+    seiva,
     teo,
     'Resumir o que mudou no motor esta semana para a ata',
     1 * DIA,
@@ -2860,12 +2860,12 @@ function semeia() {
   )
 
   // diretas
-  const dLia = direta(lia)
+  const dLia = direta(seiva)
   dLia.criadoEm = t0 - 40 * DIA
   m(
     dLia.id,
-    lia,
-    `Oi, Enrick! Eu sou a Lia. Posso escrever documentos, organizar tarefas, marcar retornos e chamar outros agentes. Por onde começamos?`,
+    seiva,
+    `Oi, Enrick! Eu sou a Seiva. Posso escrever documentos, organizar tarefas, marcar retornos e chamar outros agentes. Por onde começamos?`,
     40 * DIA,
   )
   // o braço direito: já mudou algo a pedido (com desfazer) e tem uma proposta esperando
@@ -2873,14 +2873,14 @@ function semeia() {
   {
     const mu = aplicaDemo(
       { tipo: 'alterar_agente', agenteId: max.id, dados: { autonomia: { modo: 'automatico' } } },
-      { tipo: 'agente', id: lia.id },
+      { tipo: 'agente', id: seiva.id },
       null,
       'pedia ok para cada e-mail; o verificador barra o que fugir do pedido',
     )
     mu.criadoEm = t0 - 3 * HORA + MIN
     m(
       dLia.id,
-      lia,
+      seiva,
       'Pronto: o Max agora está no modo automático. Se não gostar, dá para desfazer aqui mesmo.',
       3 * HORA - MIN,
       {
@@ -2903,7 +2903,7 @@ function semeia() {
     const pr: Proposta = {
       id: novoId('pr'),
       workspaceId: ws.id,
-      agenteId: lia.id,
+      agenteId: seiva.id,
       execucaoId: null,
       conversaId: dLia.id,
       titulo: 'Baixar o custo do Rui',
@@ -2932,7 +2932,7 @@ function semeia() {
       criadoEm: t0 - 48 * MIN,
     }
     propostasDemo.unshift(pr)
-    m(dLia.id, lia, 'Montei uma proposta com duas mudanças. Nada muda até você aplicar.', 48 * MIN, {
+    m(dLia.id, seiva, 'Montei uma proposta com duas mudanças. Nada muda até você aplicar.', 48 * MIN, {
       partes: [
         passos(50 * MIN, 'Vi o gasto do Rui no mês', 'Li as rotinas e o modelo dele'),
         { tipo: 'proposta', propostaId: pr.id },
@@ -2940,20 +2940,20 @@ function semeia() {
     })
   }
   m(dLia.id, eu, 'Me lembre amanhã de revisar o contrato com o Caio', 26 * HORA)
-  m(dLia.id, lia, 'Combinado. Volto amanhã às 09:00.', 26 * HORA - MIN, {
+  m(dLia.id, seiva, 'Combinado. Volto amanhã às 09:00.', 26 * HORA - MIN, {
     partes: [passos(26 * HORA, 'Marquei um retorno')],
   })
   const plano = criaEntrega(
-    lia,
+    seiva,
     'plano-da-semana.md',
     'Plano da semana',
-    documento('Plano da semana', 'Organize a semana do beta', lia),
+    documento('Plano da semana', 'Organize a semana do beta', seiva),
     null,
   )
   plano.criadoEm = t0 - 3 * HORA
   plano.fixada = true
   m(dLia.id, eu, 'Organize a semana do beta num plano', 3 * HORA + 2 * MIN)
-  m(dLia.id, lia, 'Pronto. O plano está aqui embaixo, com o que já mudou e os próximos passos.', 3 * HORA, {
+  m(dLia.id, seiva, 'Pronto. O plano está aqui embaixo, com o que já mudou e os próximos passos.', 3 * HORA, {
     partes: [
       passos(
         3 * HORA,
@@ -2973,7 +2973,7 @@ function semeia() {
   const memoBeta = memorias.find((x) => x.texto.startsWith('O beta fecha'))
   m(dLia.id, eu, 'Lembre que o beta fecha na sexta e a prioridade é aprovação e celular', 2 * DIA + 5 * MIN)
   if (memoBeta)
-    m(dLia.id, lia, 'Anotado. Vou lembrar disso nas próximas conversas.', 2 * DIA, {
+    m(dLia.id, seiva, 'Anotado. Vou lembrar disso nas próximas conversas.', 2 * DIA, {
       partes: [
         passos(2 * DIA, 'Guardar na memória'),
         { tipo: 'memoria', memoriaId: memoBeta.id, texto: memoBeta.texto },
@@ -3103,8 +3103,8 @@ function semeia() {
   tf('Comparar preços dos concorrentes', 'fazendo', ana, 15 * MIN)
   tf('Relatório de custos de outubro', 'revisao', rui, 3 * DIA)
   tf('Testar a tela de rotinas no celular', 'a_fazer', bia, 5 * HORA)
-  tf('Ata da reunião de produto', 'feita', lia, 5 * HORA)
-  tf('Plano da semana do beta', 'revisao', lia, 3 * HORA)
+  tf('Ata da reunião de produto', 'feita', seiva, 5 * HORA)
+  tf('Plano da semana do beta', 'revisao', seiva, 3 * HORA)
 
   // rotinas
   const rt = (
@@ -3120,7 +3120,7 @@ function semeia() {
     return r
   }
   rt(
-    lia,
+    seiva,
     'Resumo da manhã',
     '30 8 * * 1-5',
     'Resuma o que andou desde ontem e o que precisa de mim hoje.',
@@ -3173,7 +3173,7 @@ function semeia() {
   })
   // um retorno que dispara durante a visita
   criaRotina({
-    agenteId: lia.id,
+    agenteId: seiva.id,
     nome: 'Retorno: conferir se o Caio respondeu sobre o contrato',
     quando: 'uma vez',
     instrucao: 'Confira se o Caio respondeu sobre o contrato',

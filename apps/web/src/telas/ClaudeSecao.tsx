@@ -107,7 +107,7 @@ export function ClaudeSecao() {
             )}
           </li>
           <li>
-            Peça ao Claude algo como <em>"veja como está o meu time no broto.chat e teste a Lia"</em>.
+            Peça ao Claude algo como <em>"veja como está o meu time no broto.chat e teste a Seiva"</em>.
           </li>
         </ol>
         <p className="discreto pequeno">
