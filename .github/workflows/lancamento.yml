@@ -4,6 +4,7 @@ name: lançamento
 on:
   push:
     tags: ['v*']
+  workflow_dispatch: # teste de fumaça: empacota tudo sem publicar
 
 permissions:
   contents: write
@@ -33,7 +34,8 @@ jobs:
             apps/desktop/build/*.tar.gz
 
   mac:
-    runs-on: macos-14
+    runs-on: macos-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
@@ -49,15 +51,34 @@ jobs:
           name: mac
           path: apps/desktop/build/*.zip
 
+  # Servidor, Linux e Windows saem mesmo que o job do Mac falhe.
   publica:
-    needs: [servidor-e-pc, mac]
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [servidor-e-pc]
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: servidor-e-pc
+          path: arquivos
+      - run: cd arquivos && sha256sum * > SHA256SUMS
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" arquivos/* --repo "${GITHUB_REPOSITORY}" --title "broto.chat ${GITHUB_REF_NAME}" --generate-notes
+
+  # Os zips do Mac entram depois, se o job do Mac deu certo, e o SHA256SUMS é refeito.
+  publica-mac:
+    if: startsWith(github.ref, 'refs/tags/v') && needs.mac.result == 'success'
+    needs: [publica, mac]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: arquivos
           merge-multiple: true
-      - run: cd arquivos && sha256sum * > SHA256SUMS
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" arquivos/* --repo "${GITHUB_REPOSITORY}" --title "broto.chat ${GITHUB_REF_NAME}" --generate-notes
+      - run: |
+          cd arquivos
+          ls *.zip *.tar.gz 2>/dev/null | xargs sha256sum > SHA256SUMS
+          gh release upload "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --clobber *.zip SHA256SUMS
