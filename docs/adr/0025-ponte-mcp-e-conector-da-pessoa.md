@@ -9,7 +9,7 @@ Duas portas MCP (HTTP, JSON-RPC, sem fluxo SSE) expõem as ferramentas do broto.
 de fora. Ambas dão poder real (criar agentes, mexer no cofre, mandar trabalho a colegas) e nasceram
 sem registro de decisão:
 
-- O Claude Code, quando é o cérebro de um agente ([ADR 0004](0004-provedores-de-ia.md) e seguintes),
+- O Claude Code, quando é o cérebro de um agente ([ADR 0005](0005-motor-de-agentes.md)),
   roda como programa próprio e precisa chamar as ferramentas do broto.
 - A pessoa quer usar o broto.chat de dentro do claude.ai, que só aceita um endereço de conector e
   não deixa pôr cabeçalho.
