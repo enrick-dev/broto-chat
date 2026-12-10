@@ -1,8 +1,9 @@
-import type { Agente, Setor } from '@broto/tipos'
+import { type Agente, nomeModo, type PoliticaAutonomia, resumoPolitica, type Setor } from '@broto/tipos'
 import { type DragEvent, useEffect, useState } from 'react'
 import { api, type RotinaD } from '../../api'
 import { vai } from '../../rota'
 import { ouveAvisos, useEstado } from '../../store'
+import { Efeito, EscolheModo, Regras, Temporario } from '../../ui/Autonomia'
 import { avisa, avisaErro } from '../../ui/Avisos'
 import { Broto } from '../../ui/Broto'
 import { Botao, COR_HEX } from '../../ui/base'
@@ -159,6 +160,7 @@ function CartaoSetor({
   const [edita, setEdita] = useState(false)
   const [apaga, setApaga] = useState(false)
   const [todasRotinas, setTodasRotinas] = useState(false)
+  const [autonomia, setAutonomia] = useState(false)
   if (!painel) return null
   const organiza = painel.permissoes.includes('equipe.organizar')
   const lidera = s.responsavelId === eu || s.substitutoId === eu
@@ -314,6 +316,25 @@ function CartaoSetor({
           </dd>
         </div>
         <div className="campo-largo">
+          <dt>
+            Autonomia
+            <span
+              className="dica-mini"
+              data-dica="Quanto os agentes do setor fazem sem pedir ok. Um agente com modo próprio vence o do setor."
+            >
+              <Icone nome="ajuda" tamanho={12} />
+            </span>
+          </dt>
+          <dd className="linha">
+            <span>{resumoPolitica(s.autonomia)}</span>
+            {painel.permissoes.includes('autonomia.gerenciar') ? (
+              <button type="button" className="link-botao pequeno" onClick={() => setAutonomia(true)}>
+                Ajustar
+              </button>
+            ) : null}
+          </dd>
+        </div>
+        <div className="campo-largo">
           <dt>Agentes</dt>
           <dd className="chips">
             {agentes.length ? (
@@ -425,6 +446,7 @@ function CartaoSetor({
         </footer>
       )}
       {edita && <EditaSetor setor={s} fecha={() => setEdita(false)} />}
+      {autonomia && <AutonomiaSetor setor={s} fecha={() => setAutonomia(false)} />}
       {apaga && (
         <Confirma
           titulo={`Excluir o setor ${s.nome}?`}
@@ -524,6 +546,71 @@ function EditaSetor({ setor: s, fecha }: { setor: Setor; fecha: () => void }) {
           <EscolheCor cor={cor} muda={setCor} />
         </div>
       </form>
+    </Modal>
+  )
+}
+
+/** Autonomia do setor: o modo (ou herdar do workspace), liberar por um tempo e as regras. */
+function AutonomiaSetor({ setor: s, fecha }: { setor: Setor; fecha: () => void }) {
+  const painel = useEstado((e) => e.painel)
+  const ws = useEstado((e) => e.ws) as string
+  const [pol, setPol] = useState<PoliticaAutonomia>(s.autonomia)
+  const [salvando, setSalvando] = useState(false)
+  if (!painel) return null
+  const wsPol = painel.workspace.ajustes.autonomia
+  const n = painel.agentes.filter((a) => a.setorId === s.id).length
+  const salva = async () => {
+    setSalvando(true)
+    try {
+      await api.mudaSetor(ws, s.id, { autonomia: pol })
+      avisa(`Autonomia de ${s.nome}: ${resumoPolitica(pol)}.`, {
+        desfazer: () => api.mudaSetor(ws, s.id, { autonomia: s.autonomia }).then(() => {}),
+      })
+      fecha()
+    } catch (e) {
+      avisaErro(e)
+    } finally {
+      setSalvando(false)
+    }
+  }
+  return (
+    <Modal
+      titulo={`Autonomia de ${s.nome}`}
+      texto={`Vale para os ${n} ${n === 1 ? 'agente' : 'agentes'} do setor que não têm modo próprio. Teto do workspace: ${nomeModo(wsPol.teto).toLowerCase()}.`}
+      largura="largo"
+      fecha={fecha}
+      rodape={
+        <>
+          <Botao tipo="fantasma" onClick={fecha}>
+            Cancelar
+          </Botao>
+          <Botao tipo="principal" disabled={salvando} onClick={salva}>
+            Salvar
+          </Botao>
+        </>
+      }
+    >
+      <EscolheModo
+        valor={pol.modo}
+        herdado={{ modo: wsPol.modo, de: 'do workspace' }}
+        teto={wsPol.teto}
+        muda={(m) => setPol({ ...pol, modo: m })}
+      />
+      <Temporario politica={pol} teto={wsPol.teto} muda={setPol} />
+      <Regras politica={pol} herdadas={wsPol.regras.map((r) => ({ ...r, de: 'Workspace' }))} muda={setPol} />
+      <p className="secao-titulo">EFEITO PARA UM AGENTE DO SETOR</p>
+      <Efeito
+        compacto
+        camadas={{
+          workspace: wsPol,
+          setor: { nome: s.nome, politica: pol },
+          agente: {
+            nome: 'agente',
+            politica: { modo: null, regras: [], temporario: null },
+            sempreAprovado: [],
+          },
+        }}
+      />
     </Modal>
   )
 }

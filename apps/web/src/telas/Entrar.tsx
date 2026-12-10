@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { api, ErroApi } from '../api'
 import { vai } from '../rota'
 import { muda } from '../store'
@@ -28,8 +28,35 @@ export function Entrar({
   const [pedeCodigo, setPedeCodigo] = useState(false)
   const [senha, setSenha] = useState('')
   const [workspace, setWorkspace] = useState('')
-  const [erro, setErro] = useState('')
+  // o provedor de SSO devolve aqui com ?erro= quando algo falha
+  const [erro, setErro] = useState(() => {
+    try {
+      return new URLSearchParams(location.search).get('erro') ?? ''
+    } catch {
+      return ''
+    }
+  })
   const [ocupado, setOcupado] = useState(false)
+  const [sso, setSso] = useState<{ id: string; nome: string; exigir: boolean }[]>([])
+
+  // e-mail de uma empresa com SSO: oferece o login da empresa (e esconde a senha se for o único)
+  useEffect(() => {
+    if (modo !== 'entrar' || !/@[^@\s]+\.[a-z]{2,}$/i.test(email)) {
+      setSso([])
+      return
+    }
+    const t = setTimeout(() => {
+      api
+        .ssoDescobre(email)
+        .then(setSso)
+        .catch(() => setSso([]))
+    }, 350)
+    return () => clearTimeout(t)
+  }, [email, modo])
+  const soSso = sso.some((x) => x.exigir)
+  const entraSso = (id: string) => {
+    location.href = `/api/sso/${id}/inicio?email=${encodeURIComponent(email)}`
+  }
   // o Broto acompanha o formulário: olha o campo, desvia o olhar da senha, fica triste com erro
   const [foco, setFoco] = useState<'texto' | 'senha' | null>(null)
   const largo = typeof matchMedia === 'function' && matchMedia('(min-width: 64rem)').matches
@@ -151,17 +178,30 @@ export function Entrar({
             {...ondeFoco('texto')}
           />
         </Campo>
-        <Campo rotulo="Senha" {...(modo === 'cadastro' ? { dica: 'Pelo menos 8 caracteres.' } : {})}>
-          <input
-            type="password"
-            value={senha}
-            onChange={(e) => setSenha(e.target.value)}
-            required
-            minLength={modo === 'cadastro' ? 8 : 1}
-            autoComplete={modo === 'entrar' ? 'current-password' : 'new-password'}
-            {...ondeFoco('senha')}
-          />
-        </Campo>
+        {modo === 'entrar' &&
+          sso.map((w) => (
+            <Botao
+              key={w.id}
+              tipo={soSso ? 'principal' : 'secundario'}
+              icone="cadeado"
+              onClick={() => entraSso(w.id)}
+            >
+              Entrar com o login de {w.nome}
+            </Botao>
+          ))}
+        {!soSso && (
+          <Campo rotulo="Senha" {...(modo === 'cadastro' ? { dica: 'Pelo menos 8 caracteres.' } : {})}>
+            <input
+              type="password"
+              value={senha}
+              onChange={(e) => setSenha(e.target.value)}
+              required
+              minLength={modo === 'cadastro' ? 8 : 1}
+              autoComplete={modo === 'entrar' ? 'current-password' : 'new-password'}
+              {...ondeFoco('senha')}
+            />
+          </Campo>
+        )}
         {pedeCodigo && modo === 'entrar' && (
           <Campo rotulo="Código do app autenticador" dica="Os 6 números que aparecem no app agora.">
             <input
@@ -191,9 +231,11 @@ export function Entrar({
             {erro}
           </p>
         )}
-        <Botao tipo="principal" type="submit" disabled={ocupado}>
-          {modo === 'entrar' ? 'Entrar' : 'Criar e entrar'}
-        </Botao>
+        {!soSso && (
+          <Botao tipo="principal" type="submit" disabled={ocupado}>
+            {modo === 'entrar' ? 'Entrar' : 'Criar e entrar'}
+          </Botao>
+        )}
         <button
           type="button"
           className="link-botao"

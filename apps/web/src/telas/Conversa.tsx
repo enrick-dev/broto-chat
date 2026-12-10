@@ -165,6 +165,9 @@ export function Conversa({
   if (!conversa || !mensagens || !painel) return <div className="carregando" aria-busy="true" />
 
   const canal = conversa.tipo === 'canal'
+  // numa direta em que outro agente respondeu (um pedido entre agentes), cada um aparece com o nome
+  const variasVozes =
+    canal || new Set(mensagens.filter((x) => x.autorTipo === 'agente').map((x) => x.autorId)).size > 1
   const ctx = meuContexto(painel, eu)
   const podeCanal = (acao: 'enviar' | 'chamar') =>
     !canal || podeNoCanal(acao, eu, ctx, conversa.permissoes ?? []).pode
@@ -331,7 +334,7 @@ export function Conversa({
                 <Bolha
                   m={m}
                   aprovacoes={aprovacoes}
-                  canal={canal}
+                  canal={variasVozes}
                   agrupada={!sep && junta(m, ant)}
                   comoFizAberto={comoFiz}
                   abreThread={(t) => vai(`/w/${ws}/c/${id}/t/${t}`)}
@@ -399,7 +402,7 @@ export function Conversa({
           conversaId={id}
           threadId={thread}
           aprovacoes={aprovacoes}
-          canal={canal}
+          canal={variasVozes}
           fecha={() => vai(`/w/${ws}/c/${id}`)}
         />
       ) : painelAberto ? (

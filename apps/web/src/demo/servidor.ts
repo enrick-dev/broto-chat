@@ -11,11 +11,16 @@ import {
   type Conexao,
   type Conversa,
   type Convite,
+  categoriaDe,
   confereSensivel,
   criaCiclo,
   custo,
+  DELEGACAO_ABERTA,
+  type Delegacao,
+  decide as decideAutonomia,
   deMarkdown,
   type Entrega,
+  type Escopo,
   type EstadoTela,
   type Evento,
   type Execucao,
@@ -35,6 +40,7 @@ import {
   type Parte,
   type Participante,
   type Passo,
+  POLITICA_VAZIA,
   PREFERENCIAS_PADRAO,
   PROVEDORES,
   type Preferencias,
@@ -89,6 +95,9 @@ interface PessoaD {
   cargo: 'dono' | 'admin' | 'membro'
   /** cargos do time */
   cargos: string[]
+  /** setores de que faz parte e o que vê (null: o padrão do workspace) */
+  setores?: string[]
+  escopo?: Escopo | null
   foto?: string | null
   idioma?: 'pt-BR' | 'en' | 'es'
   doisFatores?: boolean
@@ -131,7 +140,16 @@ const pessoas: PessoaD[] = [
   },
 ]
 const membrosDemo = () =>
-  pessoas.map(({ id, nome, email, cargo, cargos }) => ({ id, nome, email, cargo, cargos }))
+  pessoas.map(({ id, nome, email, cargo, cargos, setores: s, escopo }) => ({
+    id,
+    nome,
+    email,
+    cargo,
+    cargos,
+    setores: s ?? [],
+    escopo: escopo ?? null,
+  }))
+let ssoSegredo = false
 let logado = true
 let preferencias: Preferencias = structuredClone(PREFERENCIAS_PADRAO)
 const convites: Convite[] = []
@@ -189,6 +207,7 @@ const conversas: (Conversa & { lidaEm: number })[] = []
 const participantes = new Map<string, Participante[]>()
 const mensagens: Mensagem[] = []
 const execucoes: Execucao[] = []
+const delegacoes: Delegacao[] = []
 const aprovacoes: Aprovacao[] = []
 const tarefas: Tarefa[] = []
 const rotinas: Rotina[] = []
@@ -372,6 +391,7 @@ function criaAgente(d: Partial<Agente> & { nome: string }, criadoEm = agora()): 
     reserva: d.reserva ?? null,
     acessos: { ...ACESSOS_PADRAO, ...(d.acessos ?? {}) },
     sempreAprovado: d.sempreAprovado ?? [],
+    autonomia: d.autonomia ?? { ...POLITICA_VAZIA },
     estado: d.estado ?? 'parado',
     estadoDesde: criadoEm,
     atividade: d.atividade ?? '',
@@ -503,6 +523,9 @@ function criaExecucao(
     tokensEntrada: 0,
     tokensSaida: 0,
     erro: null,
+    delegacaoId: null,
+    tentativas: 0,
+    tentarEm: null,
     criadoEm: agora(),
     atualizadoEm: agora(),
     pessoaId: agente(d.agenteId)?.responsavelId ?? null,
@@ -811,6 +834,8 @@ export function arquivoDeAgente(agenteId: string, caminho: string) {
 
 interface Plano {
   passos: string[]
+  /** pede a outro agente e espera a resposta (como o motor de verdade) */
+  delega?: { para: Agente; pedido: string }
   /** ação que pede aprovação antes de seguir */
   aprova?: {
     ferramenta: string
@@ -818,6 +843,7 @@ interface Plano {
     resumo: string
     risco: Risco
     argumentos: Record<string, unknown>
+    nivel?: 'ler' | 'escrever'
   }
   /** o que a ação faz e o texto final */
   conclui: (e: Execucao, a: Agente) => { texto: string; partes?: Parte[] }
@@ -876,6 +902,7 @@ async function roda(e: Execucao) {
     return
   }
   salva(e, { estado: 'rodando' })
+  marcaDelegacaoDemo(e, 'trabalhando')
   defineEstado(a, 'pensando', e.titulo)
   await espera(900 + Math.random() * 600)
   if (paradas.has(e.id)) return
@@ -883,7 +910,24 @@ async function roda(e: Execucao) {
   const plano = planeja(e, a)
   if (!(await anda(e, a, plano.passos))) return
 
-  if (plano.aprova && precisaAprovacao(a, plano.aprova.ferramenta, plano.aprova.risco)) {
+  if (plano.delega) {
+    await delegaDemo(e, a, plano.delega.para, plano.delega.pedido)
+    return
+  }
+  const veredito = plano.aprova ? vereditoDemo(a, plano.aprova) : null
+  if (plano.aprova && veredito?.decisao === 'negar') {
+    salva(e, {
+      passos: [...e.passos, { texto: `${plano.aprova.titulo} (bloqueado)`, estado: 'falhou', em: agora() }],
+    })
+    termina(
+      e,
+      a,
+      `Não fiz: ${veredito.motivo}. Se precisar, peça a quem cuida da autonomia para mudar a regra.`,
+      [],
+    )
+    return
+  }
+  if (plano.aprova && veredito?.decisao === 'perguntar') {
     const ap: Aprovacao = {
       id: novoId('ap'),
       workspaceId: ws.id,
@@ -895,12 +939,15 @@ async function roda(e: Execucao) {
       titulo: plano.aprova.titulo,
       resumo: plano.aprova.resumo,
       risco: plano.aprova.risco,
+      motivo: veredito.motivo,
+      liberavel: veredito.liberavel,
       estado: 'pendente',
       decididaPor: null,
       decididaEm: null,
       criadoEm: agora(),
     }
     aprovacoes.unshift(ap)
+    marcaDelegacaoDemo(e, 'precisa_info')
     avisa({ tipo: 'aprovacao', aprovacao: ap })
     salva(e, {
       estado: 'esperando',
@@ -950,6 +997,7 @@ function termina(e: Execucao, a: Agente, texto: string, partes: Parte[]) {
   posta(e, a, texto, comPassos)
   salva(e, { estado: 'pronta', tokensEntrada: entrada, tokensSaida: saida })
   defineEstado(a, 'respondeu')
+  fechaDelegacaoDemo(e, 'concluida', texto)
   if (e.tarefaId) {
     const t = tarefas.find((x) => x.id === e.tarefaId)
     if (t) {
@@ -966,13 +1014,117 @@ function termina(e: Execucao, a: Agente, texto: string, partes: Parte[]) {
   }
 }
 
-function precisaAprovacao(a: Agente, ferramenta: string, risco: Risco) {
-  if (ferramenta === 'cofre_pedir') return true
-  if (a.sempreAprovado.includes(ferramenta)) return false
-  const regra = ws.ajustes.aprovacoes
-  if (regra === 'nada') return false
-  if (regra === 'escrita') return true
-  return risco !== 'baixo'
+/** A mesma política do motor: workspace, setor do agente e o próprio agente. */
+function vereditoDemo(a: Agente, x: NonNullable<Plano['aprova']>) {
+  const s = setores.find((st) => st.id === a.setorId)
+  return decideAutonomia(
+    {
+      ferramenta: x.ferramenta,
+      categoria: categoriaDe({ nome: x.ferramenta, grupo: GRUPO_DEMO[x.ferramenta] ?? '' }),
+      risco: x.risco,
+      nivel: x.nivel ?? 'escrever',
+      ...(x.ferramenta === 'cofre_pedir' ? { pedePessoa: true } : {}),
+    },
+    {
+      workspace: ws.ajustes.autonomia,
+      setor: s ? { nome: s.nome, politica: s.autonomia } : null,
+      agente: { nome: a.nome, politica: a.autonomia, sempreAprovado: a.sempreAprovado },
+    },
+  )
+}
+
+const GRUPO_DEMO: Record<string, string> = {
+  rodar_comando: 'comandos',
+  escrever_arquivo: 'arquivos',
+  chamar_api: 'web',
+  cofre_pedir: 'cofre',
+  navegador_preencher: 'computador',
+}
+
+// ---- pedidos entre agentes (a mesma vida do motor: enviada, trabalhando, precisa_info, fim)
+
+async function delegaDemo(e: Execucao, de: Agente, para: Agente, pedido: string) {
+  const d: Delegacao = {
+    id: novoId('dl'),
+    workspaceId: ws.id,
+    deAgenteId: de.id,
+    paraAgenteId: para.id,
+    origemExecucaoId: e.id,
+    chamadaId: novoId('ch'),
+    execucaoId: null,
+    conversaId: e.conversaId,
+    pedido,
+    contexto: `A pessoa pediu: ${e.pedido.slice(0, 200)}`,
+    espera: true,
+    estado: 'enviada',
+    resultado: '',
+    erro: null,
+    profundidade: 0,
+    cadeia: [de.id],
+    prazoEm: agora() + 30 * MIN,
+    criadoEm: agora(),
+    atualizadoEm: agora(),
+  }
+  delegacoes.unshift(d)
+  avisa({ tipo: 'delegacao', delegacao: d })
+  salva(e, {
+    estado: 'esperando',
+    passos: [...e.passos, { texto: `Pedir a ${para.nome}`, estado: 'esperando', em: agora() }],
+  })
+  posta(e, de, `Vou pedir a ${para.nome}, que cuida disso, e sigo com a resposta.`, [
+    { tipo: 'delegacao', delegacaoId: d.id },
+  ])
+  defineEstado(de, 'trabalhando', `Esperando ${para.nome}`)
+  const x = criaExecucao({
+    agenteId: para.id,
+    conversaId: e.conversaId,
+    pedido: `${de.nome} pediu: ${pedido}`,
+    titulo: `Pedido de ${de.nome}`,
+  })
+  x.delegacaoId = d.id
+  Object.assign(d, { execucaoId: x.id })
+  avisa({ tipo: 'execucao', execucao: x })
+  const fim = await new Promise<Delegacao>((r) => {
+    esperasDelegacao.set(d.id, r)
+    roda(x)
+  })
+  esperasDelegacao.delete(d.id)
+  if (paradas.has(e.id)) return
+  salva(e, {
+    estado: 'rodando',
+    passos: e.passos.map((p) =>
+      p.estado === 'esperando' ? { ...p, estado: fim.estado === 'concluida' ? 'feito' : 'falhou' } : p,
+    ),
+  })
+  defineEstado(de, 'pensando', e.titulo)
+  await espera(900)
+  termina(
+    e,
+    de,
+    fim.estado === 'concluida'
+      ? `${para.nome} respondeu. Em resumo: ${fim.resultado.split('\n')[0]?.slice(0, 240) ?? ''}`
+      : `${para.nome} não conseguiu (${fim.erro ?? fim.estado}). Quer que eu tente de outro jeito?`,
+    [],
+  )
+}
+
+const esperasDelegacao = new Map<string, (d: Delegacao) => void>()
+
+function marcaDelegacaoDemo(e: Execucao, estado: 'trabalhando' | 'precisa_info') {
+  const d = delegacoes.find((x) => x.id === e.delegacaoId)
+  if (!d || !DELEGACAO_ABERTA.includes(d.estado)) return
+  Object.assign(d, { estado, atualizadoEm: agora() })
+  avisa({ tipo: 'delegacao', delegacao: d })
+}
+
+function fechaDelegacaoDemo(e: Execucao, estado: 'concluida' | 'falhou' | 'cancelada', texto: string) {
+  const d = delegacoes.find((x) => x.id === e.delegacaoId)
+  if (!d || !DELEGACAO_ABERTA.includes(d.estado)) return
+  Object.assign(d, estado === 'concluida' ? { estado, resultado: texto } : { estado, erro: texto }, {
+    atualizadoEm: agora(),
+  })
+  avisa({ tipo: 'delegacao', delegacao: d })
+  esperasDelegacao.get(d.id)?.(d)
 }
 
 const hora = (t: number) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
@@ -981,6 +1133,17 @@ function planeja(e: Execucao, a: Agente): Plano {
   const pedido = (e.pedido.split(/(?:^|\n)(?:Pedido|Tarefa #\d+|Rotina agendada): /).pop() ?? e.pedido).trim()
   const baixo = pedido.toLowerCase()
   const acesso = (g: string): Acesso => a.acessos[g] ?? 'nenhum'
+  // "peça ao Rui para ...": pede a outro agente e espera a resposta
+  const pedeA = pedido.match(
+    /^(?:@\w+\s+)?(?:peça|pede|pedir|pergunte|pergunta)\s+(?:ao|à|a|para o|para a)\s+([A-ZÀ-Ú][\wÀ-ú]+)\s+(?:para |que |se )?(.+)$/is,
+  )
+  const alvoPedido = pedeA?.[1] ? agentes.find((x) => x.nome.toLowerCase() === pedeA[1]?.toLowerCase()) : null
+  if (pedeA?.[2] && alvoPedido && alvoPedido.id !== a.id && acesso('conversas') !== 'nenhum')
+    return {
+      passos: [`Entendi que é com ${alvoPedido.nome}`],
+      delega: { para: alvoPedido, pedido: pedeA[2].trim() },
+      conclui: () => ({ texto: '' }),
+    }
   const sem = (grupo: string, nome: string): Plano => ({
     passos: [],
     conclui: () => ({
@@ -1312,17 +1475,13 @@ function planeja(e: Execucao, a: Agente): Plano {
     const conteudo = documento(titulo, pedido, a)
     return {
       passos: ['Entendi o pedido', 'Juntei o contexto da conversa e das tarefas', `Escrevi ${caminho}`],
-      ...(ws.ajustes.aprovacoes === 'escrita'
-        ? {
-            aprova: {
-              ferramenta: 'escrever_arquivo',
-              titulo: `Escrever ${caminho}`,
-              resumo: `${conteudo.slice(0, 160)}…`,
-              risco: 'baixo' as Risco,
-              argumentos: { caminho },
-            },
-          }
-        : {}),
+      aprova: {
+        ferramenta: 'escrever_arquivo',
+        titulo: `Escrever ${caminho}`,
+        resumo: `${conteudo.slice(0, 160)}…`,
+        risco: 'baixo' as Risco,
+        argumentos: { caminho },
+      },
       conclui: (ex) => {
         const en = criaEntrega(a, caminho, titulo, conteudo, ex.id)
         return {
@@ -1487,6 +1646,7 @@ function criaSetorDemo(nome: string, cor: string, responsavelId: string | null, 
     responsavelId,
     substitutoId: null,
     supervisorId: null,
+    autonomia: { ...POLITICA_VAZIA },
     ordem: setores.length,
     criadoEm,
   }
@@ -1615,6 +1775,43 @@ function semeia() {
   max.responsavelId = 'p-julia'
   max.criadoPor = 'p-julia'
   max.quemFala = { todos: false, cargos: ['ct-vendas'], pessoas: [] }
+
+  // autonomia: o workspace equilibrado; Operações autônoma (dinheiro e mensagens seguem pedindo
+  // ok, pela regra do workspace); Ana ainda cuidadosa; Lia liberada até o fim do dia; Max nunca apaga
+  ws.ajustes.autonomia = {
+    modo: 'arriscado',
+    teto: 'autonomo',
+    regras: [
+      { alvo: 'cat:dinheiro', decisao: 'perguntar' },
+      { alvo: 'cat:mensagens', decisao: 'perguntar' },
+    ],
+    temporario: null,
+    expiraEm: 1440,
+  }
+  operacoes.autonomia = { modo: 'autonomo', regras: [], temporario: null }
+
+  // quem vê o quê: membros veem os próprios setores; Júlia, de vendas, só os agentes dela
+  ws.ajustes.visibilidade = 'setores'
+  ws.ajustes.sso = {
+    ativo: false,
+    emissor: 'https://login.microsoftonline.com/estudionorte/v2.0',
+    clienteId: '8f1c2d3e-broto',
+    dominios: ['estudionorte.com.br'],
+    exigir: false,
+    provisionar: true,
+    cargoPadrao: 'membro',
+    grupos: [{ grupo: 'time-produto', cargoTimeId: null, setorId: setorProduto.id }],
+  }
+  for (const pe of pessoas) {
+    if (pe.id === 'p-caio') pe.setores = [setorProduto.id]
+    if (pe.id === 'p-marina') pe.setores = [operacoes.id]
+    if (pe.id === 'p-julia') pe.escopo = 'proprio'
+  }
+  ana.autonomia = { modo: 'escrita', regras: [], temporario: null }
+  const fimDoDia = new Date()
+  fimDoDia.setHours(23, 59, 0, 0)
+  lia.autonomia = { modo: null, regras: [], temporario: { modo: 'autonomo', ate: fimDoDia.getTime() } }
+  max.autonomia = { modo: null, regras: [{ alvo: 'cat:apagar', decisao: 'negar' }], temporario: null }
 
   // máquinas: o próprio servidor e um notebook conectado
   const doServidor = criaMaquinaDemo('Este servidor', 'servidor', true, t0 - 20 * DIA)
@@ -2168,6 +2365,103 @@ function semeia() {
     },
   )
 
+  // pedidos entre agentes: um que voltou, um em andamento, um que venceu
+  const pede = (
+    de: Agente,
+    para: Agente,
+    pedido: string,
+    atras: number,
+    fim: Partial<Delegacao>,
+    conversaId: string | null,
+  ) => {
+    const d: Delegacao = {
+      id: novoId('dl'),
+      workspaceId: ws.id,
+      deAgenteId: de.id,
+      paraAgenteId: para.id,
+      origemExecucaoId: novoId('ex'),
+      chamadaId: novoId('ch'),
+      execucaoId: null,
+      conversaId,
+      pedido,
+      contexto: '',
+      espera: true,
+      estado: 'concluida',
+      resultado: '',
+      erro: null,
+      profundidade: 0,
+      cadeia: [de.id],
+      prazoEm: t0 - atras + 30 * MIN,
+      criadoEm: t0 - atras,
+      atualizadoEm: t0 - atras + 4 * MIN,
+      ...fim,
+    }
+    delegacoes.push(d)
+    return d
+  }
+  const d1 = pede(
+    teo,
+    bia,
+    'Rodar o teste no celular da build 0.9.3 e dizer se o composer aparece com o teclado aberto',
+    6 * HORA,
+    {
+      resultado: 'Testei no iPhone 15 e no Pixel 8: o composer fica visível com o teclado. Nada a corrigir.',
+    },
+    produto.id,
+  )
+  m(produto.id, teo, 'Pedi à Bia o teste no celular antes de soltar a 0.9.3.', 6 * HORA, {
+    partes: [{ tipo: 'delegacao', delegacaoId: d1.id }],
+  })
+  m(
+    produto.id,
+    bia,
+    'Testei no iPhone 15 e no Pixel 8: o composer fica visível com o teclado.',
+    6 * HORA - 4 * MIN,
+  )
+  m(produto.id, teo, 'Perfeito, a Bia confirmou. Pode subir a 0.9.3.', 6 * HORA - 5 * MIN)
+  const d2 = pede(
+    lia,
+    rui,
+    'Somar o gasto de IA da semana por agente e apontar quem passou do teto',
+    25 * MIN,
+    { estado: 'trabalhando', prazoEm: t0 + 20 * MIN, atualizadoEm: t0 - 2 * MIN },
+    geral.id,
+  )
+  m(geral.id, lia, 'Pedi ao Rui o gasto da semana; trago o resumo assim que ele responder.', 25 * MIN, {
+    partes: [{ tipo: 'delegacao', delegacaoId: d2.id }],
+  })
+  pede(
+    max,
+    ana,
+    'Levantar o preço dos três concorrentes para a proposta da Padaria Flor',
+    2 * DIA,
+    { estado: 'expirou', erro: 'sem resposta em 30 min', atualizadoEm: t0 - 2 * DIA + 30 * MIN },
+    lancamento.id,
+  )
+  pede(
+    lia,
+    teo,
+    'Resumir o que mudou no motor esta semana para a ata',
+    1 * DIA,
+    {
+      resultado:
+        'Três mudanças: aprovações retomam do mesmo ponto, rotinas aceitam cron e entregas viram cartão.',
+    },
+    geral.id,
+  )
+  pede(
+    teo,
+    ana,
+    'Ver como os concorrentes mostram o pedido de ok',
+    3 * DIA,
+    {
+      resultado: 'agentes.chat mostra o motivo, Gerenciador Local só o comando. Recomendo mostrar o motivo.',
+      atualizadoEm: t0 - 3 * DIA + 9 * MIN,
+    },
+    produto.id,
+  )
+  delegacoes.sort((a, b) => b.criadoEm - a.criadoEm)
+
   // #lancamento
   m(lancamento.id, eu, 'Plano: beta fechado com 20 times na primeira semana.', 2 * DIA)
   m(
@@ -2446,6 +2740,8 @@ function semeia() {
     titulo: 'Chamar api.agentes.chat/v1/planos',
     resumo: 'GET https://api.agentes.chat/v1/planos\nsem corpo, sem credenciais',
     risco: 'medio',
+    motivo: 'Modo cuidadoso de Ana (muda algo)',
+    liberavel: true,
     estado: 'pendente',
     decididaPor: null,
     decididaEm: null,
@@ -2615,6 +2911,7 @@ function painel() {
     workspace: ws,
     cargo: eu.cargo,
     permissoes: TODAS_PERMISSOES,
+    escopo: 'tudo' as const,
     membros: membrosDemo(),
     setores: [...setores].sort((a, b) => a.ordem - b.ordem),
     cargosTime,
@@ -2720,7 +3017,7 @@ function decide(ap: Aprovacao, decisao: 'aprovada' | 'recusada', sempre: boolean
     tipo: 'pessoa',
     id: eu.id,
   })
-  if (sempre && decisao === 'aprovada') {
+  if (sempre && decisao === 'aprovada' && ap.liberavel) {
     const a = agente(ap.agenteId)
     if (a && !a.sempreAprovado.includes(ap.ferramenta)) {
       a.sempreAprovado = [...a.sempreAprovado, ap.ferramenta]
@@ -2735,6 +3032,7 @@ function para(e: Execucao) {
   if (['pronta', 'falhou', 'parada'].includes(e.estado)) return e
   paradas.add(e.id)
   salva(e, { estado: 'parada' })
+  fechaDelegacaoDemo(e, 'cancelada', 'uma pessoa parou o trabalho')
   for (const ap of aprovacoes) {
     if (ap.execucaoId === e.id && ap.estado === 'pendente') {
       Object.assign(ap, { estado: 'recusada', decididaEm: agora() })
@@ -2753,6 +3051,15 @@ function trata(p: Pedido): [number, unknown] {
   const m = p.metodo
 
   if (r0 === 'health') return [200, { ok: true, versao: 'demo' }]
+  if (r0 === 'sso' && r1 === 'descobrir') {
+    const d = (p.busca.get('email') ?? '').split('@')[1]?.toLowerCase() ?? ''
+    return [
+      200,
+      ws.ajustes.sso.ativo && ws.ajustes.sso.dominios.includes(d)
+        ? [{ id: ws.id, nome: ws.nome, exigir: ws.ajustes.sso.exigir }]
+        : [],
+    ]
+  }
   if (r0 === 'convite') {
     const cv = exige(
       convites.find((x) => x.token === r1 && !x.aceitoEm),
@@ -2877,6 +3184,13 @@ function trata(p: Pedido): [number, unknown] {
       )
       const donos = pessoas.filter((x) => x.cargo === 'dono').length
       if (m === 'PATCH') {
+        if (Array.isArray(b.setores) || b.escopo !== undefined) {
+          if (Array.isArray(b.setores))
+            alvo.setores = (b.setores as string[]).filter((id) => setores.some((s) => s.id === id))
+          if (b.escopo !== undefined) alvo.escopo = (b.escopo as Escopo | null) ?? null
+          registra('pessoa.visao', `Mudou o que ${alvo.nome} vê`, { tipo: 'pessoa', id: eu.id })
+          avisa({ tipo: 'membros' })
+        }
         if (Array.isArray(b.cargos)) {
           alvo.cargos = (b.cargos as string[]).filter((id) => cargosTime.some((c) => c.id === id))
           registra('pessoa.cargo', `Mudou os cargos de ${alvo.nome}`, { tipo: 'pessoa', id: eu.id })
@@ -3442,6 +3756,52 @@ function trata(p: Pedido): [number, unknown] {
       const e = exige(execucoes.find((x) => x.id === r3))
       if (r4 === 'parar') return [200, para(e)]
       break
+    }
+
+    case 'sso': {
+      if (!r3 && m === 'GET')
+        return [
+          200,
+          {
+            segredoGuardado: ssoSegredo,
+            volta: `https://broto.exemplo.com/api/sso/${ws.id}/volta`,
+            entrar: '',
+          },
+        ]
+      if (r3 === 'segredo' && m === 'PUT') {
+        ssoSegredo = Boolean(b.valor)
+        return [200, { segredoGuardado: ssoSegredo }]
+      }
+      if (r3 === 'testar' && m === 'POST') {
+        const e = String(b.emissor ?? '')
+        return [
+          200,
+          /^https:\/\/(login\.microsoftonline\.com|accounts\.google\.com|[\w-]+\.okta\.com)/.test(e)
+            ? { ok: true, emissor: e }
+            : { ok: false, erro: 'Na demonstração só os endereços do Google, Microsoft e Okta respondem.' },
+        ]
+      }
+      break
+    }
+
+    case 'delegacoes': {
+      if (!r3) {
+        const abertas = p.busca.get('abertas') === '1'
+        return [200, delegacoes.filter((d) => !abertas || DELEGACAO_ABERTA.includes(d.estado))]
+      }
+      const d = exige(delegacoes.find((x) => x.id === r3))
+      if (r4 === 'cancelar' && m === 'POST') {
+        if (!DELEGACAO_ABERTA.includes(d.estado)) throw new ErroPedido(409, 'Esse pedido já terminou.')
+        const x = execucoes.find((y) => y.id === d.execucaoId)
+        if (x) para(x)
+        if (DELEGACAO_ABERTA.includes(d.estado)) {
+          Object.assign(d, { estado: 'cancelada', erro: 'cancelado por uma pessoa', atualizadoEm: agora() })
+          avisa({ tipo: 'delegacao', delegacao: d })
+          esperasDelegacao.get(d.id)?.(d)
+        }
+        return [200, d]
+      }
+      return [200, d]
     }
 
     case 'aprovacoes': {

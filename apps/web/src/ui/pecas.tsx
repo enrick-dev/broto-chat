@@ -5,6 +5,7 @@ import { vai } from '../rota'
 import { useEstado } from '../store'
 import { Broto } from './Broto'
 import { Botao, Etiqueta, hora, horaMensagem, iniciais } from './base'
+import { CartaoDelegacao } from './Delegacao'
 import { Icone } from './Icone'
 import { nomeDoModelo } from './Modelo'
 import { Texto } from './Texto'
@@ -153,6 +154,11 @@ export function CartaoAprovacao({
         <Texto texto={aprovacao.titulo} />
       </p>
       {aprovacao.resumo && <p className="aprovacao-resumo">{aprovacao.resumo}</p>}
+      {aprovacao.motivo && (
+        <p className="pedido-motivo">
+          <Icone nome="escudo" tamanho={12} /> Pediu porque: {aprovacao.motivo}
+        </p>
+      )}
       {!decidida && aprovacao.ferramenta === 'cofre_pedir' && <FormSegredo aprovacao={aprovacao} />}
       {!decidida && aprovacao.ferramenta !== 'cofre_pedir' && (
         <div className="linha">
@@ -163,15 +169,17 @@ export function CartaoAprovacao({
             Recusar
           </Botao>
           <span className="espaco" />
-          <Botao
-            tipo="fantasma"
-            pequeno
-            disabled={ocupado}
-            onClick={() => decide('aprovada', true)}
-            title="Esta ferramenta não pede mais aprovação para este agente"
-          >
-            Aprovar sempre
-          </Botao>
+          {aprovacao.liberavel && (
+            <Botao
+              tipo="fantasma"
+              pequeno
+              disabled={ocupado}
+              onClick={() => decide('aprovada', true)}
+              title="Esta ferramenta não pede mais aprovação para este agente"
+            >
+              Aprovar sempre
+            </Botao>
+          )}
         </div>
       )}
       {erro && <p className="erro-texto">{erro}</p>}
@@ -374,6 +382,7 @@ export function Mensagem({
           if (p.tipo === 'mudanca') return <CartaoMudanca key={i} parte={p} />
           if (p.tipo === 'memoria') return <CartaoMemoria key={i} parte={p} />
           if (p.tipo === 'pagina') return <CartaoPagina key={i} parte={p} />
+          if (p.tipo === 'delegacao') return <CartaoDelegacao key={i} delegacaoId={p.delegacaoId} />
           if (p.tipo === 'erro')
             return (
               <div key={i} className="cartao-erro">
