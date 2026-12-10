@@ -12,7 +12,13 @@ import { criaApp } from './app'
 import { criaCifra } from './cifra'
 
 const dir = mkdtempSync(join(tmpdir(), 'broto-scim-'))
-const cfg = config({ DATA_DIR: dir, OLLAMA_URL: 'http://127.0.0.1:1', PUBLIC_URL: 'http://broto.test' })
+// vários cadastros e erros esperados do mesmo IP: sobe o limite de tentativas (#22) só aqui
+const cfg = config({
+  DATA_DIR: dir,
+  OLLAMA_URL: 'http://127.0.0.1:1',
+  PUBLIC_URL: 'http://broto.test',
+  LIMITE_TENTATIVAS: '1000',
+})
 let app: ReturnType<typeof criaApp>
 
 beforeAll(async () => {
