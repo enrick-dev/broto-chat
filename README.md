@@ -56,12 +56,18 @@ bun run broto iniciar        # liga em http://localhost:3000 e abre no navegador
 bun run broto servico instalar   # liga sozinho com o computador (Linux, systemd)
 ```
 
-Numa VPS nova (Ubuntu ou Debian), como root:
+No computador, o app para Mac, Windows e Linux (em `apps/desktop`): na primeira vez ele
+pergunta onde o broto roda (neste computador, num servidor seu ou na nuvem) e, em "Este
+computador", deixa os agentes usarem a tela, o mouse e o teclado daqui.
+
+Numa VPS nova (Linux com systemd), baixa o servidor já compilado e deixa como serviço:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/enrick-dev/broto-chat/main/scripts/instalar-vps.sh \
-  | sh -s -- --publico https://broto.suaempresa.com
+curl -fsSL https://raw.githubusercontent.com/enrick-dev/broto-chat/main/instalar.sh | sh
+# com HTTPS para o time: ... | sh -s -- --dominio broto.suaempresa.com   (ou --tailscale)
 ```
+
+O antigo `scripts/instalar-vps.sh` continua funcionando: ele chama este.
 
 Com Docker: `docker compose up -d` (os dados ficam no volume `dados`). À mão, um processo só:
 `bun run --filter '@broto/web' build` e `WEB_DIR=apps/web/dist bun apps/server/src/main.ts`.
@@ -117,15 +123,15 @@ docs/
   adr/        uma decisão de arquitetura por arquivo
   pesquisa/   referências (concorrentes)
 scripts/
-  instalar-vps.sh  o broto.chat numa VPS nova, como serviço
+  instalar-vps.sh  atalho antigo para o instalar.sh da raiz
 ```
 
 O Broto e seu motor de animação vivem em [broto-chat-mascot](https://github.com/enrick-dev/broto-chat-mascot); aqui ele entra como o Web Component `<broto-pet>`.
 
 ## Ainda não tem
 
-O app de computador com janela (o comando `broto` já faz o trabalho dele), máquinas na nuvem do
-próprio broto.chat (hoje a VPS é criada na sua conta), macOS e Windows com tela para os agentes,
+A nuvem do broto.chat (a opção já está no app, mas ainda não abriu), máquinas na nuvem do
+próprio broto.chat (hoje a VPS é criada na sua conta), assinatura da Apple e da Microsoft no app,
 convites por e-mail (pessoas entram pelo cadastro), Gmail e Google Drive no catálogo (dá para
 ligar um servidor MCP deles como MCP próprio), memória
 por busca vetorial e o adaptador Postgres para vários servidores.
