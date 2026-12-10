@@ -96,6 +96,7 @@ import {
 import type { Cifra } from './cifra'
 import { criaEnviador } from './email'
 import { Central } from './eventos'
+import { BloqueioTotp, ipDoPedido, Limitador, limitaPorIp, recusaComEspera } from './limite'
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
 import { catalogoDaPessoa, respondeMcp } from './mcp'
 import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
@@ -424,6 +425,20 @@ export function criaApp(d: Dependencias) {
 
   const app = new Hono<{ Variables: Vars }>()
 
+  // ---- limite de tentativas (issue #36)
+  const janelaMs = cfg.LIMITE_JANELA_S * 1000
+  const porIp = new Limitador(cfg.LIMITE_TENTATIVAS, janelaMs)
+  const porConta = new Limitador(cfg.LIMITE_TENTATIVAS, janelaMs)
+  const porTokenIp = new Limitador(cfg.LIMITE_TENTATIVAS * 3, janelaMs)
+  const porCadastro = new Limitador(cfg.LIMITE_TENTATIVAS, janelaMs)
+  const totp = new BloqueioTotp(5)
+  const ipDe = (c: Context) => ipDoPedido(c, cfg.TRUST_PROXY)
+  for (const caminho of ['/scim/*', '/api/gatilho/*', '/api/mcp/*', '/api/convite/*'])
+    app.use(caminho, limitaPorIp(porTokenIp, ipDe))
+  app.use('/api/conta/cadastro', async (c, next) =>
+    c.req.method === 'POST' ? limitaPorIp(porCadastro, ipDe, true)(c, next) : next(),
+  )
+
   app.onError((erro, c) => {
     if (erro instanceof ErroPedido) return c.json({ erro: erro.message }, erro.status)
     console.error(erro)
@@ -622,16 +637,28 @@ export function criaApp(d: Dependencias) {
     )
     if (workspacesDoDominio(db, b.email).some((w) => w.ajustes.sso.exigir))
       throw new ErroPedido(403, 'Este e-mail entra pelo login da empresa. Use “Entrar com SSO”.')
+    const chaveIp = ipDe(c)
+    const chaveEmail = b.email.trim().toLowerCase()
+    const espera = Math.max(porIp.espera(chaveIp), porConta.espera(chaveEmail), totp.espera(chaveEmail))
+    if (espera) return recusaComEspera(c, espera)
     const p = db.pessoaPorEmail(b.email)
-    if (!p || !(await confereSenha(b.senha, p.senhaHash)))
+    if (!p || !(await confereSenha(b.senha, p.senhaHash))) {
+      porIp.falhou(chaveIp)
+      porConta.falhou(chaveEmail)
       throw new ErroPedido(401, 'E-mail ou senha não conferem.')
+    }
     if (p.totp) {
       if (!b.codigo)
         return c.json({ erro: 'Digite o código do seu app autenticador.', precisaCodigo: true }, 401)
       const segredo = await cifra.decifra(p.totp).catch(() => '')
-      if (!confereTotp(segredo, b.codigo))
+      if (!confereTotp(segredo, b.codigo)) {
+        totp.falhou(chaveEmail)
+        porIp.falhou(chaveIp)
         return c.json({ erro: 'Esse código não confere. Use o mais recente.', precisaCodigo: true }, 401)
+      }
+      totp.acertou(chaveEmail)
     }
+    porConta.acertou(chaveEmail)
     const { senhaHash: _, totp: __, ...pessoa } = p
     abreSessao(c, db, pessoa, seguro)
     return c.json({ pessoa, workspaces: db.workspacesDe(p.id) })

@@ -19,7 +19,7 @@ const servidor = Bun.serve({
   idleTimeout: 0,
   fetch(req, srv) {
     if (maquinas.upgrade(req, srv)) return undefined
-    return app.fetch(req)
+    return app.fetch(req, { ip: srv.requestIP(req)?.address })
   },
   websocket: maquinas.websocket,
 })
