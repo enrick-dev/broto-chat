@@ -2968,6 +2968,17 @@ export class Banco {
     return this.contaIa(id)
   }
 
+  /** Credencial nova: guarda os últimos 4 e a conta volta a valer (ativa, sem limite). */
+  trocaCredencialContaIa(id: Id, ultimos4: string): ContaIa | null {
+    this.roda(
+      "UPDATE contas_ia SET ultimos4 = ?, estado = 'ativa', limite_ate = NULL, atualizado_em = ? WHERE id = ?",
+      ultimos4,
+      Date.now(),
+      id,
+    )
+    return this.contaIa(id)
+  }
+
   /** Reordena as contas em uso: `ids` é a ordem nova e tem de trazer todas elas, sem repetir. */
   reordenaContasIa(workspaceId: Id, ids: Id[]): boolean {
     const atuais = this.contasIa(workspaceId).map((c) => c.id)
