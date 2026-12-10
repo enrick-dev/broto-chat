@@ -8,13 +8,13 @@
  * ele mesmo: o arquivo baixado pelo próprio app não recebe a marca de quarentena.
  */
 import { execFile, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
 import { registra } from './computador'
 import { config, salva } from './config'
+import { confereSoma } from './verifica'
 
 export const REPO = 'enrick-dev/broto-chat'
 const plataforma = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux'
@@ -105,16 +105,8 @@ export async function instala(l: Lancamento) {
   const r = await fetch(l.zip, { signal: AbortSignal.timeout(600_000) })
   if (!r.ok) throw new Error(`o download falhou (${r.status})`)
   const bytes = Buffer.from(await r.arrayBuffer())
-  if (l.somas) {
-    const somas = await (await fetch(l.somas)).text()
-    const nome = l.zip.split('/').pop() ?? ''
-    const esperado = somas
-      .split('\n')
-      .find((x) => x.trim().endsWith(nome))
-      ?.split(/\s+/)[0]
-    const recebido = createHash('sha256').update(bytes).digest('hex')
-    if (!esperado || esperado !== recebido) throw new Error('o arquivo baixado não confere (SHA-256)')
-  }
+  const somas = l.somas ? await (await fetch(l.somas, { signal: AbortSignal.timeout(60_000) })).text() : null
+  confereSoma(bytes, somas, l.zip.split('/').pop() ?? '')
   const zip = join(tmp, 'novo.zip')
   writeFileSync(zip, bytes)
   const aqui = ondeEstou()
