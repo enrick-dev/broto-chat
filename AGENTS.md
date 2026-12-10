@@ -15,3 +15,16 @@ Leia antes de mexer. Vale para qualquer agente (Claude Code, Codex, etc.).
 - **Testes sem rede e sem banco externo.**
 - **Uma decisão de arquitetura = um ADR** em `docs/adr/`, numerado, nunca apagado (substituído por outro).
 - **Commits curtos**, no formato `tipo(escopo): o que mudou` (feat, fix, chore, docs, test, refactor, ci).
+- **Componentes próprios em toda tela.** Nada de select, checkbox, rádio, data ou outro controle do navegador com a cara padrão.
+- **Texto como o broto escreve:** curto, direto, sem travessão (—), no máximo uma pergunta por vez. Agente tem nome de gente (Lia, Tutu, Max); o cargo vai em "função". Ver `docs/marca-e-escrita.md`.
+- **Código nosso.** Concorrentes são referência de experiência, nunca fonte de código ou arquivo. Commits e PRs não citam concorrentes pelo nome.
+- **Autor dos commits é a pessoa dona do repositório**, sem linha de co-autor.
+- **Teste o fluxo, não só os testes:** caminhos em `docs/como-testar.md`. Nunca digite a senha de alguém.
+
+## Onde ler antes
+
+- `docs/produto.md`: princípios, cores por papel, estrutura das telas e o Broto vivo.
+- `docs/marca-e-escrita.md`: a marca, o mascote e como o produto escreve.
+- `docs/como-testar.md`: do teste automático ao app de computador.
+- `docs/adr/`: o porquê de cada decisão.
+- `docs/pesquisa/`: concorrentes e agentes sempre ligados.

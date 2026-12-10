@@ -128,6 +128,10 @@ scripts/
 
 O Broto e seu motor de animação vivem em [broto-chat-mascot](https://github.com/enrick-dev/broto-chat-mascot); aqui ele entra como o Web Component `<broto-pet>`.
 
+## Documentos
+
+[Produto e design](docs/produto.md) · [Marca, mascote e escrita](docs/marca-e-escrita.md) · [Como testar](docs/como-testar.md) · [Decisões (ADRs)](docs/adr/README.md) · [Concorrentes](docs/pesquisa/concorrentes.md)
+
 ## Ainda não tem
 
 A nuvem do broto.chat (a opção já está no app, mas ainda não abriu), máquinas na nuvem do
