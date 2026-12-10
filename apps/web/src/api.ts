@@ -12,6 +12,7 @@ import type {
   Habilidade,
   Memoria,
   Mensagem,
+  PaginaWiki,
   Participante,
   Pessoa,
   PROVEDORES,
@@ -216,6 +217,15 @@ export const api = {
   mudaHabilidade: (ws: string, id: string, d: Partial<DadosHabilidade>) =>
     pede<Habilidade>('PATCH', w(ws, `/habilidades/${id}`), d),
   apagaHabilidade: (ws: string, id: string) => pede('DELETE', w(ws, `/habilidades/${id}`)),
+  wiki: (ws: string) => pede<PaginaWiki[]>('GET', w(ws, '/wiki')),
+  criaPagina: (ws: string, d: { titulo: string; corpo: string }) =>
+    pede<PaginaWiki>('POST', w(ws, '/wiki'), d),
+  mudaPagina: (
+    ws: string,
+    id: string,
+    d: Partial<Pick<PaginaWiki, 'titulo' | 'corpo' | 'slug' | 'fixada'>>,
+  ) => pede<PaginaWiki>('PATCH', w(ws, `/wiki/${id}`), d),
+  apagaPagina: (ws: string, id: string) => pede('DELETE', w(ws, `/wiki/${id}`)),
 
   fixaEntrega: (ws: string, id: string, fixada: boolean) =>
     pede<Entrega>('POST', w(ws, `/entregas/${id}/fixar`), { fixada }),

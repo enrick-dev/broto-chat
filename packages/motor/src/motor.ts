@@ -182,6 +182,7 @@ export class Motor {
       agente.instrucoes ? `\nInstruções de quem cuida de você:\n${agente.instrucoes}` : '',
       this.memoriaDe(agente),
       this.habilidadesDe(agente),
+      this.wikiDe(agente),
       ws.ajustes.principalId === agente.id ? this.novidades(ws, agente) : '',
     ]
       .filter(Boolean)
@@ -207,6 +208,18 @@ export class Motor {
     return `\nHabilidades do time (siga os passos com usar_habilidade quando o pedido combinar):\n${hs
       .map((h) => `- /${h.nome}: ${h.titulo}${h.descricao ? ` (${h.descricao})` : ''}`)
       .join('\n')}`
+  }
+
+  /** O índice da wiki: só os títulos; o texto vem com ler_wiki quando precisar. */
+  private wikiDe(agente: Agente) {
+    const acesso = agente.acessos.wiki ?? 'nenhum'
+    if (acesso === 'nenhum') return ''
+    const ps = this.db.paginas(agente.workspaceId).slice(0, 40)
+    const ler = 'Consulte a wiki com ler_wiki antes de perguntar algo que o time já pode ter registrado.'
+    const escrever =
+      acesso === 'escrever' ? ' Quando pedirem para documentar algo para o time todo, use escrever_wiki.' : ''
+    if (!ps.length) return `\nA wiki do time ainda está vazia.${escrever}`
+    return `\nPáginas da wiki do time:\n${ps.map((p) => `- ${p.slug}: ${p.titulo}`).join('\n')}\n${ler}${escrever}`
   }
 
   /** Para o agente principal: o que o time fez nas últimas 24 h, para responder "o que há de novo". */

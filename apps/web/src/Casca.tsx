@@ -64,8 +64,8 @@ export function Casca({ caminho }: { caminho: string }) {
     if (rota === '/agentes' || rota === '/trabalho/agentes')
       return <Agentes novoAgente={() => setNovoAgente('')} />
     if (rota === '/trabalho/entregas') return <Biblioteca aba="arquivos" />
-    p = casa('/biblioteca', rota) ?? casa('/biblioteca/:aba', rota)
-    if (p) return <Biblioteca aba={p.aba ?? 'arquivos'} />
+    p = casa('/biblioteca', rota) ?? casa('/biblioteca/:aba', rota) ?? casa('/biblioteca/:aba/:id', rota)
+    if (p) return <Biblioteca aba={p.aba ?? 'arquivos'} id={p.id} />
     if (rota === '/loja') return <Loja novoAgente={(m) => setNovoAgente(m)} />
     p = casa('/trabalho', rota) ?? casa('/trabalho/:aba', rota)
     if (p) return <Trabalho aba={p.aba ?? 'agora'} />

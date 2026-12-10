@@ -17,6 +17,7 @@ import {
   type Habilidade,
   type Memoria,
   type Mensagem,
+  type PaginaWiki,
   type Parte,
   type Participante,
   type Passo,
@@ -474,6 +475,52 @@ function criaMemoria(a: Agente, texto: string, origem: Memoria['origem'], criado
   return m
 }
 
+const paginas: PaginaWiki[] = []
+
+const nomeDeSlug = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60)
+
+function slugLivre(base: string) {
+  let s = base || 'pagina'
+  for (let i = 2; paginas.some((p) => p.slug === s); i++) s = `${base}-${i}`
+  return s
+}
+
+const ordenaPaginas = () =>
+  paginas.sort((x, y) => Number(y.fixada) - Number(x.fixada) || y.atualizadoEm - x.atualizadoEm)
+
+function criaPagina(
+  titulo: string,
+  corpo: string,
+  autor: { tipo: PaginaWiki['autorTipo']; id: string },
+  d: Partial<PaginaWiki> = {},
+) {
+  const p: PaginaWiki = {
+    id: novoId('wk'),
+    workspaceId: ws.id,
+    slug: slugLivre(nomeDeSlug(titulo)),
+    titulo,
+    corpo,
+    autorTipo: autor.tipo,
+    autorId: autor.id,
+    editorTipo: autor.tipo,
+    editorId: autor.id,
+    fixada: false,
+    criadoEm: agora(),
+    atualizadoEm: agora(),
+    ...d,
+  }
+  paginas.push(p)
+  ordenaPaginas()
+  return p
+}
+
 const nomeDeHabilidade = (s: string) =>
   s
     .normalize('NFD')
@@ -726,6 +773,73 @@ function planeja(e: Execucao, a: Agente): Plano {
         ? ['Segui /o-que-ha-de-novo', 'Li o que o time fez nas últimas 24 horas']
         : ['Li o que o time fez nas últimas 24 horas'],
       conclui: () => ({ texto: novidades(a) }),
+    }
+  }
+
+  if (/\b(documente|registre|coloque|escreva|anote|atualize)\b.*\bwiki\b/.test(baixo)) {
+    if (acesso('wiki') !== 'escrever') return sem('wiki', 'escrever na wiki')
+    const assunto =
+      pedido
+        .replace(
+          /^.*?\b(documente|registre|coloque|escreva|anote|atualize)( na wiki)?( que| sobre| o| a)?\s*/i,
+          '',
+        )
+        .replace(/\s*(na|da) wiki.*$/i, '')
+        .replace(/[.!]+$/, '') || 'Notas do time'
+    const titulo = assunto.charAt(0).toUpperCase() + assunto.slice(1, 60)
+    return {
+      passos: ['Ler a wiki', `Escrever "${titulo}" na wiki`],
+      conclui: () => {
+        const existe = paginas.find((p) => p.slug === nomeDeSlug(titulo))
+        const corpo = `# ${titulo}\n\n${pedido}\n\n- Registrado por ${a.nome} em ${new Date().toLocaleDateString('pt-BR')}\n- Ligado a [[como-o-time-trabalha]]`
+        const p = existe
+          ? Object.assign(existe, {
+              corpo,
+              editorTipo: 'agente' as const,
+              editorId: a.id,
+              atualizadoEm: agora(),
+            })
+          : criaPagina(titulo, corpo, { tipo: 'agente', id: a.id })
+        ordenaPaginas()
+        avisa({ tipo: 'pagina', pagina: p })
+        registra('wiki.escrita', `${a.nome} escreveu ${p.titulo} na wiki`, { tipo: 'agente', id: a.id })
+        return {
+          texto: existe
+            ? `Atualizei a página **${p.titulo}** na wiki. Todo o time (e os outros agentes) já vê.`
+            : `Criei a página **${p.titulo}** na wiki. Todo o time (e os outros agentes) já vê.`,
+          partes: [{ tipo: 'pagina', paginaId: p.id, titulo: p.titulo, nova: !existe }],
+        }
+      },
+    }
+  }
+
+  if (/\bwiki\b/.test(baixo) || /\b(deploy|guia de estilo|clientes?)\b.*\?/.test(baixo)) {
+    if (acesso('wiki') === 'nenhum') return sem('wiki', 'ler a wiki')
+    const termo = (
+      pedido.match(/sobre ([^?.!]+)/i)?.[1] ??
+      pedido.match(/\b(deploy|estilo|clientes?)\b/i)?.[1] ??
+      ''
+    )
+      .trim()
+      .toLowerCase()
+    const achadas = termo
+      ? paginas.filter((p) => p.titulo.toLowerCase().includes(termo) || p.corpo.toLowerCase().includes(termo))
+      : paginas
+    const p = achadas[0]
+    return {
+      passos: [
+        termo ? `Procurar "${termo}" na wiki` : 'Ler a wiki',
+        ...(p ? [`Ler a página ${p.slug}`] : []),
+      ],
+      conclui: () => ({
+        texto: p
+          ? `Segundo a página **${p.titulo}** da wiki:\n\n${p.corpo
+              .split('\n')
+              .filter((l) => /^(\s*[-*]|\s*\d+\.)\s/.test(l))
+              .slice(0, 5)
+              .join('\n')}\n\nQuer que eu atualize alguma coisa nela?`
+          : 'Não achei nada sobre isso na wiki. Quer que eu escreva uma página?',
+      }),
     }
   }
 
@@ -1197,6 +1311,32 @@ function semeia() {
   criaMemoria(ana, 'Sempre citar a fonte com link', 'pessoa', t0 - 29 * DIA)
   criaMemoria(ana, 'Separar fato de opinião em seções diferentes', 'agente', t0 - 12 * DIA)
   criaMemoria(rui, 'Custos em reais, com duas casas', 'pessoa', t0 - 19 * DIA)
+
+  // wiki do time
+  criaPagina(
+    'Como o time trabalha',
+    '# Como o time trabalha\n\nO **broto.chat** junta pessoas e agentes nas mesmas conversas.\n\n## Quem faz o quê\n\n- **Lia** é o braço direito: organiza a semana e responde "o que há de novo"\n- **Teo** cuida do código e dos testes\n- **Ana** pesquisa e sempre cita a fonte\n- **Rui** acompanha custos e boletos\n- **Bia** testa no celular antes de cada entrega\n\n## Combinados\n\n- Pedidos que mexem fora do computador do agente pedem o seu ok\n- Toda entrega vai para a Biblioteca, com o arquivo e quem fez\n- Antes de perguntar, o agente lê esta wiki\n\nVeja também [[guia-de-estilo]] e [[deploy-do-beta]].',
+    { tipo: 'pessoa', id: eu.id },
+    { fixada: true, criadoEm: t0 - 38 * DIA, atualizadoEm: t0 - 2 * DIA },
+  )
+  criaPagina(
+    'Guia de estilo',
+    '# Guia de estilo\n\n> Escreva como quem fala com um colega, não como um manual.\n\n- Frases curtas. Resultado primeiro, detalhes depois.\n- Sem jargão quando a pessoa não programa.\n- Datas por extenso: _sexta, 12 de dezembro_.\n- Valores em reais, com duas casas.\n\n## Nas mensagens\n\n- Comece pelo que mudou\n- Use listas para três itens ou mais\n- Nunca diga "como uma IA"',
+    { tipo: 'pessoa', id: 'p-marina' },
+    { criadoEm: t0 - 30 * DIA, atualizadoEm: t0 - 9 * DIA },
+  )
+  criaPagina(
+    'Deploy do beta',
+    '# Deploy do beta\n\nO beta sai **às sextas**, depois que a Bia aprova o teste no celular.\n\n1. `bun test` na raiz, tudo verde\n2. `bun run build`\n3. Bia roda /teste-no-celular\n4. Teo publica e posta em #lancamento\n\nSe algo quebrar, volte a versão anterior e avise em #geral. Quem responde pelo beta: Enrick.',
+    { tipo: 'agente', id: teo.id },
+    { editorTipo: 'pessoa', editorId: eu.id, criadoEm: t0 - 15 * DIA, atualizadoEm: t0 - 3 * HORA },
+  )
+  criaPagina(
+    'Clientes',
+    '# Clientes\n\n- **Estúdio Norte**: fala com a Lia; prefere resumo às segundas\n- **Caio (contrato)**: retorno marcado; revisar cláusula de renovação\n- **Padaria Flor**: orçamento com o Rui, em reais\n\nAtualizada pela Lia a partir das conversas. Detalhes de cada um em [[como-o-time-trabalha]].',
+    { tipo: 'agente', id: lia.id },
+    { criadoEm: t0 - 6 * DIA, atualizadoEm: t0 - 26 * HORA },
+  )
 
   // habilidades do time
   for (const [i, h] of HABILIDADES_PRONTAS.slice(0, 3).entries())
@@ -2382,6 +2522,46 @@ function trata(p: Pedido): [number, unknown] {
       })
       avisa({ tipo: 'memoria', memoria: me })
       return [200, me]
+    }
+
+    case 'wiki': {
+      if (!r3) {
+        if (m === 'POST') {
+          const titulo = String(b.titulo ?? '').trim()
+          if (!titulo) throw new ErroPedido(400, 'falta o título')
+          const p = criaPagina(titulo, String(b.corpo ?? ''), { tipo: 'pessoa', id: eu.id })
+          registra('wiki.criada', `Criou a página ${p.titulo} na wiki`, { tipo: 'pessoa', id: eu.id })
+          avisa({ tipo: 'pagina', pagina: p })
+          return [201, p]
+        }
+        return [200, paginas]
+      }
+      const p = exige(paginas.find((x) => x.id === r3))
+      if (m === 'DELETE') {
+        paginas.splice(paginas.indexOf(p), 1)
+        avisa({ tipo: 'pagina', pagina: p, removida: true })
+        return [200, { ok: true }]
+      }
+      if (m === 'PATCH') {
+        const novo = b as Partial<PaginaWiki>
+        if (novo.slug !== undefined) {
+          const s = nomeDeSlug(novo.slug)
+          if (!s) throw new ErroPedido(400, 'Endereço inválido.')
+          if (s !== p.slug && paginas.some((x) => x.slug === s))
+            throw new ErroPedido(409, `Já existe a página ${s}.`)
+          p.slug = s
+        }
+        if (novo.titulo !== undefined) p.titulo = String(novo.titulo).trim() || p.titulo
+        if (novo.corpo !== undefined) p.corpo = String(novo.corpo)
+        if (novo.fixada !== undefined) p.fixada = Boolean(novo.fixada)
+        p.editorTipo = 'pessoa'
+        p.editorId = eu.id
+        p.atualizadoEm = agora()
+        ordenaPaginas()
+        avisa({ tipo: 'pagina', pagina: p })
+        return [200, p]
+      }
+      return [200, p]
     }
 
     case 'habilidades': {

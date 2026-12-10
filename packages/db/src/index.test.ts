@@ -139,3 +139,31 @@ test('agente guarda a expressão do Broto', () => {
   expect(lu.expressao).toBe('fier')
   expect(db.atualizaAgente(lu.id, { expressao: 'timide' })?.expressao).toBe('timide')
 })
+
+test('wiki: cria, busca, atualiza e ordena fixadas primeiro', () => {
+  const db = new Banco()
+  const p = db.criaPessoa('w@x.y', 'Wil', 'x')
+  const w = db.criaWorkspace('Time', p.id)
+  const a = db.criaPagina({
+    workspaceId: w.id,
+    slug: 'clientes',
+    titulo: 'Clientes',
+    corpo: 'Quem atende o Caio é a Lia.',
+    autorTipo: 'pessoa',
+    autorId: p.id,
+  })
+  const b = db.criaPagina({
+    workspaceId: w.id,
+    slug: 'estilo',
+    titulo: 'Guia de estilo',
+    corpo: 'Frases curtas.',
+    autorTipo: 'pessoa',
+    autorId: p.id,
+  })
+  expect(db.buscaPaginas(w.id, 'caio').map((x) => x.id)).toEqual([a.id])
+  expect(db.paginaPorSlug(w.id, 'estilo')?.id).toBe(b.id)
+  db.atualizaPagina(a.id, { fixada: true, editorTipo: 'agente', editorId: null })
+  const lista = db.paginas(w.id)
+  expect(lista[0]?.id).toBe(a.id)
+  expect(lista[0]?.editorTipo).toBe('agente')
+})

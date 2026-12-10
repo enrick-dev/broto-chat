@@ -40,12 +40,29 @@ export function Texto({ texto, nomes = [] }: { texto: string; nomes?: string[] }
       continue
     }
     if (/^#{1,3}\s/.test(l)) {
+      const nivel = (l.match(/^#+/)?.[0].length ?? 1) as 1 | 2 | 3
       blocos.push(
-        <p key={k++} className="titulo-md">
+        <p key={k++} className={`titulo-md titulo-md-${nivel}`}>
           {inline(l.replace(/^#+\s/, ''), nomes)}
         </p>,
       )
       i++
+      continue
+    }
+    if (/^>\s?/.test(l)) {
+      const cit: string[] = []
+      while (i < linhas.length && /^>\s?/.test(linhas[i] as string))
+        cit.push((linhas[i++] as string).replace(/^>\s?/, ''))
+      blocos.push(
+        <blockquote key={k++}>
+          {cit.map((t, j) => (
+            <Fragment key={j}>
+              {j > 0 && <br />}
+              {inline(t, nomes)}
+            </Fragment>
+          ))}
+        </blockquote>,
+      )
       continue
     }
     if (!l.trim()) {
@@ -56,7 +73,7 @@ export function Texto({ texto, nomes = [] }: { texto: string; nomes?: string[] }
     while (
       i < linhas.length &&
       (linhas[i] as string).trim() &&
-      !/^(```|\s*([-*]|\d+\.)\s|#{1,3}\s)/.test(linhas[i] as string)
+      !/^(```|\s*([-*]|\d+\.)\s|#{1,3}\s|>)/.test(linhas[i] as string)
     ) {
       par.push(linhas[i++] as string)
     }
@@ -76,13 +93,23 @@ export function Texto({ texto, nomes = [] }: { texto: string; nomes?: string[] }
 
 function inline(t: string, nomes: string[]): ReactNode[] {
   const partes: ReactNode[] = []
-  const re = /(\*\*[^*]+\*\*|`[^`]+`|https?:\/\/[^\s)]+|@[\p{L}\d_-]+)/gu
+  const re =
+    /(\[\[[^\]]+\]\]|\*\*[^*]+\*\*|(?<![\p{L}\d])_[^_\s][^_]*_(?![\p{L}\d])|`[^`]+`|https?:\/\/[^\s)]+|@[\p{L}\d_-]+)/gu
   let ultimo = 0
   let k = 0
   for (const m of t.matchAll(re)) {
     const s = m[0]
     if ((m.index ?? 0) > ultimo) partes.push(t.slice(ultimo, m.index))
-    if (s.startsWith('**')) partes.push(<strong key={k++}>{s.slice(2, -2)}</strong>)
+    if (s.startsWith('[[')) {
+      // [[endereco]] ou [[endereco|texto]]: link para outra página da wiki
+      const [alvo = '', rotulo] = s.slice(2, -2).split('|')
+      partes.push(
+        <a key={k++} href={`#wiki-${alvo.trim()}`} data-wiki={alvo.trim()} className="link-wiki">
+          {(rotulo ?? alvo).trim()}
+        </a>,
+      )
+    } else if (s.startsWith('**')) partes.push(<strong key={k++}>{s.slice(2, -2)}</strong>)
+    else if (s.startsWith('_')) partes.push(<em key={k++}>{s.slice(1, -1)}</em>)
     else if (s.startsWith('`')) partes.push(<code key={k++}>{s.slice(1, -1)}</code>)
     else if (s.startsWith('http'))
       partes.push(

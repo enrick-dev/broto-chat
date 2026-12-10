@@ -247,4 +247,20 @@ describe('api', () => {
     expect(`app:${id}` in depois.dados.agentes[0].acessos).toBe(false)
     await app.apps.encerra()
   }, 20_000)
+
+  test('wiki: cria, renomeia sem conflito, fixa e apaga', async () => {
+    const a = await pede('POST', `/api/w/${ws}/wiki`, { titulo: 'Guia de estilo', corpo: '# Oi' })
+    expect(a.status).toBe(201)
+    expect(a.dados.slug).toBe('guia-de-estilo')
+    const b = await pede('POST', `/api/w/${ws}/wiki`, { titulo: 'Guia de estilo', corpo: '' })
+    expect(b.dados.slug).toBe('guia-de-estilo-2')
+    const conflito = await pede('PATCH', `/api/w/${ws}/wiki/${b.dados.id}`, { slug: 'guia-de-estilo' })
+    expect(conflito.status).toBe(409)
+    const fixa = await pede('PATCH', `/api/w/${ws}/wiki/${b.dados.id}`, { fixada: true })
+    expect(fixa.dados.fixada).toBe(true)
+    const lista = (await pede('GET', `/api/w/${ws}/wiki`)).dados
+    expect(lista[0].id).toBe(b.dados.id)
+    expect((await pede('DELETE', `/api/w/${ws}/wiki/${a.dados.id}`)).status).toBe(200)
+    expect((await pede('GET', `/api/w/${ws}/wiki/${a.dados.id}`)).status).toBe(404)
+  })
 })

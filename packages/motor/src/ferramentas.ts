@@ -294,6 +294,23 @@ export const FERRAMENTAS: Ferramenta[] = [
   },
 ]
 
+/** Endereço de página da wiki: como o nome de habilidade, mas pode ser mais longo. */
+export const nomeDeSlug = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60)
+
+/** Um slug que ainda não existe no workspace: guia, guia-2, guia-3… */
+export function slugLivre(db: Banco, ws: string, base: string) {
+  let s = base
+  for (let i = 2; db.paginaPorSlug(ws, s); i++) s = `${base}-${i}`
+  return s
+}
+
 /** Nome de habilidade como vai depois da barra: minúsculas, sem acento, com hífens. */
 export const nomeDeHabilidade = (s: string) =>
   s
@@ -375,6 +392,82 @@ FERRAMENTAS.push(
           })
       if (h) ctx.avisa({ tipo: 'habilidade', habilidade: h })
       return `Habilidade /${nome} ${existe ? 'atualizada' : 'salva'}.`
+    },
+  },
+  {
+    nome: 'ler_wiki',
+    grupo: 'wiki',
+    nivel: 'ler',
+    descricao:
+      'Lê a wiki do time. Com pagina, traz o texto dela; com busca, procura nas páginas; sem nada, lista os títulos.',
+    parametros: obj({
+      pagina: str('endereço da página (slug), como aparece no índice'),
+      busca: str('palavras para procurar no título e no texto'),
+    }),
+    risco: () => 'baixo',
+    titulo: (a) =>
+      texto(a.pagina)
+        ? `Ler a página ${texto(a.pagina)}`
+        : texto(a.busca)
+          ? `Procurar "${texto(a.busca)}" na wiki`
+          : 'Ler a wiki',
+    async executa(ctx, a) {
+      const ws = ctx.agente.workspaceId
+      const slug = nomeDeSlug(texto(a.pagina))
+      if (slug) {
+        const p = ctx.db.paginaPorSlug(ws, slug)
+        if (!p) throw new Error(`a página ${slug} não existe`)
+        return `# ${p.titulo}\n\n${p.corpo}`.slice(0, LIMITE)
+      }
+      const termo = texto(a.busca).trim()
+      const ps = termo ? ctx.db.buscaPaginas(ws, termo) : ctx.db.paginas(ws)
+      if (!ps.length) return termo ? 'Nada encontrado na wiki.' : 'A wiki está vazia.'
+      return ps
+        .map((p) => {
+          if (!termo) return `- ${p.slug}: ${p.titulo}`
+          const i = p.corpo.toLowerCase().indexOf(termo.toLowerCase())
+          const trecho = i >= 0 ? p.corpo.slice(Math.max(0, i - 80), i + 160).replace(/\s+/g, ' ') : ''
+          return `- ${p.slug}: ${p.titulo}${trecho ? `\n  …${trecho}…` : ''}`
+        })
+        .join('\n')
+    },
+  },
+  {
+    nome: 'escrever_wiki',
+    grupo: 'wiki',
+    nivel: 'escrever',
+    descricao:
+      'Cria ou reescreve uma página da wiki do time, em markdown. Para mudar uma página que existe, leia antes com ler_wiki e mande o texto inteiro novo.',
+    parametros: obj(
+      {
+        titulo: str('título da página'),
+        corpo: str('o texto inteiro da página, em markdown'),
+        pagina: str('endereço (slug) de uma página que existe, para reescrever; vazio cria uma nova'),
+      },
+      ['titulo', 'corpo'],
+    ),
+    risco: () => 'baixo',
+    titulo: (a) => `Escrever "${texto(a.titulo)}" na wiki`,
+    async executa(ctx, a) {
+      const ws = ctx.agente.workspaceId
+      const titulo = texto(a.titulo).trim().slice(0, 120)
+      const corpo = texto(a.corpo).slice(0, 60_000)
+      if (!titulo) throw new Error('falta o título')
+      const existe = ctx.db.paginaPorSlug(ws, nomeDeSlug(texto(a.pagina)) || nomeDeSlug(titulo))
+      const p = existe
+        ? ctx.db.atualizaPagina(existe.id, { titulo, corpo, editorTipo: 'agente', editorId: ctx.agente.id })
+        : ctx.db.criaPagina({
+            workspaceId: ws,
+            slug: slugLivre(ctx.db, ws, nomeDeSlug(titulo) || 'pagina'),
+            titulo,
+            corpo,
+            autorTipo: 'agente',
+            autorId: ctx.agente.id,
+          })
+      if (!p) throw new Error('não deu para salvar')
+      ctx.avisa({ tipo: 'pagina', pagina: p })
+      ctx.partes.push({ tipo: 'pagina', paginaId: p.id, titulo: p.titulo, nova: !existe })
+      return `Página ${p.slug} ${existe ? 'atualizada' : 'criada'}.`
     },
   },
 )
