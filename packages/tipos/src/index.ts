@@ -515,6 +515,37 @@ export interface RegistroProgresso {
   texto: string
 }
 
+/**
+ * Um efeito de uma ferramenta que escreve (mandar e-mail, criar tarefa, chamar API): anotado
+ * antes de rodar e fechado depois. Numa retomada, o que já foi feito não se repete, e o que
+ * caiu no meio fica marcado como incerto.
+ */
+export interface Efeito {
+  id: Id
+  execucaoId: Id
+  chamadaId: string
+  ferramenta: string
+  estado: 'fazendo' | 'feito' | 'falhou'
+  resultado: string
+  criadoEm: number
+  atualizadoEm: number
+}
+
+/** Duas lembranças dizem a mesma coisa: iguais sem acento e pontuação, ou uma contém a outra. */
+export function mesmaLembranca(a: string, b: string) {
+  const norma = (t: string) =>
+    t
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+  const x = norma(a)
+  const y = norma(b)
+  if (!x || !y) return false
+  return x === y || (Math.min(x.length, y.length) >= 12 && (x.includes(y) || y.includes(x)))
+}
+
 /** Voltas sozinho numa tarefa antes de parar para uma pessoa olhar. */
 export const MAX_VOLTAS_TAREFA = 8
 

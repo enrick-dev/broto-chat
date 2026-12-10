@@ -12,6 +12,7 @@ import {
   type Conversa,
   type Convite,
   type Delegacao,
+  type Efeito,
   type Entrega,
   type Escopo,
   type EstadoAgente,
@@ -270,6 +271,17 @@ const paraAprovacao = (l: Linha): Aprovacao & { chamadaId: string } => ({
   decididaPor: ou(l.decidida_por),
   decididaEm: ou(l.decidida_em),
   criadoEm: n(l.criado_em),
+})
+
+const paraEfeito = (l: Linha): Efeito => ({
+  id: s(l.id),
+  execucaoId: s(l.execucao_id),
+  chamadaId: s(l.chamada_id),
+  ferramenta: s(l.ferramenta),
+  estado: s(l.estado) as Efeito['estado'],
+  resultado: s(l.resultado),
+  criadoEm: n(l.criado_em),
+  atualizadoEm: n(l.atualizado_em),
 })
 
 const paraTarefa = (l: Linha): Tarefa => ({
@@ -1708,6 +1720,79 @@ export class Banco {
       evento: paraEventoEntrada(this.um('SELECT * FROM eventos_entrada WHERE id = ?', id) as Linha),
       novo: true,
     }
+  }
+
+  // ---- efeitos: o que as ferramentas que escrevem já fizeram
+
+  /** Anota o efeito antes de rodar; se já existe (retomada), devolve o que está anotado. */
+  comecaEfeito(d: {
+    workspaceId: Id
+    execucaoId: Id
+    chamadaId: string
+    ferramenta: string
+    argumentos: unknown
+  }) {
+    const agora = Date.now()
+    this.roda(
+      `INSERT OR IGNORE INTO efeitos (id, workspace_id, execucao_id, chamada_id, ferramenta, argumentos, estado,
+        criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, 'fazendo', ?, ?)`,
+      novoId(),
+      d.workspaceId,
+      d.execucaoId,
+      d.chamadaId,
+      d.ferramenta,
+      JSON.stringify(d.argumentos ?? {}).slice(0, 20_000),
+      agora,
+      agora,
+    )
+    return this.efeito(d.execucaoId, d.chamadaId) as Efeito
+  }
+
+  efeito(execucaoId: Id, chamadaId: string): Efeito | null {
+    const l = this.um('SELECT * FROM efeitos WHERE execucao_id = ? AND chamada_id = ?', execucaoId, chamadaId)
+    return l ? paraEfeito(l) : null
+  }
+
+  efeitosDaExecucao(execucaoId: Id): Efeito[] {
+    return this.todos('SELECT * FROM efeitos WHERE execucao_id = ? ORDER BY criado_em', execucaoId).map(
+      paraEfeito,
+    )
+  }
+
+  fechaEfeito(id: Id, estado: 'feito' | 'falhou', resultado: string) {
+    this.roda(
+      'UPDATE efeitos SET estado = ?, resultado = ?, atualizado_em = ? WHERE id = ?',
+      estado,
+      resultado.slice(0, 20_000),
+      Date.now(),
+      id,
+    )
+  }
+
+  /** Eventos da caixa que acordaram uma execução (o "por que rodou"). */
+  eventosDaExecucao(execucaoId: Id): EventoEntrada[] {
+    return this.todos(
+      'SELECT * FROM eventos_entrada WHERE execucao_id = ? ORDER BY criado_em',
+      execucaoId,
+    ).map(paraEventoEntrada)
+  }
+
+  /** Agentes ativos com pelo menos `minimo` lembranças ativas. */
+  agentesComMemoria(minimo: number): Id[] {
+    return this.todos(
+      `SELECT m.agente_id FROM memorias m JOIN agentes a ON a.id = m.agente_id
+       WHERE m.estado = 'ativa' AND a.arquivado = 0 GROUP BY m.agente_id HAVING count(*) >= ?`,
+      minimo,
+    ).map((l) => s(l.agente_id))
+  }
+
+  memoriaCuradaEm(agenteId: Id): number | null {
+    const l = this.um('SELECT memoria_curada_em FROM agentes WHERE id = ?', agenteId)
+    return l?.memoria_curada_em == null ? null : n(l.memoria_curada_em)
+  }
+
+  marcaMemoriaCurada(agenteId: Id, t = Date.now()) {
+    this.roda('UPDATE agentes SET memoria_curada_em = ? WHERE id = ?', t, agenteId)
   }
 
   /** Evento que não vai virar execução (agente arquivado). */

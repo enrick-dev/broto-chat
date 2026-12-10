@@ -464,4 +464,20 @@ export const MIGRACOES: string[] = [
     usado_em INTEGER
   );
   `,
+  `
+  CREATE TABLE efeitos (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    execucao_id TEXT NOT NULL,
+    chamada_id TEXT NOT NULL,
+    ferramenta TEXT NOT NULL,
+    argumentos TEXT NOT NULL DEFAULT '{}',
+    estado TEXT NOT NULL,
+    resultado TEXT NOT NULL DEFAULT '',
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX efeitos_chamada ON efeitos(execucao_id, chamada_id);
+  ALTER TABLE agentes ADD COLUMN memoria_curada_em INTEGER;
+  `,
 ]

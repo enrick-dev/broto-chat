@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Banco } from '@broto/db'
 import { verificaPorRegras } from '@broto/tipos'
+import { leAvaliacao, leCuradoria } from './curadoria'
 import type { Chamada, Pedido, Provedor, Resposta } from './historico'
 import { indiceDaMemoria, Motor, SILENCIO } from './motor'
 import { anthropic } from './provedores/anthropic'
@@ -261,5 +262,94 @@ describe('cache de prompt', () => {
     expect((corpo.tools as { cache_control?: unknown }[])[1]?.cache_control).toEqual({ type: 'ephemeral' })
     expect(s).toContain('"text":"oi","cache_control"')
     expect(r.uso.entrada).toBe(110)
+  })
+})
+
+describe('avaliador e curadoria', () => {
+  test('leitura das respostas: só o que faz sentido passa', () => {
+    expect(
+      leCuradoria('{"juntar":[{"de":[1,2],"texto":"X"},{"de":[2,3],"texto":"Y"}],"remover":[1,4,9]}', 4),
+    ).toEqual({
+      juntar: [{ de: [1, 2], texto: 'X' }],
+      remover: [4],
+    })
+    expect(leCuradoria('nada a fazer', 3)).toEqual({ juntar: [], remover: [] })
+    expect(leAvaliacao('REFAZER: 2, 3 — faltou rodar os testes', ['1', '2', '3'])).toEqual({
+      aprovado: false,
+      refazer: ['2', '3'],
+      motivo: 'faltou rodar os testes',
+    })
+    expect(leAvaliacao('APROVADO: tudo conferido', ['1']).aprovado).toBe(true)
+    expect(leAvaliacao('REFAZER: tudo — ruim', ['1']).aprovado).toBe(true)
+  })
+
+  test('avaliador pede para refazer um item: volta a aberto, o agente continua e depois aprova', async () => {
+    const prov = roteiro([
+      chama('planejar', { itens: ['coletar', 'escrever'] }),
+      chama('marcar_item', { numero: 1, verificacao: 'conferi as 40 linhas do arquivo' }),
+      chama('marcar_item', { numero: 2, verificacao: 'abri o relatório e li' }),
+      fala('pronto'),
+      fala('REFAZER: 2 — a conferência não diz o que foi checado'),
+      chama('marcar_item', {
+        numero: 2,
+        verificacao: 'o relatório tem as 3 seções e os totais batem com a planilha',
+      }),
+      fala('pronto de novo'),
+      fala('APROVADO: cada item tem conferência concreta'),
+    ])
+    const { db, w, motor, agente, conversa } = cena(prov)
+    db.atualizaAgente(agente.id, { provedor: 'anthropic' })
+    const t = db.criaTarefa({
+      workspaceId: w.id,
+      titulo: 'Relatório',
+      descricao: '',
+      agenteId: agente.id,
+      conversaId: conversa.id,
+    })
+    motor.enfileira(
+      db.criaExecucao({
+        workspaceId: w.id,
+        agenteId: agente.id,
+        conversaId: conversa.id,
+        tarefaId: t.id,
+        pedido: 'Tarefa #1',
+      }),
+    )
+    await motor.ocioso()
+    await Bun.sleep(50)
+    await motor.ocioso()
+    const fim = db.tarefa(t.id)
+    expect(fim?.estado).toBe('revisao')
+    expect(fim?.comentarios.map((c) => c.texto)).toEqual([
+      'Avaliação: refazer 2 — a conferência não diz o que foi checado',
+      'Avaliação: aprovado — cada item tem conferência concreta',
+    ])
+    // o avaliador não viu a conversa da sessão, só o resumo da tarefa
+    expect(prov.pedidos[4]?.sistema).toContain('ceticismo')
+    expect(prov.pedidos[4]?.ferramentas).toHaveLength(0)
+  })
+
+  test('curadoria: junta repetidas sem modelo e o que o modelo pede, sem tocar no que uma pessoa escreveu', async () => {
+    const prov = roteiro([
+      fala('{"juntar":[{"de":[1,2],"texto":"Relatórios saem às sextas, em PDF"}],"remover":[]}'),
+    ])
+    const { db, w, motor, agente } = cena(prov)
+    db.atualizaAgente(agente.id, { provedor: 'anthropic' })
+    const m = (texto: string, origem: 'agente' | 'pessoa' = 'agente') =>
+      db.criaMemoria({ workspaceId: w.id, agenteId: agente.id, texto, origem })
+    m('Relatórios saem às sextas')
+    m('Relatórios vão em PDF')
+    m('O cliente prefere e-mail curto.')
+    m('o cliente prefere e-mail curto')
+    m('Nunca falar de preço sem a Ana', 'pessoa')
+    const r = await motor.curaMemoria(agente.id, true)
+    expect(r).toMatchObject({ antes: 5, depois: 3 })
+    const textos = db.memorias(agente.id, 'ativa').map((x) => x.texto)
+    expect(textos).toContain('Relatórios saem às sextas, em PDF')
+    expect(textos).toContain('Nunca falar de preço sem a Ana')
+    // a pessoa não foi para o modelo
+    expect(JSON.stringify(prov.pedidos[0]?.turnos)).not.toContain('Ana')
+    // sem forçar, só cura quando passa do tamanho e uma vez por dia
+    expect(await motor.curaMemoria(agente.id)).toBeNull()
   })
 })
