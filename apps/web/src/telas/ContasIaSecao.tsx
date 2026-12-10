@@ -14,12 +14,29 @@ const NOME_PROVEDOR: Record<string, string> = {
   ollama: 'Ollama',
 }
 
+/** Mostra só o começo do e-mail: `en•••@gmail.com`. */
+export function mascaraEmail(email: string | null | undefined): string {
+  if (!email) return ''
+  const [nome = '', dominio] = email.split('@')
+  if (!dominio) return ''
+  return `${nome.slice(0, 2)}•••@${dominio}`
+}
+
+/** Texto do estado, para leitores de tela. */
+function textoEstado(conta: ContaIa): string {
+  if (conta.estado === 'limite')
+    return `sem limite agora${conta.limiteAte ? `, volta ${quando(conta.limiteAte)}` : ''}`
+  if (conta.estado === 'invalida') return 'acesso recusado'
+  if (conta.estado === 'desativada') return 'pausada'
+  return 'pronta'
+}
+
 /** O selo do estado da conta: cor por papel, sempre com texto (nunca só cor). */
 export function SeloConta({ conta }: { conta: ContaIa }) {
   if (conta.estado === 'limite')
     return (
       <Etiqueta papel="atencao" icone="aviso">
-        No limite{conta.limiteAte ? `, volta ${quando(conta.limiteAte)}` : ''}
+        Sem limite agora{conta.limiteAte ? `, volta ${quando(conta.limiteAte)}` : ''}
       </Etiqueta>
     )
   if (conta.estado === 'invalida')
@@ -29,7 +46,7 @@ export function SeloConta({ conta }: { conta: ContaIa }) {
       </Etiqueta>
     )
   if (conta.estado === 'desativada') return <Etiqueta papel="neutro">Pausada</Etiqueta>
-  return <Etiqueta papel="pronto">Em uso</Etiqueta>
+  return <Etiqueta papel="pronto">Pronto</Etiqueta>
 }
 
 /** Um cartão de conta: nome, selo, o que a pessoa reconhece (e-mail, plano, fim do acesso) e o menu. */
@@ -62,12 +79,14 @@ export function CartaoConta({
   }
   const detalhes = [
     NOME_PROVEDOR[conta.provedor] ?? conta.provedor,
-    conta.email,
+    mascaraEmail(conta.email),
     conta.plano,
-    conta.ultimos4 ? `termina em ${conta.ultimos4}` : '',
   ].filter(Boolean)
   return (
-    <li className={`conta-ia ${conta.estado === 'ativa' ? '' : 'conta-ia-parada'}`}>
+    <li
+      className={`conta-ia ${conta.estado === 'ativa' ? '' : 'conta-ia-parada'}`}
+      aria-label={`${conta.apelido}, ${textoEstado(conta)}`}
+    >
       <span className="conta-ia-ordem" aria-hidden="true">
         {posicao}
       </span>
@@ -105,7 +124,9 @@ export function CartaoConta({
           </span>
         )}
       </div>
-      <SeloConta conta={conta} />
+      <span className="conta-ia-selo" aria-live="polite">
+        <SeloConta conta={conta} />
+      </span>
       <Menu
         rotulo={`Ações da conta ${conta.apelido}`}
         itens={[
@@ -173,8 +194,7 @@ export function ContasIaSecao() {
       <header className="ajustes-topo">
         <h2>Contas de IA</h2>
         <p className="discreto">
-          As contas que os agentes usam, na ordem de uso. O acesso fica guardado no cofre e aqui só aparece o
-          fim dele.
+          As contas que os agentes usam. O acesso fica no cofre.
         </p>
       </header>
       <section className="grupo-ajustes">

@@ -8,7 +8,7 @@ const conta = (o: Partial<ContaIa> = {}): ContaIa => ({
   workspaceId: 'w',
   provedor: 'anthropic',
   apelido: 'Pessoal',
-  email: 'a@b.c',
+  email: 'ana@b.c',
   plano: 'Max',
   ordem: 0,
   estado: 'ativa',
@@ -23,16 +23,16 @@ const conta = (o: Partial<ContaIa> = {}): ContaIa => ({
 
 describe('contas de IA', () => {
   test('selo diz o estado com texto', () => {
-    expect(renderToStaticMarkup(<SeloConta conta={conta()} />)).toContain('Em uso')
+    expect(renderToStaticMarkup(<SeloConta conta={conta()} />)).toContain('Pronto')
     expect(renderToStaticMarkup(<SeloConta conta={conta({ estado: 'desativada' })} />)).toContain('Pausada')
     expect(renderToStaticMarkup(<SeloConta conta={conta({ estado: 'invalida' })} />)).toContain('recusado')
     expect(
       renderToStaticMarkup(
         <SeloConta conta={conta({ estado: 'limite', limiteAte: Date.now() + 3_600_000 })} />,
       ),
-    ).toContain('No limite, volta')
+    ).toContain('Sem limite agora, volta')
   })
-  test('cartão mostra nome, plano e o fim do acesso', () => {
+  test('cartão mostra nome e plano, e-mail mascarado, sem fim da credencial', () => {
     const h = renderToStaticMarkup(
       <CartaoConta
         conta={conta()}
@@ -44,6 +44,8 @@ describe('contas de IA', () => {
     )
     expect(h).toContain('Pessoal')
     expect(h).toContain('Max')
-    expect(h).toContain('termina em wxyz')
+    expect(h).toContain('an•••@b.c')
+    expect(h).not.toContain('wxyz')
+    expect(h).toContain('aria-label="Pessoal, pronta"')
   })
 })

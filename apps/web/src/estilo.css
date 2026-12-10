@@ -4455,8 +4455,8 @@ kbd {
   gap: 12px;
   padding: 12px 14px;
   border: 1px solid var(--linha);
-  border-radius: 10px;
-  background: var(--fundo-cartao, transparent);
+  border-radius: var(--raio-cartao);
+  background: var(--superficie);
 }
 .conta-ia-parada .item-nome {
   color: var(--texto-suave);
@@ -4487,5 +4487,17 @@ kbd {
 @media (max-width: 64rem) {
   .conta-ia {
     flex-wrap: wrap;
+  }
+  .conta-ia .item-textos {
+    flex-basis: calc(100% - 6rem);
+  }
+  .conta-ia-selo {
+    order: 3;
+    flex-basis: 100%;
+    padding-left: 2.25rem;
+  }
+  .conta-ia button {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
