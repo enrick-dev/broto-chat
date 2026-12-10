@@ -1,0 +1,534 @@
+/* Boas-vindas do app: um jardim à noite, com Brotos boiando, e um cartão no meio. */
+:root {
+  --moldura: #0e0e0e;
+  --superficie: #1b1b1a;
+  --elevada: #252524;
+  --linha: #30302e;
+  --texto: #f5f5f5;
+  --suave: #a3a3a0;
+  --fraco: #6b6b69;
+  --principal: #f2f2f2;
+  --sobre-principal: #141414;
+  --broto: #f2c94c;
+  --pronto: #34c77b;
+  --erro: #ff6b6b;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none;
+}
+main[hidden],
+.achado[hidden],
+.cartao[hidden],
+.erro[hidden],
+.botao[hidden] {
+  display: none;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--moldura);
+  color: var(--texto);
+  font:
+    14px / 1.45 "Inter",
+    -apple-system,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+/* faixa de cima para arrastar a janela (no Mac os botões ficam nela) */
+.arrasto {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 44px;
+  -webkit-app-region: drag;
+  z-index: 5;
+}
+
+/* o céu: um brilho dourado em cima e um verde de folha embaixo, bem fracos */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(60vmax 40vmax at 18% -8%, rgba(242, 201, 76, 0.14), transparent 60%),
+    radial-gradient(70vmax 45vmax at 85% 112%, rgba(52, 199, 123, 0.12), transparent 62%),
+    radial-gradient(40vmax 30vmax at 50% 55%, rgba(74, 149, 255, 0.06), transparent 70%);
+  pointer-events: none;
+}
+/* um chão de grama em pontinhos, só embaixo */
+body::after {
+  content: "";
+  position: fixed;
+  inset: auto 0 0 0;
+  height: 34vh;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1.4px);
+  background-size: 14px 14px;
+  -webkit-mask-image: linear-gradient(to top, #000, transparent);
+  mask-image: linear-gradient(to top, #000, transparent);
+  pointer-events: none;
+}
+
+/* Brotos boiando ao fundo, cada um no seu ritmo */
+.jardim {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.jardim broto-pet {
+  position: absolute;
+  opacity: var(--o, 0.55);
+  filter: blur(var(--b, 0px));
+  animation: boia var(--t, 14s) ease-in-out var(--d, 0s) infinite alternate;
+}
+@keyframes boia {
+  from {
+    transform: translate3d(0, 0, 0) rotate(-4deg);
+  }
+  to {
+    transform: translate3d(var(--x, 12px), var(--y, -26px), 0) rotate(4deg);
+  }
+}
+
+/* abertura: o Broto grande e o nome */
+.abertura {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  transition:
+    opacity 0.5s ease,
+    transform 0.6s ease;
+}
+.abertura.sai {
+  opacity: 0;
+  transform: scale(0.94);
+  pointer-events: none;
+}
+.marca {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+  color: var(--suave);
+}
+.marca strong {
+  color: var(--texto);
+  font-weight: 650;
+}
+
+main {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 56px 20px 32px;
+  overflow: auto;
+}
+.cartao {
+  width: min(460px, 100%);
+  background: color-mix(in srgb, var(--superficie) 94%, transparent);
+  border: 1px solid var(--linha);
+  border-radius: 20px;
+  padding: 26px 26px 22px;
+  box-shadow:
+    0 30px 80px -20px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(255, 255, 255, 0.02) inset;
+  backdrop-filter: blur(18px);
+  animation: entra 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  user-select: text;
+}
+@keyframes entra {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+}
+
+.trio {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 44px;
+  margin-bottom: 14px;
+}
+.trio.pequeno {
+  height: 38px;
+  align-items: center;
+  gap: 8px;
+}
+.fio {
+  width: 26px;
+  border-top: 2px dotted var(--fraco);
+}
+.computador svg {
+  width: 30px;
+  height: 30px;
+}
+
+h1 {
+  margin: 0 0 6px;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-weight: 650;
+}
+h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  font-weight: 620;
+}
+.suave {
+  color: var(--suave);
+  margin: 0 0 4px;
+}
+.sobretitulo {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--fraco);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.achado {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin: 0 0 16px;
+  border: 1px solid var(--linha);
+  border-radius: 12px;
+  background: var(--elevada);
+  font-size: 13px;
+}
+.achado #achado-texto {
+  flex: 1;
+}
+.ponto {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pronto);
+  box-shadow: 0 0 0 4px rgba(52, 199, 123, 0.18);
+}
+
+.opcoes {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0 4px;
+}
+.opcao {
+  display: grid;
+  grid-template-columns: 36px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  background: var(--elevada);
+  border: 1px solid var(--linha);
+  border-radius: 14px;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.15s;
+}
+.opcao:hover {
+  background: #2d2d2b;
+  border-color: #3d3d3a;
+}
+.opcao:active {
+  transform: scale(0.99);
+}
+.opcao:focus-visible,
+.botao:focus-visible,
+.link:focus-visible,
+.campo:focus-visible {
+  outline: 2px solid var(--broto);
+  outline-offset: 2px;
+}
+.opcao .icone {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.opcao .icone svg {
+  width: 20px;
+  height: 20px;
+}
+.opcao.destaque {
+  border-color: color-mix(in srgb, var(--broto) 45%, var(--linha));
+}
+.opcao.destaque .icone {
+  background: color-mix(in srgb, var(--broto) 18%, transparent);
+  color: var(--broto);
+}
+.op-texto {
+  display: grid;
+  gap: 2px;
+}
+.op-texto small {
+  color: var(--suave);
+  font-size: 12.5px;
+}
+.selo {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--broto);
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--broto) 14%, transparent);
+}
+.seta {
+  color: var(--fraco);
+  font-size: 20px;
+}
+
+.botao {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--linha);
+  background: var(--elevada);
+  cursor: pointer;
+  font-weight: 550;
+}
+.botao:hover {
+  background: #2f2f2d;
+}
+.botao.principal {
+  background: var(--principal);
+  color: var(--sobre-principal);
+  border-color: transparent;
+}
+.botao.principal:hover {
+  background: #fff;
+}
+.botao:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.botao.pequeno {
+  padding: 4px 10px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--texto);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.acoes {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 20px;
+}
+.rodape {
+  margin: 16px 0 0;
+  color: var(--suave);
+  font-size: 13px;
+}
+.erro {
+  color: var(--erro);
+  font-size: 13px;
+  margin: 12px 0 0;
+}
+
+.rotulo {
+  display: block;
+  font-size: 12.5px;
+  color: var(--suave);
+  margin: 14px 0 6px;
+}
+.campo {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--linha);
+  background: #121212;
+}
+.dica {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--fraco);
+}
+
+.encontrados {
+  margin-top: 18px;
+}
+.linha-titulo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--fraco);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.encontrados ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  border-top: 1px solid var(--linha);
+}
+.encontrados li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--linha);
+}
+.encontrados li .nome {
+  flex: 1;
+  display: grid;
+}
+.encontrados li small {
+  color: var(--suave);
+}
+.encontrados li.vazio {
+  color: var(--fraco);
+  font-size: 13px;
+}
+
+.passos {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+  display: grid;
+  gap: 10px;
+}
+.passos li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--fraco);
+}
+.passos li::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--linha);
+  flex: none;
+}
+.passos li.agora {
+  color: var(--texto);
+}
+.passos li.agora::before {
+  border-color: var(--broto);
+  border-right-color: transparent;
+  animation: gira 0.8s linear infinite;
+}
+.passos li.feito {
+  color: var(--suave);
+}
+.passos li.feito::before {
+  border-color: var(--pronto);
+  background: var(--pronto);
+  box-shadow: inset 0 0 0 3px var(--superficie);
+}
+@keyframes gira {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.numerada {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  margin: 16px 0 0;
+  list-style: none;
+  counter-reset: n;
+  display: grid;
+  gap: 14px;
+}
+.numerada li {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  counter-increment: n;
+  display: grid;
+  gap: 6px;
+  padding-left: 32px;
+  position: relative;
+}
+.numerada li::before {
+  content: counter(n);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--linha);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: var(--suave);
+}
+.comando {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--linha);
+  background: #121212;
+}
+.comando code {
+  flex: 1;
+  min-width: 0;
+  font:
+    12px / 1.4 "JetBrains Mono",
+    ui-monospace,
+    Menlo,
+    monospace;
+  word-break: break-all;
+  user-select: all;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jardim broto-pet,
+  .cartao,
+  .passos li.agora::before {
+    animation: none;
+  }
+  .abertura {
+    transition: none;
+  }
+}
