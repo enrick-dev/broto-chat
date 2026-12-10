@@ -5429,3 +5429,96 @@ html[data-app="mac"] .app-topo :is(button, a, input, nav, [role="button"], .topo
 .historico-diff dd.depois {
   color: var(--pronto);
 }
+
+/* Este computador (só no app de Mac, Windows e Linux) */
+.computador-topo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.computador-icone {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+}
+.computador-icone broto-pet {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+}
+.atencao-texto {
+  color: var(--atencao);
+}
+.em-uso {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--raio-cartao);
+  border: 1px solid color-mix(in srgb, var(--atencao) 40%, var(--linha));
+  background: color-mix(in srgb, var(--atencao) 8%, var(--superficie));
+}
+.em-uso > span {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.alcance .opcao-alcance {
+  display: flex;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--linha);
+  cursor: pointer;
+}
+.alcance .opcao-alcance > span {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.alcance .opcao-alcance small {
+  color: var(--texto-suave);
+}
+.alcance .opcao-alcance input[type="radio"] {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--principal);
+  margin: 3px 0 0;
+}
+.alcance .opcao-alcance .entrada {
+  width: min(360px, 100%);
+  margin-top: 4px;
+}
+.linha-ajuste.fim {
+  justify-content: flex-end;
+}
+.atividade-pc {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+}
+.atividade-pc li {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--linha);
+}
+.atividade-pc li.erro {
+  color: var(--erro);
+}
+.linha-ajuste select.hora-copia {
+  width: 120px;
+}
