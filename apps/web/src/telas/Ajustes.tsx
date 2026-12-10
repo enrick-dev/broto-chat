@@ -1,4 +1,11 @@
-import { type AjustesWorkspace, custo, type Evento, type Provedor, temPreco } from '@broto/tipos'
+import {
+  type AjustesWorkspace,
+  custo,
+  type Evento,
+  type Permissao,
+  type Provedor,
+  temPreco,
+} from '@broto/tipos'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type Provedores, type UsoDia } from '../api'
 import { vai } from '../rota'
@@ -12,6 +19,7 @@ import { opcaoAgente } from '../ui/opcoes'
 import { PaginaComNav } from '../ui/Pagina'
 import { AppsSecao } from './Apps'
 import { AvatarPessoa, ContaSecao, Linha, NotificacoesSecao, PessoasSecao, WorkspaceSecao } from './Conta'
+import { CargosSecao } from './equipe/Cargos'
 import { CofreSecao, MaquinasSecao } from './Maquinas'
 
 const GRUPOS: { titulo?: string; itens: [string, string, string][] }[] = [
@@ -37,6 +45,7 @@ const GRUPOS: { titulo?: string; itens: [string, string, string][] }[] = [
     titulo: 'Time',
     itens: [
       ['pessoas', 'Pessoas', 'pessoas'],
+      ['cargos', 'Cargos', 'escudo'],
       ['auditoria', 'Auditoria', 'historico'],
       ['workspace', 'Workspace', 'grade'],
     ],
@@ -56,8 +65,13 @@ export const temaSalvo = (): Tema => {
   }
 }
 
+/** Seções que pedem uma permissão para aparecer. */
+const PRECISA: Record<string, Permissao> = { uso: 'custos.ver', auditoria: 'auditoria.ver' }
+
 export function Ajustes({ secao, raiz = false }: { secao: string; raiz?: boolean }) {
   const ws = useEstado((e) => e.ws) as string
+  const perms = useEstado((e) => e.painel?.permissoes) ?? []
+  const pode = (k: string) => !PRECISA[k] || perms.includes(PRECISA[k] as Permissao)
   return (
     <PaginaComNav
       titulo="Configurações"
@@ -67,7 +81,7 @@ export function Ajustes({ secao, raiz = false }: { secao: string; raiz?: boolean
       voltar={() => vai(`/w/${ws}/ajustes`)}
       grupos={GRUPOS.map((g) => ({
         ...(g.titulo ? { titulo: g.titulo } : {}),
-        itens: g.itens.map(([k, t, i]) => ({ chave: k, rotulo: t, icone: i })),
+        itens: g.itens.filter(([k]) => pode(k)).map(([k, t, i]) => ({ chave: k, rotulo: t, icone: i })),
       }))}
     >
       <div className="ajustes-conteudo">
@@ -78,9 +92,10 @@ export function Ajustes({ secao, raiz = false }: { secao: string; raiz?: boolean
         {secao === 'apps' && <AppsSecao />}
         {secao === 'maquinas' && <MaquinasSecao />}
         {secao === 'cofre' && <CofreSecao />}
-        {secao === 'uso' && <Uso />}
+        {secao === 'uso' && pode('uso') && <Uso />}
         {secao === 'pessoas' && <PessoasSecao />}
-        {secao === 'auditoria' && <Auditoria />}
+        {secao === 'cargos' && <CargosSecao />}
+        {secao === 'auditoria' && pode('auditoria') && <Auditoria />}
         {secao === 'workspace' && <WorkspaceSecao />}
       </div>
     </PaginaComNav>

@@ -4811,7 +4811,7 @@ details > summary::-webkit-details-marker {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.escolha-texto.vazio {
+.escolha-texto.sem-valor {
   color: var(--texto-fraco);
   font-weight: 400;
 }

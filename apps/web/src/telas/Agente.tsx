@@ -17,6 +17,8 @@ import { Icone } from '../ui/Icone'
 import { nomeDoModelo } from '../ui/Modelo'
 import { Texto } from '../ui/Texto'
 import { IconeApp } from './Apps'
+import { ComQuem } from './equipe/ComQuem'
+import { gerencio } from './equipe/comum'
 import { NovaRotina } from './Trabalho'
 
 const ABAS: [string, string][] = [
@@ -48,6 +50,7 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
   const [execucoes, setExecucoes] = useState<Execucao[]>([])
   const [rotinas, setRotinas] = useState<RotinaD[]>([])
   const [uso, setUso] = useState({ execucoes: 0, entrada: 0, saida: 0 })
+  const eu = useEstado((e) => e.conta?.pessoa?.id) ?? ''
   const [menu, setMenu] = useState(false)
   const [confirmaArquivo, setConfirmaArquivo] = useState(false)
 
@@ -155,7 +158,7 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
               >
                 <Icone nome="download" tamanho={15} /> Exportar (.json)
               </button>
-              {painel.cargo !== 'membro' && (
+              {gerencio(painel, eu, agente) && (
                 <button
                   type="button"
                   className="perigo"
@@ -281,6 +284,19 @@ function Visao({
         </section>
       </div>
       <div className="coluna">
+        <section className="cartao">
+          <div className="cartao-topo">
+            <h2>Com quem</h2>
+            <button
+              type="button"
+              className="link-botao pequeno"
+              onClick={() => vai(`/w/${ws}/equipe/organograma`)}
+            >
+              Ver no organograma
+            </button>
+          </div>
+          <ComQuem agente={agente} />
+        </section>
         <section className="cartao">
           <h2>Esta semana</h2>
           <p className="numero-grande">{uso.execucoes}</p>

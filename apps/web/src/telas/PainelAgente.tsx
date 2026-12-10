@@ -5,9 +5,11 @@ import { vai } from '../rota'
 import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { ESTADO_INFO, iniciais, quando } from '../ui/base'
+import { NOME_CARGO } from '../ui/Gente'
 import { Icone } from '../ui/Icone'
 import { nomeDoModelo } from '../ui/Modelo'
 import { Computador } from './Agente'
+import { PermissoesCanal, resumoPermissoes } from './equipe/PermissoesCanal'
 import { ComputadorDoAgente, MiniaturaTela } from './Maquinas'
 
 type Sub = 'raiz' | 'computador'
@@ -192,6 +194,7 @@ export function PainelCanal({ conversa, participantes }: { conversa: Conv; parti
   const painel = useEstado((e) => e.painel)
   const [adiciona, setAdiciona] = useState(false)
   const [tirar, setTirar] = useState<string | null>(null)
+  const [permissoes, setPermissoes] = useState(false)
   if (!painel) return null
   const agentes = participantes
     .filter((p) => p.tipo === 'agente')
@@ -275,17 +278,27 @@ export function PainelCanal({ conversa, participantes }: { conversa: Conv; parti
             </button>
           )}
         </div>
+        <p className="painel-grupo-titulo">Permissões</p>
+        <div className="painel-grupo">
+          <button type="button" className="painel-linha" onClick={() => setPermissoes(true)}>
+            <Icone nome="escudo" tamanho={16} />
+            <span className="linha-rotulo">Permissões avançadas</span>
+            <span className="linha-valor">{resumoPermissoes(conversa)}</span>
+            <Icone nome="direita" tamanho={14} />
+          </button>
+        </div>
         <p className="painel-grupo-titulo">Pessoas · {pessoas.length}</p>
         <div className="painel-grupo">
           {pessoas.map((p) => (
             <div key={p.id} className="painel-linha">
               <span className="avatar-pessoa pequeno">{iniciais(p.nome)}</span>
               <span className="linha-rotulo">{p.nome}</span>
-              <span className="linha-valor">{p.cargo}</span>
+              <span className="linha-valor">{NOME_CARGO[p.cargo]}</span>
             </div>
           ))}
         </div>
       </div>
+      {permissoes && <PermissoesCanal conversa={conversa} fecha={() => setPermissoes(false)} />}
     </aside>
   )
 }

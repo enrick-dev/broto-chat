@@ -20,7 +20,7 @@ import { Icone } from './Icone'
 
 // ---- balão: posicionado no body (não é cortado por quem rola) e preso ao botão
 
-function useBalao(aberto: boolean, fecha: () => void, ancora: React.RefObject<HTMLElement | null>) {
+export function useBalao(aberto: boolean, fecha: () => void, ancora: React.RefObject<HTMLElement | null>) {
   const balao = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ top: number; left: number; minWidth: number; acima: boolean } | null>(null)
 
@@ -72,7 +72,7 @@ function useBalao(aberto: boolean, fecha: () => void, ancora: React.RefObject<HT
   return { balao, pos }
 }
 
-function Balao({
+export function Balao({
   aberto,
   pos,
   balao,
@@ -252,7 +252,7 @@ export function Escolha<T extends string>({
         onKeyDown={teclas}
       >
         {atual?.marca && <span className="escolha-marca">{atual.marca}</span>}
-        <span className={`escolha-texto ${atual ? '' : 'vazio'}`}>{atual?.rotulo ?? vazio}</span>
+        <span className={`escolha-texto ${atual ? '' : 'sem-valor'}`}>{atual?.rotulo ?? vazio}</span>
         <Icone nome="baixo" tamanho={14} className="escolha-seta" />
       </button>
       <Balao

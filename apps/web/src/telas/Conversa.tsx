@@ -1,4 +1,11 @@
-import type { Aprovacao, Conversa as Conv, Mensagem as Msg, Participante } from '@broto/tipos'
+import {
+  type Aprovacao,
+  type Conversa as Conv,
+  type Mensagem as Msg,
+  type Participante,
+  podeFalar,
+  podeNoCanal,
+} from '@broto/tipos'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { vai } from '../rota'
@@ -14,6 +21,7 @@ import {
 } from '../ui/Chat'
 import { Icone } from '../ui/Icone'
 import { sugestoesPara } from '../ui/sugestoes'
+import { meuContexto } from './equipe/comum'
 import { PainelAgente, PainelCanal } from './PainelAgente'
 
 /** Duas mensagens seguidas do mesmo autor, em menos de dois minutos e sem cartões, se juntam. */
@@ -37,6 +45,7 @@ export function Conversa({
 }) {
   const ws = useEstado((e) => e.ws) as string
   const painel = useEstado((e) => e.painel)
+  const eu = useEstado((e) => e.conta?.pessoa?.id) ?? ''
   const execucoes = useEstado((e) => e.execucoes)
   const [conversa, setConversa] = useState<Conv | null>(null)
   const [participantes, setParticipantes] = useState<Participante[]>([])
@@ -156,6 +165,12 @@ export function Conversa({
   if (!conversa || !mensagens || !painel) return <div className="carregando" aria-busy="true" />
 
   const canal = conversa.tipo === 'canal'
+  const ctx = meuContexto(painel, eu)
+  const podeCanal = (acao: 'enviar' | 'chamar') =>
+    !canal || podeNoCanal(acao, eu, ctx, conversa.permissoes ?? []).pode
+  const podeEnviar = podeCanal('enviar')
+  const podeChamar = podeCanal('chamar')
+  const podeFalarAqui = !agente || podeFalar(eu, agente, ctx)
   const nomeConversa = canal ? `#${conversa.nome}` : (agente?.nome ?? conversa.nome)
   const comoFiz = painel.workspace.ajustes.comoFizAberto
   const semPedido = !mensagens.some((m) => m.autorTipo === 'pessoa')
@@ -346,20 +361,36 @@ export function Conversa({
           <AguardandoRespostas
             ativas={pendentes.length ? ativas.filter((e) => e.estado !== 'esperando') : ativas}
           />
-          <CampoMensagem
-            para={nomeConversa}
-            agente={agente}
-            onDigitando={setDigitando}
-            trabalhando={ativas.some((e) => e.estado !== 'esperando')}
-            parar={() => {
-              for (const e of ativas) if (e.estado !== 'esperando') api.para(ws, e.id)
-            }}
-            envia={async (t) => {
-              colado.current = true
-              await api.envia(ws, id, t)
-            }}
-            placeholder={canal ? `Mensagem para ${nomeConversa} · @ chama um agente` : undefined}
-          />
+          {!podeEnviar || !podeFalarAqui ? (
+            <p className="campo-bloqueado">
+              <Icone nome="cadeado" tamanho={14} />
+              {!podeEnviar
+                ? `Você não pode enviar mensagens em #${conversa.nome}.`
+                : `Você não está entre quem pode falar com ${agente?.nome ?? 'este agente'}.`}{' '}
+              Peça a quem cuida {canal ? 'do canal' : 'dele'}.
+            </p>
+          ) : (
+            <CampoMensagem
+              para={nomeConversa}
+              agente={agente}
+              onDigitando={setDigitando}
+              trabalhando={ativas.some((e) => e.estado !== 'esperando')}
+              parar={() => {
+                for (const e of ativas) if (e.estado !== 'esperando') api.para(ws, e.id)
+              }}
+              envia={async (t) => {
+                colado.current = true
+                await api.envia(ws, id, t)
+              }}
+              placeholder={
+                canal
+                  ? podeChamar
+                    ? `Mensagem para ${nomeConversa} · @ chama um agente`
+                    : `Mensagem para ${nomeConversa} · aqui você não chama agentes`
+                  : undefined
+              }
+            />
+          )}
         </div>
       </section>
 

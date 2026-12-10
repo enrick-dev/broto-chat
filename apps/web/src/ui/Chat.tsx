@@ -2,6 +2,7 @@ import type { Agente, Aprovacao, Execucao, Mensagem as Msg, Parte, Passo } from 
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useEstado } from '../store'
+import { aprovo, cuidaDe } from '../telas/equipe/comum'
 import { Broto, COR_HEX } from './Broto'
 import { hora, iniciais } from './base'
 import { Icone } from './Icone'
@@ -411,8 +412,19 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
   const [aberto, setAberto] = useState(true)
   const [ocupado, setOcupado] = useState('')
   const [erro, setErro] = useState('')
+  const painel = useEstado((e) => e.painel)
+  const eu = useEstado((e) => e.conta?.pessoa?.id) ?? ''
   if (!aprovacoes.length) return null
   const primeira = aprovacoes[0] as Aprovacao
+  const decido = (ap: Aprovacao) => {
+    const ag = agentes.find((x) => x.id === ap.agenteId)
+    return !painel || !ag || aprovo(painel, eu, ag)
+  }
+  const quemDecide = (ap: Aprovacao) => {
+    const ag = agentes.find((x) => x.id === ap.agenteId)
+    const id = ag && painel ? cuidaDe(painel, ag) : null
+    return (id && painel?.membros.find((m) => m.id === id)?.nome) || 'quem cuida dele'
+  }
   const a = agentes.find((x) => x.id === primeira.agenteId)
   const decide = async (ap: Aprovacao, d: 'aprovada' | 'recusada', sempre = false) => {
     setOcupado(ap.id)
@@ -452,7 +464,12 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
                 {ap.risco === 'alto' ? 'Ação de risco' : 'Esperando você'}
               </span>
             </div>
-            {ap.ferramenta === 'cofre_pedir' ? (
+            {!decido(ap) ? (
+              <p className="discreto pequeno pedido-de-outro">
+                <Icone nome="cadeado" tamanho={12} /> Quem decide é {quemDecide(ap)}. Você vê o pedido, mas
+                não aprova.
+              </p>
+            ) : ap.ferramenta === 'cofre_pedir' ? (
               <FormSegredo aprovacao={ap} />
             ) : (
               <>

@@ -1,4 +1,4 @@
-import type { Aprovacao, Aviso, EstadoTela, Execucao, Preferencias } from '@broto/tipos'
+import type { Aprovacao, Aviso, EstadoTela, Execucao, Permissao, Preferencias } from '@broto/tipos'
 import { useSyncExternalStore } from 'react'
 import { api, type Caixa, type Conta, type Painel } from './api'
 import { reage } from './ui/Broto'
@@ -265,6 +265,32 @@ function aplica(a: Aviso) {
     case 'tela':
       muda((e) => ({ telas: { ...e.telas, [`${a.tela.maquinaId}:${a.tela.agenteId}`]: a.tela } }))
       break
+    case 'setor':
+      mudaPainel((p) => ({
+        setores: (a.removido
+          ? p.setores.filter((s) => s.id !== a.setor.id)
+          : p.setores.some((s) => s.id === a.setor.id)
+            ? p.setores.map((s) => (s.id === a.setor.id ? a.setor : s))
+            : [...p.setores, a.setor]
+        ).sort((x, y) => x.ordem - y.ordem || x.criadoEm - y.criadoEm),
+        ...(a.removido
+          ? { agentes: p.agentes.map((x) => (x.setorId === a.setor.id ? { ...x, setorId: null } : x)) }
+          : {}),
+      }))
+      break
+    case 'cargoTime':
+      mudaPainel((p) => ({
+        cargosTime: a.removido
+          ? p.cargosTime.filter((c) => c.id !== a.cargo.id)
+          : p.cargosTime.some((c) => c.id === a.cargo.id)
+            ? p.cargosTime.map((c) => (c.id === a.cargo.id ? a.cargo : c))
+            : [...p.cargosTime, a.cargo],
+      }))
+      break
+    case 'membros':
+      // cargos, permissões ou limites mudaram: o painel diz de novo o que esta pessoa pode
+      recarregaPainelLogo()
+      break
     case 'execucao':
       muda((e) => {
         const x = { ...e.execucoes }
@@ -300,6 +326,12 @@ export async function abreWorkspace(ws: string) {
   fonte.onerror = () => muda(() => ({ conexao: 'caiu' }))
 }
 
+let relogioPainel: ReturnType<typeof setTimeout> | undefined
+function recarregaPainelLogo() {
+  clearTimeout(relogioPainel)
+  relogioPainel = setTimeout(() => recarrega().catch(() => {}), 400)
+}
+
 export async function recarrega() {
   const ws = estado.ws
   if (!ws) return
@@ -315,3 +347,7 @@ export function fechaWorkspace() {
 
 export const pendentesDe = (aprovacoes: Aprovacao[], conversaId: string) =>
   aprovacoes.filter((a) => a.conversaId === conversaId)
+
+/** Esta pessoa pode isso neste workspace? */
+export const usePode = (p: Permissao) => useEstado((e) => e.painel?.permissoes.includes(p) ?? false)
+export const pode = (p: Permissao) => estado.painel?.permissoes.includes(p) ?? false

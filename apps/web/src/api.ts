@@ -3,12 +3,14 @@ import type {
   AjustesWorkspace,
   Aprovacao,
   Cargo,
+  CargoTime,
   Conexao,
   Conversa,
   Convite,
   Entrega,
   EstadoTela,
   Evento,
+  ExcecaoCanal,
   Execucao,
   GRUPOS_FERRAMENTAS,
   Habilidade,
@@ -20,12 +22,14 @@ import type {
   OrdemRegistrada,
   PaginaWiki,
   Participante,
+  Permissao,
   Pessoa,
   PROVEDORES,
   Preferencias,
   RespostaSaude,
   Rotina,
   Sessao,
+  Setor,
   Tarefa,
   Workspace,
 } from '@broto/tipos'
@@ -69,7 +73,48 @@ export interface Membro {
   nome: string
   email: string
   cargo: Cargo
+  /** cargos do time */
+  cargos: string[]
 }
+export interface MeuUso {
+  gasto: number
+  pedidos: number
+  limite: number | null
+  origem: 'pessoa' | 'cargo' | 'padrao' | 'dono'
+  noLimite: 'parar' | 'avisar'
+}
+export interface UsoDaPessoa {
+  pessoaId: string
+  pedidos: number
+  gasto: number
+  gastoMes: number
+  agentes: { agenteId: string; pedidos: number }[]
+  limite: number | null
+  origem: MeuUso['origem']
+  cuidaDe: string[]
+  criou: number
+}
+export interface UsoEquipe {
+  desde: number
+  todos: boolean
+  pessoas: UsoDaPessoa[]
+  agora: {
+    id: string
+    agenteId: string
+    pessoaId: string | null
+    titulo: string
+    estado: Execucao['estado']
+    conversaId: string | null
+    desde: number
+  }[]
+}
+export interface MapaEquipe {
+  canais: { id: string; nome: string; agentes: string[] }[]
+  ajudas: { de: string; para: string; vezes: number }[]
+}
+export type MudancaLote = { id: string } & Partial<
+  Pick<Agente, 'setorId' | 'responsavelId' | 'respondeA' | 'provedor' | 'modelo' | 'pausado'>
+>
 export interface Caixa {
   itens: ItemCaixa[]
   vistaEm: number
@@ -78,6 +123,10 @@ export interface Painel {
   workspace: Workspace
   cargo: Cargo
   membros: Membro[]
+  permissoes: Permissao[]
+  setores: Setor[]
+  cargosTime: CargoTime[]
+  meuUso: MeuUso
   agentes: Agente[]
   conversas: Conversa[]
   aprovacoes: Aprovacao[]
@@ -175,6 +224,8 @@ export const api = {
   cancelaConvite: (ws: string, id: string) => pede('DELETE', w(ws, `/convites/${id}`)),
   mudaCargo: (ws: string, pessoa: string, cargo: Cargo) =>
     pede<Membro[]>('PATCH', w(ws, `/membros/${pessoa}`), { cargo }),
+  mudaCargosDe: (ws: string, pessoa: string, cargos: string[]) =>
+    pede<Membro[]>('PATCH', w(ws, `/membros/${pessoa}`), { cargos }),
   tiraDoTime: (ws: string, pessoa: string) => pede('DELETE', w(ws, `/membros/${pessoa}`)),
   preferencias: (ws: string) => pede<Preferencias>('GET', w(ws, '/preferencias')),
   salvaPreferencias: (ws: string, p: Preferencias) => pede<Preferencias>('PUT', w(ws, '/preferencias'), p),
@@ -219,8 +270,11 @@ export const api = {
   envia: (ws: string, id: string, texto: string, threadId: string | null = null) =>
     pede<Mensagem>('POST', w(ws, `/conversas/${id}/mensagens`), { texto, threadId }),
   lida: (ws: string, id: string) => pede('POST', w(ws, `/conversas/${id}/lida`)),
-  mudaConversa: (ws: string, id: string, d: { nome?: string; descricao?: string }) =>
-    pede<Conversa>('PATCH', w(ws, `/conversas/${id}`), d),
+  mudaConversa: (
+    ws: string,
+    id: string,
+    d: { nome?: string; descricao?: string; permissoes?: ExcecaoCanal[] },
+  ) => pede<Conversa>('PATCH', w(ws, `/conversas/${id}`), d),
   apagaConversa: (ws: string, id: string) => pede('DELETE', w(ws, `/conversas/${id}`)),
   editaMensagem: (ws: string, id: string, texto: string) =>
     pede<Mensagem>('PATCH', w(ws, `/mensagens/${id}`), { texto }),
@@ -389,4 +443,38 @@ export const api = {
   testaConexao: (ws: string, id: string) => pede<Ligacao>('POST', w(ws, `/conexoes/${id}/testar`)),
   apagaConexao: (ws: string, id: string) => pede('DELETE', w(ws, `/conexoes/${id}`)),
   urlGatilho: (token: string) => `${location.origin}/api/gatilho/${token}`,
+
+  // equipe
+  criaSetor: (
+    ws: string,
+    d: Pick<Setor, 'nome'> & Partial<Pick<Setor, 'cor' | 'responsavelId'>> & { agentes?: string[] },
+  ) => pede<Setor>('POST', w(ws, '/setores'), d),
+  mudaSetor: (
+    ws: string,
+    id: string,
+    d: Partial<Pick<Setor, 'nome' | 'cor' | 'responsavelId' | 'substitutoId' | 'supervisorId'>>,
+  ) => pede<Setor>('PATCH', w(ws, `/setores/${id}`), d),
+  ordenaSetores: (ws: string, ids: string[]) => pede<Setor[]>('POST', w(ws, '/setores/ordem'), { ids }),
+  apagaSetor: (ws: string, id: string) => pede('DELETE', w(ws, `/setores/${id}`)),
+  lote: (ws: string, itens: MudancaLote[]) =>
+    pede<{ feitos: Agente[]; recusados: { id: string; nome: string; motivo: string }[] }>(
+      'POST',
+      w(ws, '/agentes/lote'),
+      { itens },
+    ),
+  criaCargoTime: (
+    ws: string,
+    d: Pick<CargoTime, 'nome'> & Partial<Pick<CargoTime, 'cor' | 'descricao' | 'permissoes'>>,
+  ) => pede<CargoTime>('POST', w(ws, '/cargos'), d),
+  mudaCargoTime: (
+    ws: string,
+    id: string,
+    d: Partial<Pick<CargoTime, 'nome' | 'cor' | 'descricao' | 'permissoes'>>,
+  ) => pede<CargoTime>('PATCH', w(ws, `/cargos/${id}`), d),
+  apagaCargoTime: (ws: string, id: string) => pede('DELETE', w(ws, `/cargos/${id}`)),
+  mapa: (ws: string) => pede<MapaEquipe>('GET', w(ws, '/equipe/mapa')),
+  moveNoMapa: (ws: string, d: { agenteId: string; de: string | null; para: string | null }) =>
+    pede('POST', w(ws, '/equipe/mapa/mover'), d),
+  usoEquipe: (ws: string, dias = 0) =>
+    pede<UsoEquipe>('GET', w(ws, `/equipe/uso${dias ? `?dias=${dias}` : ''}`)),
 }
