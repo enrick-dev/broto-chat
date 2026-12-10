@@ -409,7 +409,7 @@ export function AguardandoRespostas({ ativas }: { ativas: Execucao[] }) {
   )
 }
 
-/** "Lia precisa de você": o pedido de aprovação aberto, com permitir e recusar ali mesmo. */
+/** "Seiva precisa de você": o pedido de aprovação aberto, com permitir e recusar ali mesmo. */
 export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
   const ws = useEstado((e) => e.ws) as string
   const agentes = useEstado((e) => e.painel?.agentes) ?? []

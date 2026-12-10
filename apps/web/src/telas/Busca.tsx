@@ -6,7 +6,7 @@ import { useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Icone } from '../ui/Icone'
 
-/** ⌘K: ir para algo ou pedir a um agente ("lia, resuma…"). */
+/** ⌘K: ir para algo ou pedir a um agente ("seiva, resuma…"). */
 export function Busca({ fecha }: { fecha: () => void }) {
   const painel = useEstado((e) => e.painel)
   const ws = useEstado((e) => e.ws) as string
@@ -185,7 +185,7 @@ export function Busca({ fecha }: { fecha: () => void }) {
               setQ(e.target.value)
               setSel(0)
             }}
-            placeholder="Ir para… ou “lia, resuma a semana”"
+            placeholder="Ir para… ou “seiva, resuma a semana”"
             aria-label="Buscar ou pedir"
             onKeyDown={(e) => {
               if (e.key === 'Escape') fecha()
