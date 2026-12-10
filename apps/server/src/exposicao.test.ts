@@ -144,9 +144,35 @@ describe('segredos no endereço e nos cabeçalhos', () => {
   })
 })
 
+describe('limite de tentativas (#36)', () => {
+  test('muitas senhas erradas seguidas → 429 com Retry-After', async () => {
+    let r = await pede('POST', '/api/conta/entrar', {}, { email: 'alvo@exemplo.com', senha: 'errada' })
+    for (let i = 0; i < 12 && r.status === 401; i++)
+      r = await pede('POST', '/api/conta/entrar', {}, { email: 'alvo@exemplo.com', senha: 'errada' })
+    expect(r.status).toBe(429)
+    expect(Number(r.headers.get('retry-after'))).toBeGreaterThan(0)
+  })
+
+  test('X-Forwarded-For forjado não escapa do limite sem TRUST_PROXY', async () => {
+    const r = await pede(
+      'POST',
+      '/api/conta/entrar',
+      { 'x-forwarded-for': '9.9.9.9' },
+      { email: 'outro@exemplo.com', senha: 'errada' },
+    )
+    expect(r.status).toBe(429)
+  })
+
+  test('tokens inventados em SCIM, gatilho e convite esgotam o limite por IP', async () => {
+    const caminhos = ['/scim/v2/x/Users', '/api/gatilho/x', '/api/convite/x']
+    let ultimo = 0
+    for (let i = 0; i < 40; i++)
+      ultimo = (await pede(i % 2 ? 'GET' : 'POST', caminhos[i % 3] as string, {}, undefined)).status
+    expect(ultimo).toBe(429)
+  })
+})
+
 describe('lacunas da revisão #29 (viram teste quando a correção entrar)', () => {
-  test.todo('muitas senhas erradas seguidas para o mesmo e-mail/IP → 429 com Retry-After', () => {})
-  test.todo('código TOTP errado várias vezes bloqueia a conta por um tempo', () => {})
   test.todo('cadastro sem convite pode ser desligado (CADASTRO_ABERTO=false) quando exposto à internet', () => {})
   test.todo('respostas levam X-Content-Type-Options, X-Frame-Options/CSP frame-ancestors e HSTS', () => {})
   test.todo('corpo maior que o limite é recusado com 413 (gatilho, API)', () => {})
