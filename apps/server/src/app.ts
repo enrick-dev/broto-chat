@@ -26,8 +26,10 @@ import {
   type ContextoPermissao,
   type Conversa,
   chaveApp,
+  confereSensivel,
   criaCiclo,
   custo,
+  deMarkdown,
   destinoDoPedido,
   EXPRESSOES_BROTO,
   GRUPOS_FERRAMENTAS,
@@ -43,12 +45,14 @@ import {
   PROVEDORES,
   type Preferencias,
   type Provedor,
+  paraMarkdown,
   permissoesDe,
   podeAprovar,
   podeFalar,
   podeNoCanal,
   type RespostaSaude,
   type Setor,
+  saudeDo,
   somaUsoPorPessoa,
   TODAS_PERMISSOES,
   type Workspace,
@@ -783,6 +787,37 @@ export function criaApp(d: Dependencias) {
               .nullable(),
             tetoMensal: z.number().positive().max(1_000_000).nullable(),
             permissoesTodos: z.array(z.enum(TODAS_PERMISSOES as [Permissao, ...Permissao[]])),
+            cerebro: z.object({
+              tipos: z
+                .array(
+                  z.object({
+                    id: z
+                      .string()
+                      .trim()
+                      .min(1)
+                      .max(40)
+                      .regex(/^[a-z0-9-]+$/),
+                    nome: z.string().trim().min(1).max(60),
+                    descricao: z.string().max(200),
+                    icone: z.string().max(30),
+                    cor: z.string().max(20),
+                    secoes: z
+                      .array(
+                        z.object({ titulo: z.string().trim().min(1).max(80), dica: z.string().max(200) }),
+                      )
+                      .max(20),
+                    escrita: z.enum(['livre', 'revisao', 'pessoas']),
+                    revisarDias: z.number().int().min(1).max(3650).nullable(),
+                    modelo: z.string().max(40),
+                  }),
+                )
+                .max(60),
+              modelos: z.array(z.string().max(40)).max(20),
+              nuncaGuardar: z.array(z.string().trim().min(1).max(80)).max(100),
+              lerAntes: z.boolean(),
+              escreverDepois: z.boolean(),
+              orcamento: z.number().int().min(1000).max(40_000),
+            }),
             limites: z.object({
               padrao: z.number().positive().max(1_000_000).nullable(),
               porCargo: z.record(z.string().max(60), z.number().positive().max(1_000_000).nullable()),
@@ -1912,9 +1947,161 @@ export function criaApp(d: Dependencias) {
       .transform((s) => nomeDeSlug(s))
       .optional(),
     fixada: z.boolean().optional(),
+    tipo: z.string().trim().min(1).max(40).optional(),
+    resumo: z.string().trim().max(200).optional(),
+    tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+    setorId: z.string().nullable().optional(),
+    estado: z.enum(['ativa', 'arquivada']).optional(),
   })
 
+  /** Nota que uma pessoa escreve também não leva segredo: avisa o que tirar. */
+  const confereNota = (
+    ws: Workspace,
+    b: { titulo?: string | undefined; resumo?: string | undefined; corpo?: string | undefined },
+  ) => {
+    const motivos = confereSensivel(
+      [b.titulo, b.resumo, b.corpo].filter(Boolean).join('\n'),
+      ws.ajustes.cerebro.nuncaGuardar,
+    )
+    if (motivos.length) throw new ErroPedido(400, `Não dá para guardar: ${motivos.join('; ')}.`)
+  }
+
   w.get('/wiki', (c) => c.json(db.paginas(c.get('workspace').id)))
+
+  /** Busca do cérebro (a mesma dos agentes), com as sugeridas para quem revisa. */
+  w.get('/cerebro/busca', (c) => {
+    const ws = c.get('workspace')
+    const q = (c.req.query('q') ?? '').slice(0, 200)
+    const tipo = c.req.query('tipo')
+    return c.json(
+      db
+        .buscaCerebro(ws.id, q, { ...(tipo ? { tipo } : {}), limite: 30, estados: ['ativa', 'sugerida'] })
+        .map(({ nota, trecho }) => ({ id: nota.id, trecho })),
+    )
+  })
+
+  w.get('/cerebro/saude', (c) => {
+    const ws = c.get('workspace')
+    return c.json(saudeDo(db.paginas(ws.id), ws.ajustes.cerebro))
+  })
+
+  /** Aceita ou descarta o que um agente sugeriu (nota nova ou mudança numa nota). */
+  w.post('/wiki/:id/revisao', async (c) => {
+    exige(c, 'memoria.revisar')
+    const ws = c.get('workspace')
+    const p = doWs(db.pagina(c.req.param('id')), ws)
+    const b = await corpo(c, z.object({ acao: z.enum(['aceitar', 'descartar']) }))
+    const quem = { editorTipo: 'pessoa' as const, editorId: c.get('pessoa').id }
+    let nova: typeof p | null = p
+    if (p.estado === 'sugerida') {
+      if (b.acao === 'aceitar')
+        nova = db.atualizaPagina(p.id, { estado: 'ativa', revisadaEm: Date.now(), ...quem })
+      else {
+        db.apagaPagina(p.id)
+        nova = null
+      }
+    } else if (p.proposta) {
+      nova =
+        b.acao === 'aceitar'
+          ? db.atualizaPagina(p.id, {
+              titulo: p.proposta.titulo,
+              resumo: p.proposta.resumo,
+              corpo: p.proposta.corpo,
+              proposta: null,
+              ...quem,
+            })
+          : db.atualizaPagina(p.id, { proposta: null, revisadaEm: p.revisadaEm, ...quem })
+    } else throw new ErroPedido(409, 'Não há nada para revisar nesta nota.')
+    db.registra({
+      workspaceId: ws.id,
+      tipo: b.acao === 'aceitar' ? 'cerebro.aceito' : 'cerebro.descartado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `${b.acao === 'aceitar' ? 'Aceitou' : 'Descartou'} a sugestão em "${p.titulo}"`,
+      dados: { paginaId: p.id },
+    })
+    avisa(ws.id, nova ? { tipo: 'pagina', pagina: nova } : { tipo: 'pagina', pagina: p, removida: true })
+    return c.json(nova ?? { ok: true })
+  })
+
+  /** "Ainda vale": confirma a nota sem mudar o texto (zera o aviso de revisão). */
+  w.post('/wiki/:id/confirmar', (c) => {
+    exige(c, 'wiki.editar')
+    const ws = c.get('workspace')
+    const p = doWs(db.pagina(c.req.param('id')), ws)
+    const nova = db.atualizaPagina(p.id, {
+      revisadaEm: Date.now(),
+      editorTipo: p.editorTipo,
+      editorId: p.editorId,
+    })
+    if (nova) avisa(ws.id, { tipo: 'pagina', pagina: nova })
+    return c.json(nova)
+  })
+
+  /** O cérebro em Markdown com frontmatter (abre no Obsidian), mais as regras. */
+  w.get('/cerebro/exportar', (c) => {
+    const ws = c.get('workspace')
+    const r = ws.ajustes.cerebro
+    return c.json({
+      regras: r,
+      arquivos: db
+        .paginas(ws.id)
+        .filter((n) => n.estado !== 'sugerida')
+        .map((n) => paraMarkdown(n, r)),
+    })
+  })
+
+  /** Traz notas em Markdown (de um vault do Obsidian ou de outro broto): cria ou atualiza pelo endereço. */
+  w.post('/cerebro/importar', async (c) => {
+    exige(c, 'wiki.editar')
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
+    const b = await corpo(
+      c,
+      z.object({
+        arquivos: z
+          .array(z.object({ caminho: z.string().max(400), conteudo: z.string().max(200_000) }))
+          .max(2000),
+      }),
+    )
+    let criadas = 0
+    let atualizadas = 0
+    const recusadas: { caminho: string; motivo: string }[] = []
+    for (const a of b.arquivos) {
+      if (!/\.md$/i.test(a.caminho)) continue
+      const n = deMarkdown(a.caminho, a.conteudo, ws.ajustes.cerebro)
+      const motivos = confereSensivel(`${n.titulo}\n${n.resumo}\n${n.corpo}`, ws.ajustes.cerebro.nuncaGuardar)
+      if (motivos.length) {
+        recusadas.push({ caminho: a.caminho, motivo: motivos.join('; ') })
+        continue
+      }
+      const existe = db.paginaPorSlug(ws.id, n.slug)
+      const dados = {
+        titulo: n.titulo.slice(0, 120),
+        resumo: n.resumo.slice(0, 200),
+        corpo: n.corpo.slice(0, 60_000),
+        tipo: n.tipo,
+        tags: n.tags.slice(0, 20),
+      }
+      if (existe) {
+        db.atualizaPagina(existe.id, { ...dados, editorTipo: 'pessoa', editorId: p.id })
+        atualizadas++
+      } else {
+        db.criaPagina({ workspaceId: ws.id, slug: n.slug, ...dados, autorTipo: 'pessoa', autorId: p.id })
+        criadas++
+      }
+    }
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'cerebro.importado',
+      atorTipo: 'pessoa',
+      atorId: p.id,
+      resumo: `Importou ${criadas + atualizadas} notas para o cérebro`,
+      dados: { criadas, atualizadas, recusadas: recusadas.length },
+    })
+    for (const n of db.paginas(ws.id)) avisa(ws.id, { tipo: 'pagina', pagina: n })
+    return c.json({ criadas, atualizadas, recusadas })
+  })
 
   w.get('/wiki/:id', (c) => c.json(doWs(db.pagina(c.req.param('id')), c.get('workspace'))))
 
@@ -1924,11 +2111,17 @@ export function criaApp(d: Dependencias) {
     const b = await corpo(c, esquemaPagina)
     const base = b.slug || nomeDeSlug(b.titulo) || 'pagina'
     if (b.slug && db.paginaPorSlug(ws.id, b.slug)) throw new ErroPedido(409, `Já existe a página ${b.slug}.`)
+    confereNota(ws, b)
+    if (b.setorId) doWs(db.setor(b.setorId), ws)
     const p = db.criaPagina({
       workspaceId: ws.id,
       slug: slugLivre(db, ws.id, base),
       titulo: b.titulo,
       corpo: b.corpo,
+      tipo: b.tipo ?? 'nota',
+      resumo: b.resumo ?? '',
+      tags: b.tags ?? [],
+      setorId: b.setorId ?? null,
       autorTipo: 'pessoa',
       autorId: c.get('pessoa').id,
     })
@@ -1952,6 +2145,8 @@ export function criaApp(d: Dependencias) {
     if (b.slug !== undefined && !b.slug) throw new ErroPedido(400, 'Endereço inválido.')
     if (b.slug && b.slug !== p.slug && db.paginaPorSlug(ws.id, b.slug))
       throw new ErroPedido(409, `Já existe a página ${b.slug}.`)
+    confereNota(ws, b)
+    if (b.setorId) doWs(db.setor(b.setorId), ws)
     const nova = db.atualizaPagina(p.id, {
       ...b,
       editorTipo: 'pessoa',

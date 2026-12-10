@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Banco } from '@broto/db'
 import type { Aviso } from '@broto/tipos'
 import { descreve, proxima, valida } from './cron'
-import { dentro } from './ferramentas'
+import { dentro, ferramenta } from './ferramentas'
 import type { Provedor } from './historico'
 import { Motor } from './motor'
 
@@ -220,9 +220,9 @@ describe('cron', () => {
     expect(sistema).toContain('Prefere tabelas')
   })
 
-  test('wiki: o agente escreve, lê e vê o índice no sistema', async () => {
+  test('cérebro: o agente escreve, busca e vê o índice no sistema', async () => {
     const { db, motor, conversa, pede, w } = prepara()
-    pede('documente na wiki que o deploy é às sextas')
+    pede('documente no cérebro que o deploy é às sextas')
     await motor.ocioso()
     const [pg] = db.paginas(w.id)
     expect(pg?.autorTipo).toBe('agente')
@@ -233,7 +233,10 @@ describe('cron', () => {
         .at(-1)
         ?.partes.some((x) => x.tipo === 'pagina'),
     ).toBe(true)
-    pede('o que diz a wiki sobre deploy?')
+    expect(pg?.tipo).toBe('licao')
+    expect(pg?.estado).toBe('ativa')
+    expect(pg?.corpo).toContain('## Causa')
+    pede('o que diz o cérebro sobre deploy?')
     await motor.ocioso()
     expect(db.mensagens(conversa.id).at(-1)?.texto).toContain(pg?.slug ?? '?')
     let sistema = ''
@@ -254,7 +257,67 @@ describe('cron', () => {
     })
     m2.pede('oi')
     await m2.motor.ocioso()
-    expect(sistema).toContain('clientes: Clientes da casa')
+    expect(sistema).toContain('Cérebro do time (1 notas')
+    expect(sistema).toContain('clientes')
+    expect(sistema).not.toContain('Clientes da casa')
+  })
+
+  test('cérebro: revisão, seção, setor e o que nunca entra', async () => {
+    const { db, agente, w } = prepara()
+    const ctx = {
+      db,
+      agente: db.agente(agente.id) as never,
+      execucao: {} as never,
+      pasta: '',
+      avisa: () => {},
+      partes: [],
+      enfileira: () => {},
+    }
+    const roda = (nome: string, a: Record<string, unknown>) =>
+      (ferramenta(nome) as NonNullable<ReturnType<typeof ferramenta>>).executa(ctx, a)
+    // regra pede revisão: nasce sugerida
+    const r1 = await roda('escrever_nota', {
+      tipo: 'regra',
+      titulo: 'Desconto máximo',
+      resumo: 'Ninguém dá mais de 10% sem o financeiro',
+      corpo: '## Regra\n\nNo máximo 10%.',
+    })
+    expect(String(r1)).toContain('revisa')
+    const sug = db.paginaPorSlug(w.id, 'desconto-maximo')
+    expect(sug?.estado).toBe('sugerida')
+    expect(sug?.corpo).toContain('## Por que existe')
+    // segredo não entra
+    await expect(
+      roda('escrever_nota', {
+        tipo: 'licao',
+        titulo: 'Chave',
+        resumo: 'x',
+        corpo: 'a senha: hunter2abc',
+      }),
+    ).rejects.toThrow('senha')
+    // empresa não escreve: só pessoas
+    await expect(
+      roda('escrever_nota', { tipo: 'empresa', titulo: 'A', resumo: 'b', corpo: '' }),
+    ).rejects.toThrow('só pessoas')
+    // lê só a seção pedida
+    db.criaPagina({
+      workspaceId: w.id,
+      slug: 'deploy',
+      titulo: 'Deploy',
+      tipo: 'processo',
+      resumo: 'Como subir',
+      corpo: '## Quando usar\n\nSempre.\n\n## Passo a passo\n\n1. Rodar testes\n2. Subir',
+      autorTipo: 'pessoa',
+      autorId: null,
+    })
+    const sec = String(await roda('ler_nota', { nota: 'deploy', secao: 'passo' }))
+    expect(sec).toContain('Rodar testes')
+    expect(sec).not.toContain('Sempre.')
+    // nota de outro setor não aparece para o agente
+    const s = db.criaSetor(w.id, { nome: 'Vendas', cor: 'ouro' })
+    const outra = db.paginaPorSlug(w.id, 'deploy')
+    db.atualizaPagina(outra?.id ?? '', { setorId: s.id, editorTipo: 'pessoa', editorId: null })
+    expect(String(await roda('buscar_cerebro', { consulta: 'deploy' }))).toContain('Nada no cérebro')
   })
 
   test('cérebro de reserva entra quando o principal falha', async () => {

@@ -50,9 +50,9 @@ export function demo(): Provedor {
           return r(`Li a página aberta no meu navegador:\n\n${res[0]?.conteudo.slice(0, 1200)}`)
         if (nomes.includes('tela_ver'))
           return r('Olhei a minha tela. Ela está no meu painel, se quiser ver ao vivo.')
-        if (nomes.includes('escrever_wiki')) return r(`Pronto, está na wiki do time. ${res[0]?.conteudo}`)
-        if (nomes.includes('ler_wiki'))
-          return r(`Isto é o que a wiki diz:\n\n${res[0]?.conteudo.slice(0, 1200)}`)
+        if (nomes.includes('escrever_nota')) return r(`Pronto, está no cérebro do time. ${res[0]?.conteudo}`)
+        if (nomes.includes('buscar_cerebro') || nomes.includes('ler_nota'))
+          return r(`Isto é o que o cérebro do time diz:\n\n${res[0]?.conteudo.slice(0, 1200)}`)
         if (nomes.includes('salvar_habilidade')) return r(`Pronto. ${res[0]?.conteudo}`)
         if (nomes.includes('listar_arquivos'))
           return r(`Isto é o que tenho na minha pasta:\n\n${res[0]?.conteudo}`)
@@ -100,25 +100,30 @@ export function demo(): Provedor {
         return r('', [chamada('navegador_ler', {})])
       if (/\b(sua tela|olhe a tela|veja a tela)\b/.test(baixo) && tem('tela_ver'))
         return r('', [chamada('tela_ver', {})])
-      if (/\b(documente|registre|coloque|escreva|anote)\b.*\bwiki\b/.test(baixo) && tem('escrever_wiki')) {
+      if (
+        /\b(documente|registre|coloque|escreva|anote)\b.*\b(wiki|c[ée]rebro)\b/.test(baixo) &&
+        tem('escrever_nota')
+      ) {
         const assunto =
           pedido
             .replace(
-              /^.*?\b(documente|registre|coloque|escreva|anote)( na wiki)?( que| sobre| o| a)?\s*/i,
+              /^.*?\b(documente|registre|coloque|escreva|anote)( n[oa] (wiki|c[ée]rebro))?( que| sobre| o| a)?\s*/i,
               '',
             )
-            .replace(/\s*na wiki.*$/i, '') || 'Notas do time'
+            .replace(/\s*n[oa] (wiki|c[ée]rebro).*$/i, '') || 'Notas do time'
         const titulo = assunto.charAt(0).toUpperCase() + assunto.slice(1, 60)
         return r('', [
-          chamada('escrever_wiki', {
+          chamada('escrever_nota', {
+            tipo: 'licao',
             titulo,
-            corpo: `# ${titulo}\n\n${pedido}\n\n_Registrado pelo agente de demonstração._\n`,
+            resumo: titulo,
+            corpo: `## O que aconteceu\n\n${pedido}\n`,
           }),
         ])
       }
-      if (/\bwiki\b/.test(baixo) && tem('ler_wiki')) {
-        const busca = pedido.match(/sobre ([^?.!]+)/i)?.[1]?.trim()
-        return r('', [chamada('ler_wiki', busca ? { busca } : {})])
+      if (/\b(wiki|c[ée]rebro)\b/.test(baixo) && tem('buscar_cerebro')) {
+        const busca = pedido.match(/sobre ([^?.!]+)/i)?.[1]?.trim() ?? pedido
+        return r('', [chamada('buscar_cerebro', { consulta: busca })])
       }
       if (/\bsalve (isso )?como habilidade\b/.test(baixo) && tem('salvar_habilidade')) {
         const nome = pedido.match(/\/([a-z0-9-]+)/i)?.[1] ?? 'minha-habilidade'
