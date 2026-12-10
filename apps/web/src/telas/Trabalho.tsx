@@ -362,14 +362,14 @@ function Tarefas() {
                                 Plano do agente · {t.plano.filter((i) => i.feito).length}/{t.plano.length}
                               </strong>
                               <span className="espaco" />
-                              <label className="pequeno discreto linha-curta">
-                                <input
-                                  type="checkbox"
-                                  checked={t.continuar}
-                                  onChange={(e) => muda(t, { continuar: e.target.checked })}
-                                />{' '}
-                                Continuar sozinho
-                              </label>
+                              <span className="pequeno discreto linha-curta">
+                                <Interruptor
+                                  rotulo="Continuar sozinho"
+                                  ligado={t.continuar}
+                                  muda={(v) => muda(t, { continuar: v })}
+                                />
+                                Continua sozinho
+                              </span>
                             </div>
                             <ol>
                               {t.plano.map((i) => (
@@ -377,9 +377,7 @@ function Tarefas() {
                                   <Icone nome={i.feito ? 'feito' : 'relogio'} tamanho={13} />
                                   <span>
                                     {i.texto}
-                                    {i.verificacao && (
-                                      <span className="discreto pequeno"> · {i.verificacao}</span>
-                                    )}
+                                    {i.verificacao && <small className="discreto">{i.verificacao}</small>}
                                   </span>
                                 </li>
                               ))}
