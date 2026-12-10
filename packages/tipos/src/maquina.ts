@@ -1,0 +1,48 @@
+import type { Id, Maquina } from './index'
+
+/**
+ * O protocolo entre o servidor e uma máquina (`apps/maquina`). A máquina liga para o servidor
+ * por WebSocket (nunca o contrário: funciona atrás de roteador e firewall) e obedece às ordens.
+ */
+export const VERSAO_PROTOCOLO = 1
+
+/** Uma ordem do servidor para a máquina, sempre em nome de um agente (cada um tem a sua pasta e a sua tela). */
+export type Ordem =
+  | { tipo: 'exec'; agente: Id; comando: string; env?: Record<string, string>; segundos?: number }
+  | { tipo: 'tela'; agente: Id }
+  | {
+      tipo: 'mouse'
+      agente: Id
+      acao: 'clicar' | 'duplo' | 'direito' | 'mover' | 'rolar' | 'arrastar'
+      x?: number
+      y?: number
+      ate?: { x: number; y: number }
+      direcao?: 'cima' | 'baixo' | 'esquerda' | 'direita'
+      quantidade?: number
+    }
+  | { tipo: 'teclado'; agente: Id; texto?: string; teclas?: string }
+  | { tipo: 'navegador'; agente: Id; url: string }
+  | { tipo: 'desliga-tela'; agente: Id }
+
+/** O que cada ordem devolve. */
+export interface RespostaExec {
+  saida: string
+  codigo: number
+}
+export interface RespostaTela {
+  /** PNG em base64 */
+  png: string
+  largura: number
+  altura: number
+}
+
+export type DoServidor =
+  | { t: 'pede'; id: string; ordem: Ordem }
+  | { t: 'abre-tela'; sessao: string; agente: Id; somenteVer: boolean }
+  | { t: 'fecha-tela'; sessao: string }
+  | { t: 'tchau'; motivo: string }
+
+export type DaMaquina =
+  | { t: 'ola'; versao: number; sistema: NonNullable<Maquina['sistema']> }
+  | { t: 'resposta'; id: string; ok: boolean; dados?: unknown; erro?: string }
+  | { t: 'tela-fechou'; sessao: string }

@@ -6,11 +6,14 @@ import type {
   Conexao,
   Conversa,
   Entrega,
+  EstadoTela,
   Evento,
   Execucao,
   GRUPOS_FERRAMENTAS,
   Habilidade,
   ItemCaixa,
+  ItemCofre,
+  Maquina,
   Memoria,
   Mensagem,
   PaginaWiki,
@@ -69,6 +72,7 @@ export interface Painel {
   aprovacoes: Aprovacao[]
   habilidades: Habilidade[]
   conexoes: Conexao[]
+  maquinas: Maquina[]
   provedores: typeof PROVEDORES
   grupos: typeof GRUPOS_FERRAMENTAS
 }
@@ -222,6 +226,32 @@ export const api = {
   mudaHabilidade: (ws: string, id: string, d: Partial<DadosHabilidade>) =>
     pede<Habilidade>('PATCH', w(ws, `/habilidades/${id}`), d),
   apagaHabilidade: (ws: string, id: string) => pede('DELETE', w(ws, `/habilidades/${id}`)),
+  maquinas: (ws: string) => pede<Maquina[]>('GET', w(ws, '/maquinas')),
+  criaMaquina: (ws: string, d: { nome: string; tipo: 'servidor' | 'docker' | 'conectada' }) =>
+    pede<{ maquina: Maquina; token?: string; comando?: string }>('POST', w(ws, '/maquinas'), d),
+  novoTokenMaquina: (ws: string, id: string) =>
+    pede<{ token: string; comando: string }>('POST', w(ws, `/maquinas/${id}/token`)),
+  mudaMaquina: (ws: string, id: string, d: { nome: string }) =>
+    pede<Maquina>('PATCH', w(ws, `/maquinas/${id}`), d),
+  apagaMaquina: (ws: string, id: string) => pede('DELETE', w(ws, `/maquinas/${id}`)),
+  estadoTela: (ws: string, maquina: string, agente: string) =>
+    pede<EstadoTela>('GET', w(ws, `/maquinas/${maquina}/tela/${agente}`)),
+  /** foto da tela (miniatura); o ao vivo vai por WebSocket */
+  urlFotoTela: (ws: string, maquina: string, agente: string) =>
+    `/api/w/${ws}/maquinas/${maquina}/tela/${agente}/foto?t=${Date.now()}`,
+  urlTelaAoVivo: (ws: string, maquina: string, agente: string, assumir: boolean) =>
+    `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/w/${ws}/maquinas/${maquina}/tela/${agente}?modo=${assumir ? 'assumir' : 'assistir'}`,
+  cofre: (ws: string) => pede<ItemCofre[]>('GET', w(ws, '/cofre')),
+  criaItemCofre: (
+    ws: string,
+    d: Pick<ItemCofre, 'tipo' | 'nome' | 'site' | 'usuario' | 'descricao' | 'agentes'> & { valor: string },
+  ) => pede<ItemCofre>('POST', w(ws, '/cofre'), d),
+  mudaItemCofre: (
+    ws: string,
+    id: string,
+    d: Partial<Pick<ItemCofre, 'nome' | 'site' | 'usuario' | 'descricao' | 'agentes'> & { valor: string }>,
+  ) => pede<ItemCofre>('PATCH', w(ws, `/cofre/${id}`), d),
+  apagaItemCofre: (ws: string, id: string) => pede('DELETE', w(ws, `/cofre/${id}`)),
   caixa: (ws: string) => pede<Caixa>('GET', w(ws, '/caixa')),
   caixaVista: (ws: string) => pede<Caixa>('POST', w(ws, '/caixa/vista')),
   caixaArquiva: (ws: string, chaves: string[]) => pede<Caixa>('POST', w(ws, '/caixa/arquiva'), { chaves }),

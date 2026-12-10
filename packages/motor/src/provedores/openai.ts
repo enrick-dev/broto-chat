@@ -78,8 +78,19 @@ function traduz(turnos: Turno[]) {
             }
           : {}),
       })
-    } else
+    } else {
       for (const r of t.resultados) out.push({ role: 'tool', tool_call_id: r.chamadaId, content: r.conteudo })
+      // a Chat Completions não aceita imagem no resultado: vai numa mensagem logo depois
+      const fotos = t.resultados.filter((r) => r.imagem)
+      if (fotos.length)
+        out.push({
+          role: 'user',
+          content: fotos.map((r) => ({
+            type: 'image_url',
+            image_url: { url: `data:image/png;base64,${r.imagem}` },
+          })),
+        })
+    }
   }
   return out
 }

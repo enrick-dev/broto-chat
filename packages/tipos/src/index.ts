@@ -132,6 +132,8 @@ export interface Agente {
   /** o que está fazendo agora, em uma linha */
   atividade: string
   responsavelId: Id | null
+  /** a máquina onde ele trabalha (tela, navegador, comandos); null: só a pasta no servidor */
+  maquinaId: Id | null
   arquivado: boolean
   criadoEm: number
 }
@@ -322,6 +324,63 @@ export interface PaginaWiki {
   fixada: boolean
   criadoEm: number
   atualizadoEm: number
+}
+
+/**
+ * Uma máquina onde agentes trabalham: este servidor, um contêiner Docker, um computador ou VPS
+ * conectado, ou (depois) uma máquina na nuvem do broto.chat. Todas rodam o mesmo programa
+ * (`apps/maquina`), que liga para o servidor e obedece às ordens dele.
+ */
+export interface Maquina {
+  id: Id
+  workspaceId: Id
+  nome: string
+  tipo: 'servidor' | 'docker' | 'conectada' | 'nuvem'
+  estado: 'nova' | 'ligada' | 'desligada' | 'erro'
+  /** o que a máquina contou ao ligar */
+  sistema: {
+    so: string
+    host: string
+    cpus: number
+    memoriaMb: number
+    /** tem tela (área de trabalho virtual) */
+    tela: boolean
+    /** tem navegador */
+    navegador: boolean
+    versao: string
+  } | null
+  ultimoSinal: number | null
+  erro: string | null
+  criadoEm: number
+}
+
+/** Quem está com a tela de um agente: ninguém (o agente usa) ou uma pessoa (assumiu). */
+export interface EstadoTela {
+  maquinaId: Id
+  agenteId: Id
+  assumidaPor: Id | null
+  /** quantas pessoas assistem agora */
+  assistindo: number
+}
+
+/** Um item do cofre: um login de site ou uma chave. O valor nunca sai do servidor para a tela. */
+export interface ItemCofre {
+  id: Id
+  workspaceId: Id
+  tipo: 'login' | 'chave'
+  /** nome da chave (GITHUB_TOKEN) ou do login (GitHub da empresa) */
+  nome: string
+  /** login: endereço do site onde pode ser digitado */
+  site: string
+  /** login: usuário (aparece, não é segredo) */
+  usuario: string
+  descricao: string
+  /** quem pode usar; null: todos os agentes */
+  agentes: Id[] | null
+  criadoPor: Id | null
+  criadoEm: number
+  atualizadoEm: number
+  usadoEm: number | null
 }
 
 export interface Evento {
@@ -530,6 +589,9 @@ export type Aviso =
   | { tipo: 'entrega'; entrega: Entrega }
   | { tipo: 'conexao'; conexao: Conexao; removida?: boolean }
   | { tipo: 'pagina'; pagina: PaginaWiki; removida?: boolean }
+  | { tipo: 'maquina'; maquina: Maquina; removida?: boolean }
+  | { tipo: 'tela'; tela: EstadoTela }
+  | { tipo: 'cofre'; item: ItemCofre; removido?: boolean }
 
 /**
  * Preço de tabela por milhão de tokens (entrada, saída), em dólares, da página de preços da
@@ -570,6 +632,18 @@ export const GRUPOS_FERRAMENTAS: { id: string; nome: string; descricao: string; 
     nome: 'Memória',
     descricao: 'Lembrar preferências e fatos entre conversas',
     padrao: 'escrever',
+  },
+  {
+    id: 'computador',
+    nome: 'Computador e navegador',
+    descricao: 'Ver a tela da máquina do agente, usar mouse, teclado e o navegador dela',
+    padrao: 'escrever',
+  },
+  {
+    id: 'cofre',
+    nome: 'Cofre',
+    descricao: 'Usar logins e chaves guardados, sem ver os valores',
+    padrao: 'nenhum',
   },
   {
     id: 'wiki',
@@ -640,3 +714,4 @@ export const HABILIDADES_PRONTAS: Pick<Habilidade, 'nome' | 'titulo' | 'descrica
 ]
 
 export * from './caixa'
+export * from './maquina'

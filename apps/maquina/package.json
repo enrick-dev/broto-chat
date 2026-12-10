@@ -1,0 +1,16 @@
+{
+  "name": "@broto/maquina",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "broto-maquina": "src/main.ts"
+  },
+  "scripts": {
+    "start": "bun src/main.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@broto/tipos": "workspace:*"
+  }
+}

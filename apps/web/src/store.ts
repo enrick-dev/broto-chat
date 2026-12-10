@@ -1,4 +1,4 @@
-import type { Aprovacao, Aviso, Execucao } from '@broto/tipos'
+import type { Aprovacao, Aviso, EstadoTela, Execucao } from '@broto/tipos'
 import { useSyncExternalStore } from 'react'
 import { api, type Caixa, type Conta, type Painel } from './api'
 import { reage } from './ui/Broto'
@@ -16,6 +16,8 @@ export interface Estado {
   conexao: 'ligada' | 'caiu' | 'nenhuma'
   /** caixa de entrada da pessoa: o que aconteceu e pode precisar dela */
   caixa: Caixa | null
+  /** quem assiste ou assumiu a tela de cada agente (maquina:agente) */
+  telas: Record<string, EstadoTela>
 }
 
 let estado: Estado = {
@@ -26,6 +28,7 @@ let estado: Estado = {
   aberta: null,
   conexao: 'nenhuma',
   caixa: null,
+  telas: {},
 }
 const ouvintes = new Set<() => void>()
 const ouvintesAviso = new Set<(a: Aviso) => void>()
@@ -174,6 +177,21 @@ function aplica(a: Aviso) {
             ? p.conexoes.map((c) => (c.id === a.conexao.id ? a.conexao : c))
             : [...p.conexoes, a.conexao],
       }))
+      break
+    case 'maquina':
+      mudaPainel((p) => ({
+        maquinas: a.removida
+          ? p.maquinas.filter((m) => m.id !== a.maquina.id)
+          : p.maquinas.some((m) => m.id === a.maquina.id)
+            ? p.maquinas.map((m) => (m.id === a.maquina.id ? a.maquina : m))
+            : [...p.maquinas, a.maquina],
+        ...(a.removida
+          ? { agentes: p.agentes.map((x) => (x.maquinaId === a.maquina.id ? { ...x, maquinaId: null } : x)) }
+          : {}),
+      }))
+      break
+    case 'tela':
+      muda((e) => ({ telas: { ...e.telas, [`${a.tela.maquinaId}:${a.tela.agenteId}`]: a.tela } }))
       break
     case 'execucao':
       muda((e) => {

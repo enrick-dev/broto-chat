@@ -13,6 +13,29 @@ export interface Resultado {
   nome: string
   conteudo: string
   erro?: boolean
+  /** uma foto da tela, em PNG base64 (só a mais recente segue no histórico) */
+  imagem?: string
+}
+
+/**
+ * Fotos de tela pesam: no histórico fica só a mais recente; as outras viram uma nota. Vale para o
+ * que vai ao modelo e para o que fica salvo.
+ */
+export function aliviaImagens(turnos: Turno[]): Turno[] {
+  let viu = false
+  for (let i = turnos.length - 1; i >= 0; i--) {
+    const t = turnos[i]
+    if (t?.papel !== 'ferramenta') continue
+    for (const r of t.resultados) {
+      if (!r.imagem) continue
+      if (viu) {
+        delete r.imagem
+        r.conteudo = `${r.conteudo} (foto antiga da tela, omitida)`
+      }
+      viu = true
+    }
+  }
+  return turnos
 }
 
 export type Turno =

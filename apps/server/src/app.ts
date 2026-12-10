@@ -38,6 +38,7 @@ import { z } from 'zod'
 import { abreSessao, confereSenha, fechaSessao, hashSenha, pessoaDoPedido } from './auth'
 import type { Cifra } from './cifra'
 import { Central } from './eventos'
+import { CentralMaquinas, hashToken, novoToken } from './maquinas'
 
 type Vars = { pessoa: Pessoa; workspace: Workspace; cargo: string }
 
@@ -104,6 +105,7 @@ const esquemaAgente = z.object({
     })
     .nullable()
     .optional(),
+  maquinaId: z.string().nullable().optional(),
 })
 
 /**
@@ -141,6 +143,12 @@ export function criaApp(d: Dependencias) {
         grava: async (ws, n, v) => db.guardaSegredo(ws, n, await cifra.cifra(v)),
       },
     })
+  const maquinas = new CentralMaquinas({
+    db,
+    avisa: (ws, a) => central.avisa(ws, a),
+    enderecoInterno: () => cfg.ENDERECO_INTERNO ?? `http://localhost:${cfg.PORT}`,
+    dataDir: cfg.DATA_DIR,
+  })
   const motor =
     d.motor ??
     new Motor({
@@ -152,6 +160,11 @@ export function criaApp(d: Dependencias) {
       ollamaUrl: cfg.OLLAMA_URL,
       claudeBin: cfg.CLAUDE_BIN,
       openaiBase: cfg.OPENAI_BASE_URL,
+      maquinas,
+      cofre: async (id) => {
+        const v = db.valorCofre(id)
+        return v ? await cifra.decifra(v) : null
+      },
     })
   const avisa = (ws: Id, a: Aviso) => central.avisa(ws, a)
 
@@ -347,6 +360,7 @@ export function criaApp(d: Dependencias) {
       aprovacoes: db.aprovacoes(ws.id, 'pendente'),
       habilidades: db.habilidades(ws.id),
       conexoes: db.conexoes(ws.id),
+      maquinas: db.maquinas(ws.id),
       provedores: PROVEDORES,
       grupos: GRUPOS_FERRAMENTAS,
     })
@@ -494,6 +508,7 @@ export function criaApp(d: Dependencias) {
     ) {
       throw new ErroPedido(409, `Já existe um agente chamado ${mudancas.nome}.`)
     }
+    if (mudancas.maquinaId) doWs(db.maquina(mudancas.maquinaId), ws)
     const a = db.atualizaAgente(antes.id, mudancas) as Agente
     const campos = Object.keys(mudancas).join(', ')
     db.registra({
@@ -1060,6 +1075,176 @@ export function criaApp(d: Dependencias) {
     return c.json({ ok: true })
   })
 
+  // ---- máquinas
+
+  const comandoMaquina = (token: string) =>
+    `bunx @broto/maquina --servidor ${cfg.PUBLIC_URL} --token ${token}`
+
+  w.get('/maquinas', (c) => c.json(db.maquinas(c.get('workspace').id)))
+
+  w.post('/maquinas', async (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const b = await corpo(
+      c,
+      z.object({
+        nome: z.string().trim().min(1).max(60),
+        tipo: z.enum(['servidor', 'docker', 'conectada']),
+      }),
+    )
+    const token = novoToken()
+    const m = db.criaMaquina({ workspaceId: ws.id, nome: b.nome, tipo: b.tipo }, hashToken(token))
+    try {
+      if (b.tipo === 'servidor') {
+        db.guardaSegredo(ws.id, `maquina:${m.id}`, await cifra.cifra(token))
+        maquinas.ligaNoServidor(m, token)
+      } else if (b.tipo === 'docker') await maquinas.ligaNoDocker(m, token)
+    } catch (e) {
+      db.apagaMaquina(m.id)
+      throw new ErroPedido(400, (e as Error).message)
+    }
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'maquina.criada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Criou a máquina ${m.nome}`,
+      dados: { maquinaId: m.id, tipo: m.tipo },
+    })
+    avisa(ws.id, { tipo: 'maquina', maquina: m })
+    // a máquina conectada recebe o token uma vez só, no comando para instalar
+    return c.json(
+      { maquina: m, ...(b.tipo === 'conectada' ? { token, comando: comandoMaquina(token) } : {}) },
+      201,
+    )
+  })
+
+  w.post('/maquinas/:id/token', async (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const m = doWs(db.maquina(c.req.param('id')), ws)
+    if (m.tipo !== 'conectada') throw new ErroPedido(400, 'Só máquinas conectadas trocam de token.')
+    const token = novoToken()
+    maquinas.remove(m)
+    db.atualizaMaquina(m.id, { tokenHash: hashToken(token), estado: 'nova' })
+    return c.json({ token, comando: comandoMaquina(token) })
+  })
+
+  w.patch('/maquinas/:id', async (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const m = doWs(db.maquina(c.req.param('id')), ws)
+    const b = await corpo(c, z.object({ nome: z.string().trim().min(1).max(60) }))
+    const nova = db.atualizaMaquina(m.id, b)
+    if (nova) avisa(ws.id, { tipo: 'maquina', maquina: nova })
+    return c.json(nova)
+  })
+
+  w.delete('/maquinas/:id', (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const m = doWs(db.maquina(c.req.param('id')), ws)
+    maquinas.remove(m)
+    const usam = db.agentes(ws.id).filter((a) => a.maquinaId === m.id)
+    db.apagaMaquina(m.id)
+    db.apagaSegredo(ws.id, `maquina:${m.id}`)
+    for (const a of usam) {
+      const x = db.agente(a.id)
+      if (x) avisa(ws.id, { tipo: 'agente', agente: x })
+    }
+    avisa(ws.id, { tipo: 'maquina', maquina: m, removida: true })
+    return c.json({ ok: true })
+  })
+
+  /** Uma foto da tela do agente, para a miniatura (quem quiser ao vivo abre o VNC). */
+  w.get('/maquinas/:id/tela/:agente/foto', async (c) => {
+    const ws = c.get('workspace')
+    const m = doWs(db.maquina(c.req.param('id')), ws)
+    const a = doWs(db.agente(c.req.param('agente')), ws)
+    if (!maquinas.ligada(m.id)) throw new ErroPedido(409, 'A máquina está desligada.')
+    const t = await maquinas.tela(m.id, a.id).catch((e) => {
+      throw new ErroPedido(409, (e as Error).message)
+    })
+    return new Response(Buffer.from(t.png, 'base64'), {
+      headers: { 'content-type': 'image/png', 'cache-control': 'no-store' },
+    })
+  })
+
+  w.get('/maquinas/:id/tela/:agente', (c) => {
+    const ws = c.get('workspace')
+    const m = doWs(db.maquina(c.req.param('id')), ws)
+    return c.json(maquinas.estadoTela(m.id, c.req.param('agente')))
+  })
+
+  // ---- cofre: logins e chaves que os agentes usam sem ver
+
+  const esquemaCofre = z.object({
+    tipo: z.enum(['login', 'chave']),
+    nome: z.string().trim().min(1).max(80),
+    site: z.string().trim().max(400).default(''),
+    usuario: z.string().trim().max(200).default(''),
+    descricao: z.string().trim().max(300).default(''),
+    valor: z.string().min(1).max(20_000),
+    agentes: z.array(z.string()).nullable().default(null),
+  })
+
+  w.get('/cofre', (c) => c.json(db.cofre(c.get('workspace').id)))
+
+  w.post('/cofre', async (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const b = await corpo(c, esquemaCofre)
+    if (b.tipo === 'chave' && !/^[A-Z][A-Z0-9_]{0,63}$/.test(b.nome))
+      throw new ErroPedido(400, 'O nome de uma chave vai em maiúsculas, como GITHUB_TOKEN.')
+    if (db.itemCofrePorNome(ws.id, b.nome)) throw new ErroPedido(409, `Já existe ${b.nome} no cofre.`)
+    const { valor, ...resto } = b
+    const it = db.criaItemCofre(
+      { workspaceId: ws.id, ...resto, criadoPor: c.get('pessoa').id },
+      await cifra.cifra(valor),
+    )
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'cofre.criado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Guardou ${it.nome} no cofre`,
+      dados: { itemId: it.id },
+    })
+    avisa(ws.id, { tipo: 'cofre', item: it })
+    return c.json(it, 201)
+  })
+
+  w.patch('/cofre/:id', async (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const it = doWs(db.itemCofre(c.req.param('id')), ws)
+    const b = await corpo(c, esquemaCofre.omit({ tipo: true }).partial())
+    const { valor, ...resto } = b
+    const novo = db.atualizaItemCofre(it.id, {
+      ...resto,
+      ...(valor ? { valorCifrado: await cifra.cifra(valor) } : {}),
+    })
+    if (novo) avisa(ws.id, { tipo: 'cofre', item: novo })
+    return c.json(novo)
+  })
+
+  w.delete('/cofre/:id', (c) => {
+    admin(c.get('cargo'))
+    const ws = c.get('workspace')
+    const it = doWs(db.itemCofre(c.req.param('id')), ws)
+    db.apagaItemCofre(it.id)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'cofre.apagado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Tirou ${it.nome} do cofre`,
+      dados: { itemId: it.id },
+    })
+    avisa(ws.id, { tipo: 'cofre', item: it, removido: true })
+    return c.json({ ok: true })
+  })
+
   // ---- entregas
 
   w.get('/entregas', (c) => c.json(db.entregas(c.get('workspace').id, 100)))
@@ -1356,7 +1541,17 @@ export function criaApp(d: Dependencias) {
     app.get('*', serveStatic({ path: `${cfg.WEB_DIR}/index.html` }))
   }
 
-  return { app, motor, central, apps }
+  /** As máquinas "neste servidor" voltam junto com ele. */
+  const religaMaquinas = async () => {
+    for (const w of db.todosWorkspaces())
+      for (const m of db.maquinas(w.id)) {
+        if (m.tipo !== 'servidor') continue
+        const t = db.segredo(w.id, `maquina:${m.id}`)
+        if (t) maquinas.ligaNoServidor(m, await cifra.decifra(t))
+      }
+  }
+
+  return { app, motor, central, apps, maquinas, religaMaquinas }
 }
 
 function tipoDe(caminho: string) {

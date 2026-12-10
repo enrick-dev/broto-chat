@@ -262,4 +262,35 @@ export const MIGRACOES: string[] = [
     PRIMARY KEY (workspace_id, pessoa_id)
   );
   `,
+  `
+  CREATE TABLE maquinas (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'nova',
+    token_hash TEXT NOT NULL UNIQUE,
+    sistema TEXT,
+    ultimo_sinal INTEGER,
+    erro TEXT,
+    criado_em INTEGER NOT NULL
+  );
+  ALTER TABLE agentes ADD COLUMN maquina_id TEXT REFERENCES maquinas(id) ON DELETE SET NULL;
+  CREATE TABLE cofre (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    tipo TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    site TEXT NOT NULL DEFAULT '',
+    usuario TEXT NOT NULL DEFAULT '',
+    descricao TEXT NOT NULL DEFAULT '',
+    valor TEXT NOT NULL,
+    agentes TEXT,
+    criado_por TEXT,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL,
+    usado_em INTEGER,
+    UNIQUE (workspace_id, nome)
+  );
+  `,
 ]

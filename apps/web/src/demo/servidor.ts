@@ -9,12 +9,15 @@ import {
   type Conexao,
   type Conversa,
   type Entrega,
+  type EstadoTela,
   type Evento,
   type Execucao,
   type FerramentaApp,
   GRUPOS_FERRAMENTAS,
   HABILIDADES_PRONTAS,
   type Habilidade,
+  type ItemCofre,
+  type Maquina,
   type Memoria,
   type Mensagem,
   montaCaixa,
@@ -285,6 +288,7 @@ function criaAgente(d: Partial<Agente> & { nome: string }, criadoEm = agora()): 
     estadoDesde: criadoEm,
     atividade: d.atividade ?? '',
     responsavelId: eu.id,
+    maquinaId: d.maquinaId ?? null,
     arquivado: false,
     criadoEm,
   }
@@ -482,6 +486,70 @@ function criaMemoria(a: Agente, texto: string, origem: Memoria['origem'], criado
 }
 
 const paginas: PaginaWiki[] = []
+
+// ---- máquinas e cofre
+
+const maquinas: Maquina[] = []
+const cofre: ItemCofre[] = []
+const assumidas = new Map<string, string>()
+
+function criaMaquinaDemo(nome: string, tipo: Maquina['tipo'], ligada: boolean, criadoEm = agora()): Maquina {
+  const mq: Maquina = {
+    id: novoId('mq'),
+    workspaceId: ws.id,
+    nome,
+    tipo,
+    estado: ligada ? 'ligada' : 'nova',
+    sistema: ligada
+      ? {
+          so: 'Linux',
+          host: tipo === 'servidor' ? 'broto-servidor' : 'notebook-enrick',
+          cpus: tipo === 'servidor' ? 4 : 8,
+          memoriaMb: tipo === 'servidor' ? 8192 : 16384,
+          tela: true,
+          navegador: true,
+          versao: '0.1.0',
+        }
+      : null,
+    ultimoSinal: ligada ? agora() : null,
+    erro: null,
+    criadoEm,
+  }
+  maquinas.push(mq)
+  return mq
+}
+
+function criaItemCofreDemo(
+  d: Partial<ItemCofre> & Pick<ItemCofre, 'tipo' | 'nome'>,
+  criadoEm = agora(),
+): ItemCofre {
+  const it: ItemCofre = {
+    id: novoId('cf'),
+    workspaceId: ws.id,
+    tipo: d.tipo,
+    nome: d.nome,
+    site: d.site ?? '',
+    usuario: d.usuario ?? '',
+    descricao: d.descricao ?? '',
+    agentes: d.agentes ?? null,
+    criadoPor: eu.id,
+    criadoEm,
+    atualizadoEm: criadoEm,
+    usadoEm: d.usadoEm ?? null,
+  }
+  cofre.push(it)
+  return it
+}
+
+const estadoTelaDemo = (maquinaId: string, agenteId: string): EstadoTela => ({
+  maquinaId,
+  agenteId,
+  assumidaPor: assumidas.get(`${maquinaId}:${agenteId}`) ?? null,
+  assistindo: 0,
+})
+
+const comandoMaquina = (token: string) =>
+  `bunx @broto/maquina --servidor http://localhost:3000 --token ${token}`
 
 const nomeDeSlug = (s: string) =>
   s
@@ -1305,6 +1373,38 @@ function semeia() {
   )
 
   ws.ajustes.principalId = lia.id
+
+  // máquinas: o próprio servidor e um notebook conectado
+  const doServidor = criaMaquinaDemo('Este servidor', 'servidor', true, t0 - 20 * DIA)
+  const notebook = criaMaquinaDemo('Notebook do Enrick', 'conectada', true, t0 - 9 * DIA)
+  teo.maquinaId = notebook.id
+  ana.maquinaId = doServidor.id
+  lia.maquinaId = doServidor.id
+  criaItemCofreDemo(
+    {
+      tipo: 'chave',
+      nome: 'GITHUB_TOKEN',
+      descricao: 'Token do GitHub para push e PRs',
+      agentes: [teo.id],
+      usadoEm: t0 - 3 * HORA,
+    },
+    t0 - 18 * DIA,
+  )
+  criaItemCofreDemo(
+    {
+      tipo: 'login',
+      nome: 'Painel da Stripe',
+      site: 'https://dashboard.stripe.com',
+      usuario: 'financeiro@broto.chat',
+      descricao: 'Só leitura de relatórios',
+      agentes: [rui.id],
+    },
+    t0 - 12 * DIA,
+  )
+  criaItemCofreDemo(
+    { tipo: 'chave', nome: 'OPENAI_API_KEY', descricao: 'Para scripts de teste' },
+    t0 - 7 * DIA,
+  )
   rui.reserva = { provedor: 'anthropic', modelo: 'claude-haiku-5-5' }
 
   // memória: o que cada um já sabe
@@ -2054,6 +2154,7 @@ function painel() {
     conexoes,
     provedores: PROVEDORES,
     grupos: GRUPOS_FERRAMENTAS,
+    maquinas,
   }
 }
 
@@ -2146,7 +2247,7 @@ function para(e: Execucao) {
 }
 
 function trata(p: Pedido): [number, unknown] {
-  const [r0, r1, r2, r3, r4] = p.partes
+  const [r0, r1, r2, r3, r4, r5] = p.partes
   const b = p.corpo
   const m = p.metodo
 
@@ -2175,6 +2276,77 @@ function trata(p: Pedido): [number, unknown] {
         return [200, ws]
       }
       return [200, painel()]
+
+    case 'maquinas': {
+      if (!r3) {
+        if (m === 'POST') {
+          const tipo = String(b.tipo ?? 'conectada') as Maquina['tipo']
+          const mq = criaMaquinaDemo(String(b.nome ?? '').trim() || 'Nova máquina', tipo, tipo === 'servidor')
+          avisa({ tipo: 'maquina', maquina: mq })
+          const token = `bm_${Math.random().toString(36).slice(2, 14)}`
+          return [
+            201,
+            tipo === 'conectada' ? { maquina: mq, token, comando: comandoMaquina(token) } : { maquina: mq },
+          ]
+        }
+        return [200, maquinas]
+      }
+      const mq = exige(maquinas.find((x) => x.id === r3))
+      if (r4 === 'token' && m === 'POST') {
+        const token = `bm_${Math.random().toString(36).slice(2, 14)}`
+        return [200, { token, comando: comandoMaquina(token) }]
+      }
+      if (r4 === 'tela' && r5) {
+        exige(agente(r5))
+        return [200, estadoTelaDemo(mq.id, r5)]
+      }
+      if (m === 'PATCH') {
+        if (typeof b.nome === 'string' && b.nome.trim()) mq.nome = b.nome.trim()
+        avisa({ tipo: 'maquina', maquina: mq })
+        return [200, mq]
+      }
+      if (m === 'DELETE') {
+        maquinas.splice(maquinas.indexOf(mq), 1)
+        for (const a of agentes)
+          if (a.maquinaId === mq.id) {
+            a.maquinaId = null
+            avisa({ tipo: 'agente', agente: a })
+          }
+        return [200, { ok: true }]
+      }
+      return [200, mq]
+    }
+
+    case 'cofre': {
+      if (!r3) {
+        if (m === 'POST') {
+          const nome = String(b.nome ?? '').trim()
+          if (!nome) throw new ErroPedido(400, 'Dê um nome.')
+          if (b.tipo === 'chave' && !/^[A-Z][A-Z0-9_]{0,63}$/.test(nome))
+            throw new ErroPedido(400, 'Nome de chave em MAIÚSCULAS_COM_SUBLINHADO.')
+          if (cofre.some((x) => x.nome.toLowerCase() === nome.toLowerCase()))
+            throw new ErroPedido(409, `Já existe ${nome} no cofre.`)
+          const it = criaItemCofreDemo({
+            ...(b as Partial<ItemCofre>),
+            tipo: b.tipo === 'login' ? 'login' : 'chave',
+            nome,
+          })
+          return [201, it]
+        }
+        return [200, [...cofre].sort((x, y) => x.nome.localeCompare(y.nome))]
+      }
+      const it = exige(cofre.find((x) => x.id === r3))
+      if (m === 'PATCH') {
+        const { valor: _, ...resto } = b as Partial<ItemCofre> & { valor?: string }
+        Object.assign(it, resto, { atualizadoEm: agora() })
+        return [200, it]
+      }
+      if (m === 'DELETE') {
+        cofre.splice(cofre.indexOf(it), 1)
+        return [200, { ok: true }]
+      }
+      return [200, it]
+    }
 
     case 'caixa': {
       if (r3 === 'vista' && m === 'POST') caixaEstado.vistaEm = agora()

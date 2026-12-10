@@ -63,7 +63,12 @@ function traduz(turnos: Turno[]) {
       content: t.resultados.map((r) => ({
         type: 'tool_result',
         tool_use_id: r.chamadaId,
-        content: r.conteudo,
+        content: r.imagem
+          ? [
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: r.imagem } },
+              { type: 'text', text: r.conteudo },
+            ]
+          : r.conteudo,
         is_error: r.erro ?? false,
       })),
     }

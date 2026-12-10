@@ -8,11 +8,14 @@ import { Botao, Etiqueta, Interruptor, quando, Segmentado } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { PaginaComNav } from '../ui/Pagina'
 import { AppsSecao } from './Apps'
+import { CofreSecao, MaquinasSecao } from './Maquinas'
 
 const SECOES: [string, string, string][] = [
   ['geral', 'Geral', 'ajustes'],
   ['provedores', 'Provedores de IA', 'ia'],
   ['apps', 'Apps', 'tomada'],
+  ['maquinas', 'Máquinas', 'computador'],
+  ['cofre', 'Cofre', 'cadeado'],
   ['pessoas', 'Pessoas', 'agente'],
   ['uso', 'Uso e custo', 'grafico'],
   ['auditoria', 'Auditoria', 'cadeado'],
@@ -39,14 +42,16 @@ export function Ajustes({ secao }: { secao: string }) {
       atual={secao}
       ir={(k) => vai(`/w/${ws}/ajustes/${k}`)}
       grupos={[
-        { itens: SECOES.slice(0, 3).map(([k, t, i]) => ({ chave: k, rotulo: t, icone: i })) },
-        { titulo: 'Time', itens: SECOES.slice(3).map(([k, t, i]) => ({ chave: k, rotulo: t, icone: i })) },
+        { itens: SECOES.slice(0, 5).map(([k, t, i]) => ({ chave: k, rotulo: t, icone: i })) },
+        { titulo: 'Time', itens: SECOES.slice(5).map(([k, t, i]) => ({ chave: k, rotulo: t, icone: i })) },
       ]}
     >
       <div className="ajustes-conteudo">
         {secao === 'geral' && <Geral />}
         {secao === 'provedores' && <ProvedoresSecao />}
         {secao === 'apps' && <AppsSecao />}
+        {secao === 'maquinas' && <MaquinasSecao />}
+        {secao === 'cofre' && <CofreSecao />}
         {secao === 'pessoas' && <Pessoas />}
         {secao === 'uso' && <Uso />}
         {secao === 'auditoria' && <Auditoria />}

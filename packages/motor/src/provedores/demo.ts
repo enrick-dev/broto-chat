@@ -38,6 +38,10 @@ export function demo(): Provedor {
         if (nomes.includes('criar_tarefa')) return r(`Criei a tarefa. ${res[0]?.conteudo}`)
         if (nomes.includes('agendar_retorno')) return r(`Combinado. ${res[0]?.conteudo}`)
         if (nomes.includes('memorizar')) return r('Anotado. Vou lembrar disso nas próximas conversas.')
+        if (nomes.includes('navegador_abrir'))
+          return r(`Abri no meu navegador. Dá para assistir (ou assumir) a minha tela no meu painel.`)
+        if (nomes.includes('tela_ver'))
+          return r('Olhei a minha tela. Ela está no meu painel, se quiser ver ao vivo.')
         if (nomes.includes('escrever_wiki')) return r(`Pronto, está na wiki do time. ${res[0]?.conteudo}`)
         if (nomes.includes('ler_wiki'))
           return r(`Isto é o que a wiki diz:\n\n${res[0]?.conteudo.slice(0, 1200)}`)
@@ -65,6 +69,11 @@ export function demo(): Provedor {
         )
         return r('', [chamada('memorizar', { texto: fato.charAt(0).toUpperCase() + fato.slice(1) })])
       }
+      const endereco = pedido.match(/https?:\/\/[^\s)]+/)?.[0]
+      if (endereco && /\b(abra|abre|abrir|entre|acesse|navegue)\b/.test(baixo) && tem('navegador_abrir'))
+        return r('', [chamada('navegador_abrir', { url: endereco })])
+      if (/\b(sua tela|olhe a tela|veja a tela)\b/.test(baixo) && tem('tela_ver'))
+        return r('', [chamada('tela_ver', {})])
       if (/\b(documente|registre|coloque|escreva|anote)\b.*\bwiki\b/.test(baixo) && tem('escrever_wiki')) {
         const assunto =
           pedido

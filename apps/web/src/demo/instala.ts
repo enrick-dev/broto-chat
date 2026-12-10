@@ -23,6 +23,22 @@ api.urlGatilho = (token) => `http://localhost:3000/api/gatilho/${token}`
 api.urlArquivo = (_ws, agenteId, caminho) =>
   `#arquivo:agente:${encodeURIComponent(agenteId)}:${encodeURIComponent(caminho)}`
 
+// foto da tela: uma área de trabalho desenhada, com uma janela de navegador
+const FOTO_TELA = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800">
+<rect width="1280" height="800" fill="#2b2f36"/>
+<rect x="80" y="60" width="1120" height="680" rx="10" fill="#f5f5f2"/>
+<rect x="80" y="60" width="1120" height="48" rx="10" fill="#dcdcd6"/>
+<circle cx="110" cy="84" r="7" fill="#e0685a"/><circle cx="134" cy="84" r="7" fill="#e5b549"/><circle cx="158" cy="84" r="7" fill="#6cbf6a"/>
+<rect x="200" y="72" width="760" height="24" rx="12" fill="#fff"/>
+<rect x="140" y="150" width="420" height="34" rx="6" fill="#30343b"/>
+<rect x="140" y="210" width="980" height="14" rx="7" fill="#c9c9c2"/>
+<rect x="140" y="240" width="900" height="14" rx="7" fill="#c9c9c2"/>
+<rect x="140" y="270" width="940" height="14" rx="7" fill="#c9c9c2"/>
+<rect x="140" y="330" width="460" height="300" rx="10" fill="#e8e6dc"/>
+<rect x="640" y="330" width="480" height="300" rx="10" fill="#e8e6dc"/>
+</svg>`)}`
+api.urlFotoTela = () => FOTO_TELA
+
 // ---- leitor de arquivos
 
 const esc = (s: string) =>

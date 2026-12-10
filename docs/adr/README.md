@@ -13,3 +13,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0007](0007-apps-por-mcp.md) | Conexões com apps pelo MCP |
 | [0008](0008-wiki-caixa-e-broto-vivo.md) | Wiki do time, caixa de entrada e o Broto com personalidade |
 | [0009](0009-molde-do-gerenciador-local.md) | A interface no molde do Gerenciador Local |
+| [0010](0010-maquinas-cofre-e-onde-roda.md) | Máquinas dos agentes, cofre e onde o broto.chat roda |

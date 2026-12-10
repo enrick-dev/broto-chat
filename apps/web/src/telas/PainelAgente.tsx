@@ -8,6 +8,7 @@ import { ESTADO_INFO, iniciais } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { ModeloAgente } from '../ui/Modelo'
 import { AcessoAba, Cerebro, Computador, MemoriaAba, RotinasDoAgente } from './Agente'
+import { ComputadorDoAgente, MiniaturaTela } from './Maquinas'
 
 type Sub = 'raiz' | 'aparencia' | 'cerebro' | 'acesso' | 'memoria' | 'rotinas' | 'computador'
 
@@ -118,6 +119,7 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
     (k) => k.startsWith('app:') && agente.acessos[k] !== 'nenhum',
   ).length
   const info = ESTADO_INFO[agente.estado]
+  const maquina = painel.maquinas.find((m) => m.id === agente.maquinaId)
 
   return (
     <aside className="painel-direito" aria-label={`Ajustes de ${agente.nome}`}>
@@ -173,6 +175,8 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
                 {agente.atividade && agente.estado !== 'parado' ? ` · ${agente.atividade}` : ''}
               </span>
             </div>
+
+            <MiniaturaTela agente={agente} abre={() => setSub('computador')} />
 
             <label className="campo-painel">
               <span>Nome {salvo === 'nome' && <em className="salvo">salvo</em>}</span>
@@ -255,9 +259,11 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
                 icone="computador"
                 rotulo="Computador"
                 valor={
-                  arquivos === null
-                    ? '…'
-                    : `${arquivos.length} ${arquivos.length === 1 ? 'arquivo' : 'arquivos'}`
+                  maquina
+                    ? `${maquina.nome} · ${maquina.estado === 'ligada' ? 'ligada' : 'desligada'}`
+                    : arquivos === null
+                      ? '…'
+                      : `só a pasta · ${arquivos.length} ${arquivos.length === 1 ? 'arquivo' : 'arquivos'}`
                 }
                 onClick={() => setSub('computador')}
               />
@@ -310,7 +316,13 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
         {sub === 'acesso' && <AcessoAba agente={agente} />}
         {sub === 'memoria' && <MemoriaAba agente={agente} />}
         {sub === 'rotinas' && <RotinasDoAgente agente={agente} rotinas={rotinas} />}
-        {sub === 'computador' && <Computador agente={agente} />}
+        {sub === 'computador' && (
+          <>
+            <ComputadorDoAgente agente={agente} />
+            <p className="painel-grupo-titulo">Arquivos</p>
+            <Computador agente={agente} />
+          </>
+        )}
       </div>
     </aside>
   )

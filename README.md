@@ -5,8 +5,11 @@ como companheiro que mostra, sem texto, o que cada agente está fazendo.
 
 - **Agentes como colegas:** conversa direta com cada um, canais com várias pessoas e agentes,
   @menção para chamar, threads.
-- **Trabalho de verdade:** cada agente tem um computador (uma pasta), lê e escreve arquivos, roda
-  comandos, abre páginas, cria tarefas, chama outros agentes e entrega documentos.
+- **Trabalho de verdade:** cada agente tem um computador próprio, com tela, mouse, teclado e
+  navegador: lê e escreve arquivos, roda comandos, navega em sites, cria tarefas, chama outros
+  agentes e entrega documentos. Você assiste a tela dele ao vivo e assume quando quiser.
+- **Cofre:** logins e chaves que os agentes usam sem ver; a senha é digitada na tela e a chave
+  chega ao terminal mascarada.
 - **Você no controle:** ações arriscadas param e pedem aprovação; o acesso é por grupo de
   ferramenta; toda ação fica na auditoria.
 - **Sozinho na hora certa:** rotinas com cron e retornos marcados ("me lembre às 18h").
@@ -51,6 +54,23 @@ WEB_DIR=apps/web/dist bun apps/server/src/main.ts
 
 Com Docker: `docker compose up -d` (os dados ficam no volume `dados`).
 
+### Máquinas dos agentes
+
+Em **Configurações › Máquinas** você escolhe onde os agentes trabalham:
+
+- **Neste servidor:** o broto.chat liga a máquina sozinho, no mesmo computador ou VPS. Para ter
+  tela e navegador, instale no Linux `tigervnc-standalone-server openbox xdotool imagemagick` e
+  o Chrome ou o Chromium.
+- **Contêiner Docker:** `docker build -t broto-maquina apps/maquina` uma vez; cada máquina vira
+  um contêiner isolado.
+- **Outra máquina:** rode o comando que aparece ao adicionar
+  (`bunx @broto/maquina --servidor URL --token T`) no notebook, no servidor da empresa ou noutra
+  VPS. A máquina liga para o servidor, então não precisa abrir porta nenhuma.
+
+Depois, no painel do agente › Computador, escolha a máquina. Ali você assiste a tela, assume e
+devolve. Se o servidor está atrás de um proxy, `ENDERECO_INTERNO` diz por onde a máquina local
+chega até ele.
+
 Demonstração num arquivo só, sem servidor: `bun run --filter '@broto/web' demo` gera
 `apps/web/dist-demo/demo.html`, com a API em memória e agentes que seguem roteiros.
 
@@ -66,7 +86,8 @@ bun run lint
 
 ```text
 apps/
-  server/     API (Hono), sessões, SSE e, em produção, o front compilado
+  server/     API (Hono), sessões, SSE, ponte das máquinas e, em produção, o front compilado
+  maquina/    o programa da máquina do agente: terminal, tela, mouse, teclado e navegador
   web/        o app no navegador (Vite + React)
 packages/
   config/     variáveis de ambiente, num esquema só
@@ -84,7 +105,7 @@ O Broto e seu motor de animação vivem em [broto-chat-mascot](https://github.co
 
 ## Ainda não tem
 
-Convites por e-mail (pessoas entram pelo cadastro), Gmail e Google Drive no catálogo (dá para
+Máquinas na nuvem do broto.chat e o app de computador que configura tudo (os dois virão), convites por e-mail (pessoas entram pelo cadastro), Gmail e Google Drive no catálogo (dá para
 ligar um servidor MCP deles como MCP próprio), memória
 por busca vetorial e o adaptador Postgres para vários servidores.
 

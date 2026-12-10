@@ -16,6 +16,8 @@ import {
   type Execucao,
   type Habilidade,
   type Id,
+  type ItemCofre,
+  type Maquina,
   type Memoria,
   type Mensagem,
   type PaginaWiki,
@@ -75,6 +77,7 @@ const paraAgente = (l: Linha): Agente => ({
   estadoDesde: n(l.estado_desde),
   atividade: s(l.atividade),
   responsavelId: ou(l.responsavel_id),
+  maquinaId: ou(l.maquina_id),
   arquivado: Boolean(l.arquivado),
   criadoEm: n(l.criado_em),
 })
@@ -250,6 +253,33 @@ const paraPagina = (l: Linha): PaginaWiki => ({
   fixada: Boolean(l.fixada),
   criadoEm: n(l.criado_em),
   atualizadoEm: n(l.atualizado_em),
+})
+
+const paraMaquina = (l: Linha): Maquina => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  nome: s(l.nome),
+  tipo: s(l.tipo) as Maquina['tipo'],
+  estado: s(l.estado) as Maquina['estado'],
+  sistema: json<Maquina['sistema']>(l.sistema, null),
+  ultimoSinal: l.ultimo_sinal === null ? null : n(l.ultimo_sinal),
+  erro: ou(l.erro),
+  criadoEm: n(l.criado_em),
+})
+
+const paraItemCofre = (l: Linha): ItemCofre => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  tipo: s(l.tipo) as ItemCofre['tipo'],
+  nome: s(l.nome),
+  site: s(l.site),
+  usuario: s(l.usuario),
+  descricao: s(l.descricao),
+  agentes: json<string[] | null>(l.agentes, null),
+  criadoPor: ou(l.criado_por),
+  criadoEm: n(l.criado_em),
+  atualizadoEm: n(l.atualizado_em),
+  usadoEm: l.usado_em === null ? null : n(l.usado_em),
 })
 
 const paraEvento = (l: Linha): Evento => ({
@@ -480,6 +510,7 @@ export class Banco {
       estadoDesde: 'estado_desde',
       atividade: 'atividade',
       responsavelId: 'responsavel_id',
+      maquinaId: 'maquina_id',
       arquivado: 'arquivado',
     }
     const sets: string[] = []
@@ -1384,6 +1415,153 @@ export class Banco {
 
   apagaPagina(id: Id) {
     this.roda('DELETE FROM paginas WHERE id = ?', id)
+  }
+
+  // ---- máquinas
+
+  /** O token só existe na hora de criar; o banco guarda o hash. */
+  criaMaquina(d: Pick<Maquina, 'workspaceId' | 'nome' | 'tipo'>, tokenHash: string): Maquina {
+    const id = novoId()
+    this.roda(
+      'INSERT INTO maquinas (id, workspace_id, nome, tipo, token_hash, criado_em) VALUES (?, ?, ?, ?, ?, ?)',
+      id,
+      d.workspaceId,
+      d.nome.trim(),
+      d.tipo,
+      tokenHash,
+      Date.now(),
+    )
+    return this.maquina(id) as Maquina
+  }
+
+  maquina(id: Id): Maquina | null {
+    const l = this.um('SELECT * FROM maquinas WHERE id = ?', id)
+    return l ? paraMaquina(l) : null
+  }
+
+  maquinaPorToken(tokenHash: string): Maquina | null {
+    const l = this.um('SELECT * FROM maquinas WHERE token_hash = ?', tokenHash)
+    return l ? paraMaquina(l) : null
+  }
+
+  maquinas(workspaceId: Id): Maquina[] {
+    return this.todos('SELECT * FROM maquinas WHERE workspace_id = ? ORDER BY criado_em', workspaceId).map(
+      paraMaquina,
+    )
+  }
+
+  atualizaMaquina(
+    id: Id,
+    d: Partial<Pick<Maquina, 'nome' | 'estado' | 'sistema' | 'ultimoSinal' | 'erro'>> & {
+      tokenHash?: string
+    },
+  ): Maquina | null {
+    const m = this.maquina(id)
+    if (!m) return null
+    const x = { ...m, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) }
+    this.roda(
+      'UPDATE maquinas SET nome = ?, estado = ?, sistema = ?, ultimo_sinal = ?, erro = ? WHERE id = ?',
+      x.nome,
+      x.estado,
+      x.sistema ? JSON.stringify(x.sistema) : null,
+      x.ultimoSinal,
+      x.erro,
+      id,
+    )
+    if (d.tokenHash) this.roda('UPDATE maquinas SET token_hash = ? WHERE id = ?', d.tokenHash, id)
+    return this.maquina(id)
+  }
+
+  apagaMaquina(id: Id) {
+    this.roda('UPDATE agentes SET maquina_id = NULL WHERE maquina_id = ?', id)
+    this.roda('DELETE FROM maquinas WHERE id = ?', id)
+  }
+
+  // ---- cofre (o valor já chega cifrado e só sai cifrado)
+
+  criaItemCofre(
+    d: Pick<
+      ItemCofre,
+      'workspaceId' | 'tipo' | 'nome' | 'site' | 'usuario' | 'descricao' | 'agentes' | 'criadoPor'
+    >,
+    valorCifrado: string,
+  ): ItemCofre {
+    const id = novoId()
+    const agora = Date.now()
+    this.roda(
+      `INSERT INTO cofre (id, workspace_id, tipo, nome, site, usuario, descricao, valor, agentes, criado_por, criado_em,
+        atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      d.workspaceId,
+      d.tipo,
+      d.nome.trim(),
+      d.site,
+      d.usuario,
+      d.descricao,
+      valorCifrado,
+      d.agentes ? JSON.stringify(d.agentes) : null,
+      d.criadoPor,
+      agora,
+      agora,
+    )
+    return this.itemCofre(id) as ItemCofre
+  }
+
+  itemCofre(id: Id): ItemCofre | null {
+    const l = this.um('SELECT * FROM cofre WHERE id = ?', id)
+    return l ? paraItemCofre(l) : null
+  }
+
+  itemCofrePorNome(workspaceId: Id, nome: string): ItemCofre | null {
+    const l = this.um(
+      'SELECT * FROM cofre WHERE workspace_id = ? AND lower(nome) = lower(?)',
+      workspaceId,
+      nome,
+    )
+    return l ? paraItemCofre(l) : null
+  }
+
+  cofre(workspaceId: Id): ItemCofre[] {
+    return this.todos('SELECT * FROM cofre WHERE workspace_id = ? ORDER BY tipo, nome', workspaceId).map(
+      paraItemCofre,
+    )
+  }
+
+  /** O valor cifrado, para o servidor decifrar na hora de usar. */
+  valorCofre(id: Id): string | null {
+    const l = this.um('SELECT valor FROM cofre WHERE id = ?', id)
+    return l ? s(l.valor) : null
+  }
+
+  atualizaItemCofre(
+    id: Id,
+    d: Partial<Pick<ItemCofre, 'nome' | 'site' | 'usuario' | 'descricao' | 'agentes'>> & {
+      valorCifrado?: string
+    },
+  ): ItemCofre | null {
+    const it = this.itemCofre(id)
+    if (!it) return null
+    const x = { ...it, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) }
+    this.roda(
+      'UPDATE cofre SET nome = ?, site = ?, usuario = ?, descricao = ?, agentes = ?, atualizado_em = ? WHERE id = ?',
+      x.nome,
+      x.site,
+      x.usuario,
+      x.descricao,
+      x.agentes ? JSON.stringify(x.agentes) : null,
+      Date.now(),
+      id,
+    )
+    if (d.valorCifrado) this.roda('UPDATE cofre SET valor = ? WHERE id = ?', d.valorCifrado, id)
+    return this.itemCofre(id)
+  }
+
+  marcaUsoCofre(id: Id) {
+    this.roda('UPDATE cofre SET usado_em = ? WHERE id = ?', Date.now(), id)
+  }
+
+  apagaItemCofre(id: Id) {
+    this.roda('DELETE FROM cofre WHERE id = ?', id)
   }
 
   // ---- segredos (já chegam cifrados)
