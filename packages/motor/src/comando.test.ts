@@ -15,6 +15,16 @@ describe('limites de comando', () => {
     expect(LIMITES_COMANDO).toEqual({ segundos: 60, maxSaidaKb: 256 })
   })
 
+  test('filho que segura o pipe também é morto no limite de tempo', async () => {
+    const r = await rodaComLimites(
+      ['sh', '-c', 'sleep 30; echo x'],
+      { cwd, env },
+      { segundos: 1, maxSaidaKb: 16 },
+    )
+    expect(r.estouro).toBe('tempo')
+    expect(r.ms).toBeLessThan(5000)
+  })
+
   test('comando normal termina sem estouro', async () => {
     const r = await rodaComLimites(['sh', '-c', 'echo oi; echo erro >&2'], { cwd, env })
     expect(r.codigo).toBe(0)

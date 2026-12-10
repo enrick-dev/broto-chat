@@ -1,7 +1,7 @@
 import { statfs } from 'node:fs/promises'
 import { cpus, freemem, hostname, loadavg, platform, release, totalmem, uptime } from 'node:os'
 import { ambienteSeguro, type DaMaquina, type DoServidor, type Ordem, VERSAO_PROTOCOLO } from '@broto/tipos'
-import { spawn } from 'bun'
+import { rodaComLimites } from '@broto/tipos/comando'
 import { Computador, recursosDoComputador } from './computador'
 import { filtroSomenteVer, recursos, Telas } from './tela'
 
@@ -37,49 +37,28 @@ async function exec(
     process.platform === 'win32'
       ? ['powershell', '-NoProfile', '-NonInteractive', '-Command', o.comando]
       : ['bash', '-lc', o.comando]
-  const p = spawn(cmd, {
-    cwd: pasta,
-    env: {
-      ...ambienteSeguro(process.env),
-      // no computador da pessoa o HOME continua o dela (os logins do git, do Claude Code…)
-      ...(computador ? {} : { HOME: pasta }),
-      ...(display !== null ? { DISPLAY: `:${display}` } : {}),
-      ...(o.env ?? {}),
+  const r = await rodaComLimites(
+    cmd,
+    {
+      cwd: pasta,
+      env: {
+        ...ambienteSeguro(process.env),
+        // no computador da pessoa o HOME continua o dela (os logins do git, do Claude Code…)
+        ...(computador ? {} : { HOME: pasta }),
+        ...(display !== null ? { DISPLAY: `:${display}` } : {}),
+        ...(o.env ?? {}),
+      },
     },
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
-  let estouro: 'tempo' | 'saida' | undefined
-  const encerra = (m: 'tempo' | 'saida') => {
-    if (estouro) return
-    estouro = m
-    p.kill('SIGKILL')
-  }
-  const limite = setTimeout(() => encerra('tempo'), Math.min(600, o.segundos ?? 120) * 1000)
-  const teto = Math.min(10_240, Math.max(1, o.maxSaidaKb ?? 256)) * 1024
-  const orc = { resta: teto }
-  const le = async (f: ReadableStream<Uint8Array>) => {
-    const partes: Uint8Array[] = []
-    const leitor = f.getReader()
-    for (;;) {
-      const { done, value } = await leitor.read()
-      if (done) break
-      if (orc.resta <= 0) continue
-      const parte = value.length > orc.resta ? value.slice(0, orc.resta) : value
-      orc.resta -= parte.length
-      partes.push(parte)
-      if (value.length > parte.length || orc.resta <= 0) encerra('saida')
-    }
-    return new TextDecoder().decode(Buffer.concat(partes))
-  }
-  const [saida, erro] = await Promise.all([le(p.stdout), le(p.stderr)])
-  const codigo = await p.exited
-  clearTimeout(limite)
-  const tudo = `${saida}${erro ? `${saida ? '\n' : ''}${erro}` : ''}`
+    {
+      segundos: Math.min(600, o.segundos ?? 120),
+      maxSaidaKb: Math.min(10_240, Math.max(1, o.maxSaidaKb ?? 256)),
+    },
+  )
+  const tudo = r.saida.replace('\n[stderr]\n', '\n')
   return {
     saida: tudo.length > LIMITE_SAIDA ? `${tudo.slice(0, LIMITE_SAIDA)}\n… (cortado)` : tudo,
-    codigo,
-    ...(estouro ? { estouro } : {}),
+    codigo: r.codigo,
+    ...(r.estouro ? { estouro: r.estouro } : {}),
   }
 }
 
