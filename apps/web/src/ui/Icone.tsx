@@ -45,6 +45,7 @@ const P: Record<string, string> = {
   menu: 'M4 6h16M4 12h16M4 18h16',
   aviso: 'M12 3 2 20h20zM12 10v4M12 17h.01',
   fixar: 'M12 17v5M8 3h8l-1 6 3 4H6l3-4z',
+  lapis: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
 }
 
 export function Icone({

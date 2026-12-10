@@ -17,6 +17,8 @@ window.fetch = (entrada: RequestInfo | URL, init?: RequestInit) => {
 ;(window as unknown as { EventSource: unknown }).EventSource = FonteDemo
 
 api.urlEntrega = (_ws, id) => `#arquivo:entrega:${encodeURIComponent(id)}`
+// na demonstração não há servidor: mostra o endereço como ficaria rodando local
+api.urlGatilho = (token) => `http://localhost:3000/api/gatilho/${token}`
 api.urlArquivo = (_ws, agenteId, caminho) =>
   `#arquivo:agente:${encodeURIComponent(agenteId)}:${encodeURIComponent(caminho)}`
 

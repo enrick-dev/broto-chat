@@ -659,7 +659,7 @@ function MemoriaAba({ agente }: { agente: Ag }) {
   }
   const linha = (m: Memoria) => (
     <li key={m.id} className={m.estado === 'sugerida' ? 'sugerida' : ''}>
-      <Icone nome={m.origem === 'agente' ? 'memoria' : 'nome'} tamanho={15} />
+      <Icone nome={m.origem === 'agente' ? 'memoria' : 'lapis'} tamanho={15} />
       {editando?.id === m.id ? (
         <input
           autoFocus
@@ -700,7 +700,7 @@ function MemoriaAba({ agente }: { agente: Ag }) {
         title="Editar"
         onClick={() => setEditando({ id: m.id, texto: m.texto })}
       >
-        <Icone nome="nome" tamanho={15} />
+        <Icone nome="lapis" tamanho={15} />
       </button>
       <button
         type="button"
@@ -718,7 +718,11 @@ function MemoriaAba({ agente }: { agente: Ag }) {
       <section className="cartao coluna-larga">
         <div className="cartao-topo">
           <h2>O que {agente.nome} sabe</h2>
-          {lista && <span className="discreto pequeno">{lista.length} itens</span>}
+          {lista && (
+            <span className="discreto pequeno">
+              {lista.length} {lista.length === 1 ? 'item' : 'itens'}
+            </span>
+          )}
         </div>
         {semAcesso && (
           <p className="papel-texto-risco pequeno">
@@ -726,7 +730,7 @@ function MemoriaAba({ agente }: { agente: Ag }) {
           </p>
         )}
         <form
-          className="linha"
+          className="linha form-memoria"
           onSubmit={(e) => {
             e.preventDefault()
             adiciona()

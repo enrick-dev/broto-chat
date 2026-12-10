@@ -233,6 +233,12 @@ export function Casca({ caminho }: { caminho: string }) {
           onClick={() => ir('/aprovar')}
         />
         <ItemCelular
+          icone="grade"
+          texto="Agentes"
+          ativo={ativo === 'agente'}
+          onClick={() => ir('/agentes')}
+        />
+        <ItemCelular
           icone="trabalho"
           texto="Trabalho"
           ativo={ativo === 'trabalho'}
@@ -406,6 +412,12 @@ function Lista({
             </li>
           ))}
         </ul>
+        <button type="button" className="item-acao so-celular" onClick={() => ir('/biblioteca')}>
+          <Icone nome="biblioteca" tamanho={15} /> Biblioteca
+        </button>
+        <button type="button" className="item-acao so-celular" onClick={() => ir('/loja')}>
+          <Icone nome="loja" tamanho={15} /> Loja
+        </button>
         <button type="button" className="item-acao so-celular" onClick={() => ir('/ajustes')}>
           <Icone nome="ajustes" tamanho={15} /> Configurações
         </button>

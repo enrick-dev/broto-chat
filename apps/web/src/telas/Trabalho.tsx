@@ -503,7 +503,8 @@ function Rotinas() {
     <section>
       <div className="linha margem-baixo">
         <p className="discreto">
-          Rotinas fazem um agente trabalhar sozinho, num horário. Ele responde na conversa direta com você.
+          Rotinas fazem um agente trabalhar sozinho: num horário ou quando alguém chama o endereço da rotina.
+          Ele responde na conversa direta com você.
         </p>
         <span className="espaco" />
         <Botao tipo="principal" pequeno icone="mais" onClick={() => setNova(true)}>
