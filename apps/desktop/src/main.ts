@@ -1,192 +1,147 @@
 /**
- * broto.chat para Mac. O app liga o servidor do broto (compilado, sem precisar de Bun instalado)
- * neste computador e abre a interface numa janela. Fechar a janela não para nada: o broto fica
- * na barra de menu e os agentes seguem trabalhando (rotinas, webhooks, tarefas longas). Sair de
- * verdade é pelo menu ou ⌘Q.
+ * broto.chat para Mac, Windows e Linux. Na primeira vez, as boas-vindas perguntam onde o broto
+ * roda: neste computador (o app liga o servidor aqui, grátis, os dados ficam aqui), num servidor
+ * que a pessoa ou o time já tem (pelo endereço) ou na nuvem. Depois, a interface abre numa
+ * janela e fechar a janela não para nada: o broto fica na barra de menu (ou na bandeja) e os
+ * agentes seguem trabalhando. Sair de verdade é pelo menu.
+ *
+ * Em qualquer modo, este computador também pode servir aos agentes: eles veem a tela e mexem no
+ * mouse e no teclado (com as permissões do sistema), pela seção "Este computador".
  */
-import { type ChildProcess, execFile, spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
-import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, hostname } from 'node:os'
+import { join } from 'node:path'
+import type { AjustesApp, AlcanceApp, EstadoComputador } from '@broto/tipos'
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
+  type IpcMainInvokeEvent,
   ipcMain,
   Menu,
   nativeImage,
-  safeStorage,
   session,
   shell,
   Tray,
 } from 'electron'
+import {
+  DOWNLOAD_TAILSCALE,
+  desligaTailscale,
+  estadoTailscale,
+  ligaTailscale,
+  servidoresNaRede,
+} from './alcance'
+import { agendaAtualizacao, confereAoAbrir, confirma, instala, procura } from './atualiza'
+import {
+  abreAjustesDoSistema,
+  acordado,
+  aoMudar,
+  atividadeRecente,
+  atualizaFerramentas,
+  conectorLigado,
+  emUso,
+  encerraConectores,
+  esqueceMaquina,
+  ferramentasConhecidas,
+  guardaMaquina,
+  ligaMaquinasSalvas,
+  naoDorme,
+  paraTodas,
+  pedePermissao,
+  permissoes,
+  registra,
+} from './computador'
+import { cifra, config, salva } from './config'
+import { agendaCopias, copiaAgora, copias, pastaDasCopias, restaura } from './copias'
+import {
+  dados,
+  defineEnderecoTailscale,
+  ehBroto,
+  endereco,
+  enderecoPublico,
+  ligaServidor,
+  PORTA_PREFERIDA,
+  paraServidor,
+  recursos,
+  registros,
+  rodando,
+  sistema,
+} from './servidorLocal'
 
 const NOME = 'broto.chat'
-const PORTA_PREFERIDA = 47821
+/** a nuvem do broto.chat (enquanto não abre, a opção avisa e oferece as outras) */
+const NUVEM = process.env.BROTO_NUVEM ?? 'https://nuvem.broto.chat'
+const INSTALAR = 'curl -fsSL https://raw.githubusercontent.com/enrick-dev/broto-chat/main/instalar.sh | sh'
+const mac = process.platform === 'darwin'
 
 app.setName(NOME)
-
-// um broto por computador: abrir de novo traz a janela que já existe
 if (!app.requestSingleInstanceLock()) app.quit()
 
-const empacotado = app.isPackaged
-// a pasta do app (dentro do .app é o app.asar); __dirname não serve: o empacotador o fixa
 const pastaDoApp = app.getAppPath()
-const recursos = empacotado ? process.resourcesPath : join(pastaDoApp, 'recursos')
-const raizRepo = join(pastaDoApp, '..', '..')
-const dados = join(app.getPath('userData'), 'dados')
-const registros = app.getPath('logs')
-
 let janela: BrowserWindow | null = null
+let inicio: BrowserWindow | null = null
 let bandeja: Tray | null = null
-let servidor: ChildProcess | null = null
-let endereco = ''
 let saindo = false
-let quedas = 0
+let erroDoInicio = ''
 
-// ---- o servidor
-
-/** Uma porta livre: a de sempre (o endereço fica igual entre aberturas) ou outra. */
-function portaLivre(preferida: number): Promise<number> {
-  const tenta = (p: number) =>
-    new Promise<number>((ok, falha) => {
-      const s = createServer()
-      s.once('error', falha)
-      s.listen(p, '127.0.0.1', () => {
-        const porta = (s.address() as { port: number }).port
-        s.close(() => ok(porta))
-      })
-    })
-  return tenta(preferida).catch(() => tenta(0))
+/** De onde a interface vem agora: o servidor daqui, um servidor da pessoa ou a nuvem. */
+function origem(): string {
+  const c = config()
+  return c.modo === 'local' ? endereco() : c.endereco.replace(/\/$/, '')
+}
+const daOrigem = (url: string) => {
+  const o = origem()
+  return Boolean(o) && (url === o || url.startsWith(`${o}/`))
 }
 
-/**
- * Apps abertos pelo Finder recebem um PATH mínimo. Os agentes precisam do PATH do terminal da
- * pessoa para achar o Claude Code, o git, o Ollama e o que mais ela instalou.
- */
-function pathDoTerminal(): Promise<string> {
-  const extras = [
-    '/opt/homebrew/bin',
-    '/opt/homebrew/sbin',
-    '/usr/local/bin',
-    join(homedir(), '.bun', 'bin'),
-    join(homedir(), '.local', 'bin'),
-    join(homedir(), '.npm-global', 'bin'),
-  ]
-  const junta = (...listas: string[]) =>
-    [...new Set(listas.flatMap((l) => l.split(delimiter)).filter(Boolean))].join(delimiter)
-  return new Promise((ok) => {
-    const shellDaPessoa = process.env.SHELL || '/bin/zsh'
-    execFile(shellDaPessoa, ['-ilc', 'printf "%s" "$PATH"'], { timeout: 4000 }, (erro, saida) => {
-      ok(
-        junta(
-          erro ? '' : (String(saida).trim().split('\n').pop() ?? ''),
-          process.env.PATH ?? '',
-          extras.join(delimiter),
-        ),
-      )
-    })
-  })
-}
+// ---- janelas
 
-/**
- * O segredo que cifra chaves e senhas do banco fica no Keychain (safeStorage), não num arquivo
- * solto. Quem já tem o arquivo de antes continua com ele.
- */
-function segredoMestre(): string | undefined {
-  if (existsSync(join(dados, 'segredo'))) return undefined
-  const guardado = join(app.getPath('userData'), 'segredo.keychain')
-  if (!safeStorage.isEncryptionAvailable()) return undefined
-  if (existsSync(guardado)) return safeStorage.decryptString(readFileSync(guardado))
-  const novo = randomBytes(32).toString('base64url')
-  writeFileSync(guardado, safeStorage.encryptString(novo), { mode: 0o600 })
-  return novo
-}
+const fundo = '#0e0e0e'
+const comBarra = mac
+  ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 13 } }
+  : { autoHideMenuBar: true }
+const icone = () => nativeImage.createFromPath(join(recursos, 'icone.png'))
 
-async function ligaServidor() {
-  mkdirSync(dados, { recursive: true })
-  mkdirSync(registros, { recursive: true })
-  const porta = await portaLivre(PORTA_PREFERIDA)
-  endereco = `http://localhost:${porta}`
-  const segredo = segredoMestre()
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    PATH: await pathDoTerminal(),
-    NODE_ENV: 'production',
-    PORT: String(porta),
-    PUBLIC_URL: endereco,
-    DATA_DIR: dados,
-    WEB_DIR: empacotado ? join(recursos, 'web') : join(raizRepo, 'apps', 'web', 'dist'),
-    ...(segredo ? { BROTO_SECRET: segredo } : {}),
+function abreInicio(erro = '') {
+  erroDoInicio = erro
+  if (inicio) {
+    inicio.webContents.reload()
+    inicio.show()
+    return
   }
-  const [cmd, args] = empacotado
-    ? [join(recursos, 'servidor', 'broto-servidor'), [] as string[]]
-    : ['bun', [join(raizRepo, 'apps', 'server', 'src', 'main.ts')]]
-  const log = createWriteStream(join(registros, 'servidor.log'), { flags: 'a' })
-  log.write(`\n--- ${new Date().toISOString()} ligando em ${endereco}\n`)
-  servidor = spawn(cmd, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
-  servidor.stdout?.pipe(log, { end: false })
-  servidor.stderr?.pipe(log, { end: false })
-  servidor.on('exit', (codigo, sinal) => {
-    log.write(`--- servidor saiu (código ${codigo}, sinal ${sinal})\n`)
-    servidor = null
-    if (saindo) return
-    // caiu: tenta de novo com espera crescente; depois de 5 quedas seguidas, avisa
-    quedas++
-    if (quedas > 5) {
-      dialog.showErrorBox(
-        'O broto.chat parou',
-        `O servidor caiu ${quedas} vezes seguidas. O registro está em ${join(registros, 'servidor.log')}.`,
-      )
-      return
-    }
-    setTimeout(() => ligaServidor().then(() => janela?.loadURL(endereco)), 1000 * quedas)
+  inicio = new BrowserWindow({
+    width: 1120,
+    height: 760,
+    minWidth: 720,
+    minHeight: 560,
+    title: NOME,
+    show: false,
+    backgroundColor: fundo,
+    icon: icone(),
+    ...comBarra,
+    webPreferences: {
+      preload: join(pastaDoApp, 'dist', 'preloadInicio.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
   })
-  await esperaPronto()
-  quedas = 0
-}
-
-async function esperaPronto(limiteMs = 30_000) {
-  const fim = Date.now() + limiteMs
-  while (Date.now() < fim) {
-    try {
-      const r = await fetch(`${endereco}/api/health`)
-      if (r.ok) return
-    } catch {}
-    if (!servidor) throw new Error('o servidor não ligou')
-    await new Promise((r) => setTimeout(r, 200))
-  }
-  throw new Error('o servidor demorou demais para ligar')
-}
-
-function paraServidor(): Promise<void> {
-  const s = servidor
-  if (!s) return Promise.resolve()
-  return new Promise((ok) => {
-    const prazo = setTimeout(() => {
-      s.kill('SIGKILL')
-      ok()
-    }, 5000)
-    s.once('exit', () => {
-      clearTimeout(prazo)
-      ok()
-    })
-    s.kill('SIGTERM')
+  inicio.once('ready-to-show', () => inicio?.show())
+  inicio.loadFile(join(recursos, 'inicio', 'index.html'))
+  inicio.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  inicio.webContents.on('will-navigate', (e) => e.preventDefault())
+  inicio.on('closed', () => {
+    inicio = null
+    if (!janela && !saindo && !config().modo) app.quit()
   })
 }
-
-// ---- a janela
-
-const CARREGANDO = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><html><head><meta charset="utf-8">
-<style>html,body{margin:0;height:100%;background:#121110;color:#a8a29e;font:13px -apple-system,system-ui,sans-serif;-webkit-app-region:drag}
-main{height:100%;display:grid;place-items:center;align-content:center;gap:14px}
-.b{width:56px;height:56px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#f8dc7a,#f0c040 60%,#d9a520);animation:r 1.6s ease-in-out infinite}
-@keyframes r{50%{transform:scale(.92)}}@media (prefers-reduced-motion:reduce){.b{animation:none}}</style></head>
-<body><main><div class="b"></div><div>Ligando o broto.chat…</div></main></body></html>`)}`
 
 function abreJanela() {
+  if (!config().modo) return abreInicio()
   if (janela) {
     if (janela.isMinimized()) janela.restore()
     janela.show()
@@ -200,9 +155,9 @@ function abreJanela() {
     minHeight: 520,
     title: NOME,
     show: false,
-    backgroundColor: '#121110',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 16, y: 13 },
+    backgroundColor: fundo,
+    icon: icone(),
+    ...comBarra,
     webPreferences: {
       preload: join(pastaDoApp, 'dist', 'preload.cjs'),
       contextIsolation: true,
@@ -212,22 +167,19 @@ function abreJanela() {
     },
   })
   janela.once('ready-to-show', () => janela?.show())
-  janela.loadURL(endereco || CARREGANDO)
-
-  // links de fora abrem no navegador; o broto fica na janela
+  if (origem()) janela.loadURL(origem())
+  else janela.loadFile(join(recursos, 'inicio', 'carregando.html'))
   janela.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith(endereco)) return { action: 'allow' }
+    if (daOrigem(url)) return { action: 'allow' }
     if (/^https?:|^mailto:/.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
   janela.webContents.on('will-navigate', (e, url) => {
-    if (url.startsWith(endereco) || url.startsWith('data:')) return
+    if (daOrigem(url) || url.startsWith('file:')) return
     // o login da empresa (SSO) passa pelo provedor e volta: deixa a janela seguir
     if (/^https:/.test(url)) return
     e.preventDefault()
   })
-
-  // fechar esconde: os agentes seguem trabalhando na barra de menu
   janela.on('close', (e) => {
     if (saindo) return
     e.preventDefault()
@@ -238,65 +190,177 @@ function abreJanela() {
   })
 }
 
-// ---- barra de menu e menus
+const carrega = () => {
+  if (janela && origem()) janela.loadURL(origem())
+}
 
-function montaBandeja() {
-  const icone = nativeImage.createFromPath(join(recursos, 'trayTemplate.png'))
-  icone.setTemplateImage(true)
-  bandeja = new Tray(icone)
-  bandeja.setToolTip(NOME)
-  const atualiza = () => {
-    const entra = app.getLoginItemSettings().openAtLogin
-    bandeja?.setContextMenu(
-      Menu.buildFromTemplate([
-        { label: 'Abrir o broto.chat', click: abreJanela },
-        { label: 'Abrir no navegador', click: () => endereco && shell.openExternal(endereco) },
-        { type: 'separator' },
-        {
-          label: 'Abrir ao ligar o Mac',
-          type: 'checkbox',
-          checked: entra,
-          click: (item) => {
-            app.setLoginItemSettings({ openAtLogin: item.checked })
-            atualiza()
-          },
-        },
-        { label: 'Mostrar a pasta dos dados', click: () => shell.openPath(dados) },
-        {
-          label: 'Mostrar o registro do servidor',
-          click: () => shell.openPath(join(registros, 'servidor.log')),
-        },
-        { type: 'separator' },
-        { label: 'Sair do broto.chat', accelerator: 'Command+Q', click: () => app.quit() },
-      ]),
-    )
+// ---- ligar conforme o modo
+
+async function liga() {
+  const c = config()
+  if (c.modo === 'local') {
+    if (c.alcance.tipo === 'tailscale') {
+      const t = await estadoTailscale()
+      if (t.nome) defineEnderecoTailscale(`https://${t.nome}`)
+    }
+    await ligaServidor((erro) => {
+      registra({ tipo: 'erro', texto: erro })
+      dialog.showErrorBox('O broto.chat parou', erro)
+    })
+    registra({ tipo: 'servidor', texto: `Servidor ligado em ${endereco()}` })
+  } else if (c.modo) {
+    const versao = await ehBroto(c.endereco, 8000)
+    if (!versao) throw new Error(`não alcancei ${c.endereco}`)
+    registra({ tipo: 'app', texto: `Conectado a ${c.endereco}` })
   }
-  atualiza()
+  carrega()
+  await ligaMaquinasSalvas()
+  confirma()
+  atualizaBandeja()
+}
+
+async function reiniciaServidor() {
+  if (config().modo !== 'local') return
+  await paraServidor()
+  await ligaServidor((erro) => dialog.showErrorBox('O broto.chat parou', erro))
+  registra({ tipo: 'servidor', texto: 'Servidor reiniciado' })
+  carrega()
+}
+
+async function trocaModo() {
+  encerraConectores()
+  await paraServidor()
+  salva({ modo: null })
+  janela?.destroy()
+  janela = null
+  abreInicio()
+  atualizaBandeja()
+}
+
+// ---- abrir ao ligar o computador
+
+function abreAoLigar(): boolean {
+  if (process.platform === 'linux')
+    return existsSync(join(homedir(), '.config', 'autostart', 'broto.chat.desktop'))
+  return app.getLoginItemSettings().openAtLogin
+}
+function mudaAbreAoLigar(ligado: boolean) {
+  if (process.platform === 'linux') {
+    const arq = join(homedir(), '.config', 'autostart', 'broto.chat.desktop')
+    if (!ligado) return rmSync(arq, { force: true })
+    mkdirSync(join(homedir(), '.config', 'autostart'), { recursive: true })
+    writeFileSync(
+      arq,
+      `[Desktop Entry]\nType=Application\nName=broto.chat\nExec="${process.execPath}" --escondido\nX-GNOME-Autostart-enabled=true\n`,
+    )
+    return
+  }
+  app.setLoginItemSettings({ openAtLogin: ligado, args: ['--escondido'] })
+}
+const abertoEscondido = () =>
+  app.getLoginItemSettings().wasOpenedAtLogin || process.argv.includes('--escondido')
+
+// ---- barra de menu (ou bandeja)
+
+function atualizaBandeja() {
+  if (!bandeja) {
+    const img = nativeImage.createFromPath(join(recursos, mac ? 'trayTemplate.png' : 'icone.png'))
+    if (mac) img.setTemplateImage(true)
+    bandeja = new Tray(mac ? img : img.resize({ width: 16, height: 16 }))
+    bandeja.setToolTip(NOME)
+    if (!mac) bandeja.on('click', abreJanela)
+  }
+  const c = config()
+  const usando = emUso()
+  const onde =
+    c.modo === 'local'
+      ? `Neste computador · ${rodando() ? 'ligado' : 'desligado'}`
+      : c.modo
+        ? `Em ${c.endereco.replace(/^https?:\/\//, '')}`
+        : 'Escolha onde o broto roda'
+  bandeja.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: onde, enabled: false },
+      ...(usando.length
+        ? [
+            {
+              label: `${usando.length === 1 ? 'Um agente está' : `${usando.length} agentes estão`} usando este computador`,
+              enabled: false,
+            },
+            {
+              label: 'Parar os agentes neste computador',
+              click: () => {
+                paraTodas()
+                atualizaBandeja()
+              },
+            },
+          ]
+        : []),
+      { type: 'separator' },
+      { label: 'Abrir o broto.chat', click: abreJanela },
+      { label: 'Este computador…', enabled: Boolean(c.modo), click: () => vai('ajustes/computador') },
+      { label: 'Abrir no navegador', enabled: Boolean(origem()), click: () => shell.openExternal(origem()) },
+      { type: 'separator' },
+      {
+        label: mac ? 'Abrir ao ligar o Mac' : 'Abrir ao ligar o computador',
+        type: 'checkbox',
+        checked: abreAoLigar(),
+        click: (item) => {
+          mudaAbreAoLigar(item.checked)
+          atualizaBandeja()
+        },
+      },
+      { label: 'Trocar onde o broto roda…', click: () => trocaModo() },
+      { type: 'separator' },
+      { label: 'Sair do broto.chat', accelerator: mac ? 'Command+Q' : 'Ctrl+Q', click: () => app.quit() },
+    ]),
+  )
+}
+
+function vai(rota: string) {
+  abreJanela()
+  janela?.webContents.executeJavaScript(
+    `window.dispatchEvent(new CustomEvent('broto:ir', { detail: ${JSON.stringify(rota)} }))`,
+  )
 }
 
 function montaMenu() {
-  const vai = (rota: string) => () => {
-    abreJanela()
-    janela?.webContents.executeJavaScript(
-      `window.dispatchEvent(new CustomEvent('broto:ir', { detail: ${JSON.stringify(rota)} }))`,
-    )
-  }
+  const ajuda = [
+    { label: 'Abrir no navegador', click: () => origem() && shell.openExternal(origem()) },
+    { label: 'Mostrar a pasta dos dados', click: () => shell.openPath(dados) },
+    { label: 'Mostrar o registro do servidor', click: () => shell.openPath(join(registros, 'servidor.log')) },
+  ]
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      {
-        label: NOME,
-        submenu: [
-          { role: 'about', label: 'Sobre o broto.chat' },
-          { type: 'separator' },
-          { label: 'Ajustes…', accelerator: 'Command+,', click: vai('ajustes') },
-          { type: 'separator' },
-          { role: 'hide', label: 'Ocultar o broto.chat' },
-          { role: 'hideOthers', label: 'Ocultar os outros' },
-          { role: 'unhide', label: 'Mostrar tudo' },
-          { type: 'separator' },
-          { role: 'quit', label: 'Sair do broto.chat' },
-        ],
-      },
+      ...(mac
+        ? [
+            {
+              label: NOME,
+              submenu: [
+                { role: 'about' as const, label: 'Sobre o broto.chat' },
+                { type: 'separator' as const },
+                { label: 'Ajustes…', accelerator: 'Command+,', click: () => vai('ajustes') },
+                { label: 'Este computador…', click: () => vai('ajustes/computador') },
+                { type: 'separator' as const },
+                { role: 'hide' as const, label: 'Ocultar o broto.chat' },
+                { role: 'hideOthers' as const, label: 'Ocultar os outros' },
+                { role: 'unhide' as const, label: 'Mostrar tudo' },
+                { type: 'separator' as const },
+                { role: 'quit' as const, label: 'Sair do broto.chat' },
+              ],
+            },
+          ]
+        : [
+            {
+              label: 'Arquivo',
+              submenu: [
+                { label: 'Ajustes…', accelerator: 'Ctrl+,', click: () => vai('ajustes') },
+                { label: 'Este computador…', click: () => vai('ajustes/computador') },
+                { type: 'separator' as const },
+                { role: 'quit' as const, label: 'Sair' },
+              ],
+            },
+          ]),
       {
         label: 'Editar',
         submenu: [
@@ -329,47 +393,322 @@ function montaMenu() {
           { role: 'minimize', label: 'Minimizar' },
           { role: 'zoom', label: 'Zoom' },
           { role: 'close', label: 'Fechar a janela' },
-          { type: 'separator' },
-          { role: 'front', label: 'Trazer tudo para a frente' },
         ],
       },
-      {
-        role: 'help',
-        label: 'Ajuda',
-        submenu: [
-          { label: 'Abrir no navegador', click: () => endereco && shell.openExternal(endereco) },
-          { label: 'Mostrar a pasta dos dados', click: () => shell.openPath(dados) },
-          {
-            label: 'Mostrar o registro do servidor',
-            click: () => shell.openPath(join(registros, 'servidor.log')),
-          },
-        ],
-      },
+      { role: 'help', label: 'Ajuda', submenu: ajuda },
     ]),
   )
 }
+
+// ---- boas-vindas
+
+const progresso = (p: string) => inicio?.webContents.send('broto:inicio:progresso', p)
+
+function normaliza(e: string) {
+  let t = e.trim().replace(/\/+$/, '')
+  if (!/^https?:\/\//.test(t))
+    t = /^(localhost|127\.|\d+\.\d+\.\d+\.\d+)/.test(t) ? `http://${t}` : `https://${t}`
+  return t
+}
+
+async function encontrados() {
+  const achados: { nome: string; endereco: string; aqui?: boolean }[] = []
+  for (const p of [PORTA_PREFERIDA, 3000]) {
+    const e = `http://localhost:${p}`
+    if (e !== endereco() && (await ehBroto(e, 800)))
+      achados.push({ nome: 'Este computador', endereco: e, aqui: true })
+  }
+  return [...achados, ...(await servidoresNaRede().catch(() => []))]
+}
+
+ipcMain.handle('broto:inicio:info', async () => ({
+  versao: app.getVersion(),
+  nome: hostname().replace(/\.local$/, ''),
+  plataforma: process.platform,
+  comando: INSTALAR,
+  erro: erroDoInicio,
+  anterior: config().endereco,
+  temDados: existsSync(join(dados, 'broto.db')),
+}))
+
+ipcMain.handle('broto:inicio:local', async () => {
+  try {
+    progresso('pasta')
+    salva({ modo: 'local' })
+    progresso('servidor')
+    await liga()
+    progresso('pronto')
+    abreJanela()
+    inicio?.destroy()
+    return { ok: true }
+  } catch (e) {
+    salva({ modo: null })
+    return { ok: false, erro: (e as Error).message }
+  }
+})
+
+async function entraEm(modo: 'servidor' | 'nuvem', bruto: string) {
+  const e = normaliza(bruto)
+  if (!(await ehBroto(e, 8000)))
+    return {
+      ok: false,
+      erro:
+        modo === 'nuvem'
+          ? 'A nuvem do broto.chat ainda não abriu. Use neste computador ou num servidor seu.'
+          : `Não achei um broto.chat em ${e}. Confira o endereço (o mesmo que você abre no navegador).`,
+    }
+  salva({ modo, endereco: e })
+  await liga().catch(() => {})
+  abreJanela()
+  inicio?.destroy()
+  return { ok: true }
+}
+
+ipcMain.handle('broto:inicio:entra', (_e, endereco: string) => entraEm('servidor', String(endereco)))
+ipcMain.handle('broto:inicio:nuvem', () => entraEm('nuvem', NUVEM))
+ipcMain.handle('broto:inicio:procura', () => encontrados())
+ipcMain.handle('broto:inicio:copia', (_e, t: string) => clipboard.writeText(String(t)))
+ipcMain.handle('broto:inicio:link', (_e, url: string) => {
+  if (/^https:\/\//.test(String(url))) shell.openExternal(String(url))
+})
+
+// ---- a seção "Este computador" (só a página do próprio broto pede)
+
+function daPagina(e: IpcMainInvokeEvent) {
+  if (!janela || e.sender !== janela.webContents || !daOrigem(e.senderFrame?.url ?? ''))
+    throw new Error('pedido de fora do broto.chat')
+}
+const trata = (canal: string, f: (...a: never[]) => unknown) =>
+  ipcMain.handle(`broto:pc:${canal}`, async (e, ...args) => {
+    daPagina(e)
+    return f(...(args as never[]))
+  })
+const tenta = async (f: () => Promise<unknown>) => {
+  try {
+    const r = await f()
+    return { ok: true, ...(r && typeof r === 'object' ? r : {}) }
+  } catch (e) {
+    return { ok: false, erro: (e as Error).message }
+  }
+}
+const avisa = () => janela?.webContents.send('broto:pc:mudou')
+aoMudar(() => {
+  avisa()
+  atualizaBandeja()
+})
+
+async function estado(): Promise<EstadoComputador> {
+  const c = config()
+  const ts = await estadoTailscale()
+  const perms = permissoes()
+  const usando = c.maquinas.some((m) => m.ligada)
+  return {
+    plataforma: process.platform as EstadoComputador['plataforma'],
+    versao: app.getVersion(),
+    nome: hostname().replace(/\.local$/, ''),
+    modo: c.modo ?? 'local',
+    endereco: origem(),
+    servidor:
+      c.modo === 'local'
+        ? {
+            rodando: rodando(),
+            porta: Number(endereco().split(':').pop()) || null,
+            publico: enderecoPublico(),
+            registro: join(registros, 'servidor.log'),
+          }
+        : null,
+    permissoes: perms,
+    pendencias: usando
+      ? perms.filter((p) => p.estado === 'nao' && !['disco', 'microfone'].includes(p.id)).length
+      : 0,
+    alcance: c.alcance,
+    tailscale: { ...ts, download: DOWNLOAD_TAILSCALE },
+    abreAoLigar: abreAoLigar(),
+    copias: { ...c.copias, lista: c.modo === 'local' ? copias() : [] },
+    atualizacao: c.atualizacao,
+    naoDormir: c.naoDormir,
+    acordado: acordado(),
+    maquinas: c.maquinas
+      .filter((m) => m.servidor === origem())
+      .map(({ token: _, ...m }) => ({ ...m, conectada: conectorLigado({ ...m, token: '' }) })),
+    emUso: emUso(),
+    ferramentas: ferramentasConhecidas(),
+    pastas: {
+      dados: c.modo === 'local' ? dados : null,
+      registros,
+      copias: pastaDasCopias(),
+      agentes: join(app.getPath('userData'), 'computador', 'agentes'),
+    },
+    atividade: atividadeRecente(),
+  }
+}
+
+trata('estado', estado)
+trata('permissao', (id: string) => pedePermissao(String(id)).then(avisa))
+trata('ajustes-sistema', (id: string) => abreAjustesDoSistema(String(id)))
+trata('muda', (a: AjustesApp) => {
+  const c = config()
+  if (typeof a.abreAoLigar === 'boolean') mudaAbreAoLigar(a.abreAoLigar)
+  salva({
+    ...(typeof a.naoDormir === 'boolean' ? { naoDormir: a.naoDormir } : {}),
+    ...(a.copias
+      ? {
+          copias: {
+            ...c.copias,
+            ...(typeof a.copias.ligadas === 'boolean' ? { ligadas: a.copias.ligadas } : {}),
+            ...(Number.isInteger(a.copias.hora) &&
+            (a.copias.hora as number) >= 0 &&
+            (a.copias.hora as number) < 24
+              ? { hora: a.copias.hora as number }
+              : {}),
+          },
+        }
+      : {}),
+    ...(a.atualizacao && typeof a.atualizacao.automatica === 'boolean'
+      ? { atualizacao: { ...c.atualizacao, automatica: a.atualizacao.automatica } }
+      : {}),
+  })
+  avisa()
+  atualizaBandeja()
+})
+trata('alcance', (a: AlcanceApp) =>
+  tenta(async () => {
+    if (config().modo !== 'local') throw new Error('só vale para o servidor deste computador')
+    const antes = config().alcance
+    if (a.tipo === 'tailscale') {
+      const porta = Number(endereco().split(':').pop())
+      const e = await ligaTailscale(porta)
+      defineEnderecoTailscale(e)
+      salva({ alcance: { tipo: 'tailscale' } })
+      registra({ tipo: 'servidor', texto: `Alcançável de qualquer lugar em ${e}` })
+    } else if (a.tipo === 'endereco') {
+      const e = normaliza(a.endereco)
+      if (!e.startsWith('https://')) throw new Error('use um endereço com https')
+      salva({ alcance: { tipo: 'endereco', endereco: e } })
+      registra({ tipo: 'servidor', texto: `Alcançável em ${e}` })
+    } else {
+      salva({ alcance: { tipo: 'local' } })
+      registra({ tipo: 'servidor', texto: 'Só neste computador' })
+    }
+    if (antes.tipo === 'tailscale' && a.tipo !== 'tailscale') await desligaTailscale()
+    await reiniciaServidor()
+    avisa()
+    return { endereco: enderecoPublico() }
+  }),
+)
+trata('copia', () => tenta(() => copiaAgora('pedido').then(avisa)))
+trata('restaura', (caminho: string) =>
+  tenta(async () => {
+    if (!copias().some((x) => x.caminho === caminho)) throw new Error('essa cópia não é desta pasta')
+    const { response } = await dialog.showMessageBox(janela as BrowserWindow, {
+      type: 'warning',
+      buttons: ['Restaurar', 'Cancelar'],
+      defaultId: 1,
+      cancelId: 1,
+      message: 'Restaurar esta cópia?',
+      detail: 'O broto.chat volta ao que era nessa hora. O de agora vira uma cópia, para dar para voltar.',
+    })
+    if (response !== 0) throw new Error('cancelado')
+    encerraConectores()
+    await paraServidor()
+    restaura(caminho)
+    await ligaServidor((erro) => dialog.showErrorBox('O broto.chat parou', erro))
+    await ligaMaquinasSalvas()
+    carrega()
+  }),
+)
+trata('outra-pasta', async () => {
+  const r = await dialog.showOpenDialog(janela as BrowserWindow, {
+    title: 'Onde guardar uma cópia também',
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  if (!r.canceled && r.filePaths[0]) salva({ copias: { ...config().copias, outraPasta: r.filePaths[0] } })
+  avisa()
+})
+trata('procura-atualizacao', async () => {
+  try {
+    const l = await procura()
+    avisa()
+    return { versao: l?.versao ?? null }
+  } catch (e) {
+    return { versao: null, erro: (e as Error).message }
+  }
+})
+trata('atualiza', () =>
+  tenta(async () => {
+    const l = await procura()
+    if (!l) throw new Error('já está na versão mais nova')
+    await instala(l)
+  }),
+)
+trata('reinicia', reiniciaServidor)
+trata(
+  'liga-maquina',
+  (m: { workspaceId: string; workspaceNome: string; maquinaId: string; token?: string; ligada: boolean }) =>
+    tenta(async () => {
+      const servidor = origem()
+      const ja = config().maquinas.find((x) => x.servidor === servidor && x.workspaceId === m.workspaceId)
+      const token = m.token ? cifra(String(m.token)) : ja?.token
+      if (!token) throw new Error('falta o token da máquina')
+      await guardaMaquina({
+        servidor,
+        workspaceId: String(m.workspaceId),
+        workspaceNome: String(m.workspaceNome).slice(0, 80),
+        maquinaId: String(m.maquinaId),
+        token,
+        ligada: Boolean(m.ligada),
+      })
+      avisa()
+    }),
+)
+trata('esquece-maquina', (workspaceId: string) => {
+  esqueceMaquina(origem(), String(workspaceId))
+  avisa()
+})
+trata('para-todas', () => {
+  paraTodas()
+  avisa()
+})
+trata('troca-modo', trocaModo)
+trata('abre', (caminho: string) => {
+  // só as pastas do próprio app
+  const permitidas = [dados, registros, pastaDasCopias(), join(app.getPath('userData'), 'computador')]
+  if (permitidas.some((p) => String(caminho).startsWith(p))) return shell.openPath(String(caminho))
+})
 
 // ---- ciclo de vida
 
 app.on('second-instance', abreJanela)
 app.on('activate', abreJanela)
 app.on('window-all-closed', () => {
-  // no Mac o app continua na barra de menu
+  // o broto continua na barra de menu (ou na bandeja)
 })
 app.on('before-quit', (e) => {
   if (saindo) return
   saindo = true
   e.preventDefault()
+  encerraConectores()
   paraServidor().then(() => app.quit())
 })
 
-// a página avisa quantas coisas esperam a pessoa; vira o número no ícone do Dock
 ipcMain.on('broto:marca', (_e, n: unknown) => {
   const total = Number(n) || 0
-  app.dock?.setBadge(total > 0 ? String(total) : '')
+  if (mac) app.dock?.setBadge(total > 0 ? String(total) : '')
+  else app.setBadgeCount(total)
 })
 
+/** A cada 20 s: há agente trabalhando? (não dormir) e a barra de menu em dia. */
+async function trabalhando(): Promise<boolean> {
+  if (config().modo !== 'local' || !rodando()) return emUso().length > 0
+  try {
+    return (await sistema<{ trabalhando: number }>('estado')).trabalhando > 0
+  } catch {
+    return false
+  }
+}
+
 app.whenReady().then(async () => {
+  confereAoAbrir()
   app.setAboutPanelOptions({
     applicationName: NOME,
     applicationVersion: app.getVersion(),
@@ -378,23 +717,39 @@ app.whenReady().then(async () => {
   })
   // microfone (ditado) e notificações só para a página do próprio broto
   session.defaultSession.setPermissionRequestHandler((wc, permissao, ok) => {
-    const daqui = wc.getURL().startsWith(endereco)
-    ok(daqui && ['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen'].includes(permissao))
+    ok(
+      daOrigem(wc.getURL()) &&
+        ['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen'].includes(permissao),
+    )
   })
   montaMenu()
-  montaBandeja()
-  // aberto ao ligar o Mac: começa escondido, só na barra de menu
-  const escondido = app.getLoginItemSettings().wasOpenedAtLogin
-  if (!escondido) abreJanela()
+  atualizaBandeja()
+  atualizaFerramentas().then(avisa)
+  agendaCopias(() => config().modo === 'local' && rodando())
+  agendaAtualizacao(async () => !(await trabalhando()))
+  setInterval(async () => {
+    naoDorme(await trabalhando())
+    atualizaBandeja()
+  }, 20_000)
+
+  if (!config().modo) return abreInicio()
+  if (!abertoEscondido()) abreJanela()
   try {
-    await ligaServidor()
-    janela?.loadURL(endereco)
+    await liga()
   } catch (erro) {
-    dialog.showErrorBox(
-      'O broto.chat não ligou',
-      `${(erro as Error).message}\n\nO registro está em ${join(registros, 'servidor.log')}.`,
-    )
-    saindo = true
-    app.quit()
+    registra({ tipo: 'erro', texto: (erro as Error).message })
+    if (config().modo === 'local') {
+      dialog.showErrorBox(
+        'O broto.chat não ligou',
+        `${(erro as Error).message}\n\nO registro está em ${join(registros, 'servidor.log')}.`,
+      )
+      saindo = true
+      app.quit()
+      return
+    }
+    // o servidor de fora não respondeu: as boas-vindas explicam e deixam tentar ou trocar
+    janela?.destroy()
+    janela = null
+    abreInicio(`Não alcancei ${config().endereco}. Ele pode estar desligado, ou a rede mudou.`)
   }
 })

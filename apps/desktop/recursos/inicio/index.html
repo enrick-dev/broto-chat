@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; img-src 'self' file: data: blob:; connect-src 'none'" />
+    <title>broto.chat</title>
+    <link rel="stylesheet" href="inicio.css" />
+    <script src="broto-pet.js"></script>
+  </head>
+  <body>
+    <div class="arrasto" aria-hidden="true"></div>
+    <div class="jardim" aria-hidden="true"></div>
+
+    <section class="abertura" id="abertura" aria-label="Abrindo o broto.chat">
+      <broto-pet state="ciclo" color="ouro" size="132" follow></broto-pet>
+      <p class="marca"><strong>broto</strong>.chat</p>
+    </section>
+
+    <main id="cena" hidden>
+      <!-- boas-vindas -->
+      <section class="cartao" data-tela="boas">
+        <header class="trio" aria-hidden="true">
+          <broto-pet color="ouro" size="34" expression="heureux"></broto-pet>
+          <broto-pet color="bleu" size="40" state="piscadinha"></broto-pet>
+          <broto-pet color="vert" size="34" expression="curieux"></broto-pet>
+        </header>
+        <div class="achado" id="achado" hidden>
+          <span class="ponto"></span>
+          <span id="achado-texto">Há um broto.chat rodando neste computador</span>
+          <button class="botao pequeno" id="achado-usa">Usar</button>
+        </div>
+        <h1>Boas-vindas ao broto.chat</h1>
+        <p class="suave">Agentes de IA trabalhando com você e com o seu time. Escolha onde eles moram.</p>
+        <div class="opcoes">
+          <button class="opcao destaque" id="op-local">
+            <span class="icone"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span>
+            <span class="op-texto"><strong>Neste computador <em class="selo">grátis</em></strong><small>Os dados e os agentes ficam aqui. Sem conta na nuvem.</small></span>
+            <span class="seta">›</span>
+          </button>
+          <button class="opcao" id="op-servidor">
+            <span class="icone"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></span>
+            <span class="op-texto"><strong>Num servidor</strong><small>Um que você ou o seu time já roda, pelo endereço.</small></span>
+            <span class="seta">›</span>
+          </button>
+          <button class="opcao" id="op-nuvem">
+            <span class="icone"><svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6 11a3.5 3.5 0 0 0 1 7Z"/></svg></span>
+            <span class="op-texto"><strong>Na nuvem do broto.chat</strong><small>Sem instalar nada. Entre com a sua conta.</small></span>
+            <span class="seta">›</span>
+          </button>
+        </div>
+        <p class="erro" id="erro-boas" hidden></p>
+        <p class="rodape">Vai instalar num servidor ou numa VPS? <button class="link" id="ver-instalar">Veja como</button></p>
+      </section>
+
+      <!-- neste computador: preparando -->
+      <section class="cartao" data-tela="local" hidden>
+        <header class="trio pequeno" aria-hidden="true">
+          <broto-pet color="ouro" size="30" state="trabalhando"></broto-pet>
+          <span class="fio"></span>
+          <span class="computador"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span>
+        </header>
+        <p class="sobretitulo">Neste computador</p>
+        <h2 id="local-titulo">Preparando este computador</h2>
+        <ol class="passos" id="passos">
+          <li data-passo="pasta">Criando a pasta dos dados</li>
+          <li data-passo="servidor">Ligando o servidor</li>
+          <li data-passo="pronto">Abrindo o seu workspace</li>
+        </ol>
+        <p class="erro" id="erro-local" hidden></p>
+        <div class="acoes">
+          <button class="botao" data-volta>Voltar</button>
+          <button class="botao principal" id="local-tenta" hidden>Tentar de novo</button>
+        </div>
+      </section>
+
+      <!-- num servidor -->
+      <section class="cartao" data-tela="servidor" hidden>
+        <header class="trio pequeno" aria-hidden="true">
+          <broto-pet color="bleu" size="30"></broto-pet>
+          <span class="fio"></span>
+          <span class="computador"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 17h.01"/></svg></span>
+        </header>
+        <p class="sobretitulo">Num servidor</p>
+        <h2>Entrar num broto.chat que já existe</h2>
+        <form id="form-servidor">
+          <label class="rotulo" for="endereco">Endereço</label>
+          <input id="endereco" class="campo" placeholder="broto.suaempresa.com" autocomplete="url" spellcheck="false" />
+          <p class="dica">O mesmo que você abre no navegador. Na rede do Tailscale, termina em .ts.net.</p>
+          <div class="encontrados">
+            <div class="linha-titulo"><span>Encontrados</span><button type="button" class="botao pequeno" id="procura">Procurar de novo</button></div>
+            <ul id="lista-encontrados"><li class="vazio">Procurando…</li></ul>
+          </div>
+          <p class="erro" id="erro-servidor" hidden></p>
+          <p class="rodape">Ainda não tem um? <button type="button" class="link" id="ver-instalar-2">Veja como instalar</button></p>
+          <div class="acoes">
+            <button type="button" class="botao" data-volta>Voltar</button>
+            <button class="botao principal" id="entra" disabled>Entrar</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- instalar num servidor -->
+      <section class="cartao" data-tela="instalar" hidden>
+        <header class="trio pequeno" aria-hidden="true">
+          <broto-pet color="vert" size="30" state="pensando"></broto-pet>
+          <span class="fio"></span>
+          <span class="computador"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 17h.01"/></svg></span>
+        </header>
+        <p class="sobretitulo">Num servidor</p>
+        <h2>Instalar num servidor ou VPS</h2>
+        <p class="suave">Uma vez só. Depois ele fica ligado sozinho, mesmo com este app fechado.</p>
+        <ol class="numerada">
+          <li>
+            <strong>No servidor (Linux), abra o terminal ou entre por SSH e cole:</strong>
+            <div class="comando"><code id="comando"></code><button class="botao pequeno" id="copia-comando">Copiar</button></div>
+          </li>
+          <li>
+            <strong>No fim aparece um endereço. Use-o aqui em "Num servidor".</strong>
+            <span class="suave">Não apareceu? <button class="link" id="ir-servidor">Entrar pelo endereço</button></span>
+          </li>
+        </ol>
+        <p class="rodape">Outra pessoa vai instalar? <button class="link" id="copia-instrucoes">Copiar as instruções</button></p>
+        <div class="acoes">
+          <button class="botao" data-volta>Voltar</button>
+        </div>
+      </section>
+
+      <!-- não alcançou o servidor de sempre -->
+      <section class="cartao" data-tela="erro" hidden>
+        <header class="trio pequeno" aria-hidden="true">
+          <broto-pet color="ouro" size="34" state="falhou"></broto-pet>
+        </header>
+        <h2>O servidor não respondeu</h2>
+        <p class="suave" id="erro-texto"></p>
+        <div class="acoes">
+          <button class="botao" id="outro-lugar">Escolher outro lugar</button>
+          <button class="botao principal" id="tenta-anterior">Tentar de novo</button>
+        </div>
+      </section>
+    </main>
+    <script src="inicio.js"></script>
+  </body>
+</html>
