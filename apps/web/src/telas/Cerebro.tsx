@@ -19,6 +19,7 @@ import { api } from '../api'
 import { vai } from '../rota'
 import { ouveAvisos, pode, recarrega, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
+import { baixa } from '../ui/baixar'
 import { Botao, Campo, COR_HEX, Etiqueta, Interruptor, quando, Segmentado, Vazio } from '../ui/base'
 import { Escolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
@@ -1252,11 +1253,7 @@ function Regras({
     try {
       const { regras: r, arquivos: fs } = await api.exportaCerebro(ws)
       const blob = zipa([...fs, { caminho: 'regras-do-cerebro.json', conteudo: JSON.stringify(r, null, 2) }])
-      const a = document.createElement('a')
-      a.href = URL.createObjectURL(blob)
-      a.download = `cerebro-${ws}.zip`
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+      await baixa(`cerebro-${ws}.zip`, blob)
     } catch (x) {
       setErro((x as Error).message)
     }

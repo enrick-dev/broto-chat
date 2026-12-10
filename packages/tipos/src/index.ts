@@ -473,9 +473,33 @@ export interface Tarefa {
   /** concluída e tirada do quadro */
   arquivada: boolean
   comentarios: ComentarioTarefa[]
+  /** o plano do agente: itens que só ficam feitos depois de verificados */
+  plano: ItemPlano[]
+  /** o diário de progresso: o que foi feito e o que vem depois, para a próxima sessão retomar */
+  progresso: RegistroProgresso[]
+  /** o agente continua sozinho enquanto houver item aberto (até o limite de voltas) */
+  continuar: boolean
+  /** quantas vezes o agente já voltou sozinho a esta tarefa */
+  voltas: number
   criadoEm: number
   atualizadoEm: number
 }
+
+export interface ItemPlano {
+  id: Id
+  texto: string
+  feito: boolean
+  /** como o agente conferiu que ficou pronto */
+  verificacao: string
+}
+
+export interface RegistroProgresso {
+  em: number
+  texto: string
+}
+
+/** Voltas sozinho numa tarefa antes de parar para uma pessoa olhar. */
+export const MAX_VOLTAS_TAREFA = 8
 
 export type Prioridade = 'baixa' | 'normal' | 'alta'
 
@@ -1012,4 +1036,5 @@ export * from './caixa'
 export * from './cerebro'
 export * from './equipe'
 export * from './maquina'
+export * from './skill'
 export * from './visibilidade'

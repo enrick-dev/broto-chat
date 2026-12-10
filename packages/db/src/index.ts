@@ -26,6 +26,7 @@ import {
   type Id,
   type Idioma,
   type ItemCofre,
+  type ItemPlano,
   LIMITES_PADRAO,
   type Maquina,
   type MembroEquipe,
@@ -44,6 +45,7 @@ import {
   politicaWorkspaceDe,
   QUEM_FALA_PADRAO,
   type QuemFala,
+  type RegistroProgresso,
   type Rotina,
   type Sessao,
   type Setor,
@@ -284,6 +286,10 @@ const paraTarefa = (l: Linha): Tarefa => ({
   prioridade: (s(l.prioridade) || 'normal') as Prioridade,
   arquivada: Boolean(l.arquivada),
   comentarios: json<ComentarioTarefa[]>(l.comentarios, []),
+  plano: json<ItemPlano[]>(l.plano, []),
+  progresso: json<RegistroProgresso[]>(l.progresso, []),
+  continuar: l.continuar === undefined ? true : Boolean(l.continuar),
+  voltas: l.voltas === undefined ? 0 : n(l.voltas),
   criadoEm: n(l.criado_em),
   atualizadoEm: n(l.atualizado_em),
 })
@@ -1902,7 +1908,18 @@ export class Banco {
     d: Partial<
       Pick<
         Tarefa,
-        'titulo' | 'descricao' | 'estado' | 'agenteId' | 'prazo' | 'prioridade' | 'arquivada' | 'comentarios'
+        | 'titulo'
+        | 'descricao'
+        | 'estado'
+        | 'agenteId'
+        | 'prazo'
+        | 'prioridade'
+        | 'arquivada'
+        | 'comentarios'
+        | 'plano'
+        | 'progresso'
+        | 'continuar'
+        | 'voltas'
       >
     >,
   ) {
@@ -1910,7 +1927,8 @@ export class Banco {
     if (!t) return null
     this.roda(
       `UPDATE tarefas SET titulo = ?, descricao = ?, estado = ?, agente_id = ?, prazo = ?, prioridade = ?,
-        arquivada = ?, comentarios = ?, atualizado_em = ? WHERE id = ?`,
+        arquivada = ?, comentarios = ?, plano = ?, progresso = ?, continuar = ?, voltas = ?, atualizado_em = ?
+        WHERE id = ?`,
       d.titulo ?? t.titulo,
       d.descricao ?? t.descricao,
       d.estado ?? t.estado,
@@ -1919,6 +1937,10 @@ export class Banco {
       d.prioridade ?? t.prioridade,
       Number(d.arquivada ?? t.arquivada),
       JSON.stringify(d.comentarios ?? t.comentarios),
+      JSON.stringify(d.plano ?? t.plano),
+      JSON.stringify((d.progresso ?? t.progresso).slice(-200)),
+      Number(d.continuar ?? t.continuar),
+      d.voltas ?? t.voltas,
       Date.now(),
       id,
     )

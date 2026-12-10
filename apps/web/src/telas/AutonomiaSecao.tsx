@@ -101,6 +101,25 @@ export function AutonomiaSecao() {
             />
           </Linha>
           <Linha
+            titulo="Verificador do modo automático"
+            texto="Confere cada ação antes de rodar. Ele vê o pedido e a ação, nunca o que uma página ou e-mail disse."
+          >
+            <Escolha
+              rotulo="Verificador do modo automático"
+              desativado={!pode}
+              valor={pol.verificador ?? 'regras'}
+              opcoes={[
+                { valor: 'regras', rotulo: 'Regras fixas', sub: 'grátis, igual em todo provedor' },
+                {
+                  valor: 'modelo',
+                  rotulo: 'Regras e o modelo do agente',
+                  sub: 'pega mais casos, custa uma chamada',
+                },
+              ]}
+              muda={(v) => salva({ verificador: v })}
+            />
+          </Linha>
+          <Linha
             titulo="Pedido de ok sem resposta"
             texto="Depois desse tempo, vira recusa e o agente segue sem a ação, avisando o que faltou."
           >

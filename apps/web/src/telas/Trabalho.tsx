@@ -355,6 +355,40 @@ function Tarefas() {
                             />
                           </label>
                         </div>
+                        {t.plano.length > 0 && (
+                          <div className="tarefa-plano">
+                            <div className="linha">
+                              <strong className="pequeno">
+                                Plano do agente · {t.plano.filter((i) => i.feito).length}/{t.plano.length}
+                              </strong>
+                              <span className="espaco" />
+                              <label className="pequeno discreto linha-curta">
+                                <input
+                                  type="checkbox"
+                                  checked={t.continuar}
+                                  onChange={(e) => muda(t, { continuar: e.target.checked })}
+                                />{' '}
+                                Continuar sozinho
+                              </label>
+                            </div>
+                            <ol>
+                              {t.plano.map((i) => (
+                                <li key={i.id} className={i.feito ? 'feito' : ''}>
+                                  <Icone nome={i.feito ? 'feito' : 'relogio'} tamanho={13} />
+                                  <span>
+                                    {i.texto}
+                                    {i.verificacao && (
+                                      <span className="discreto pequeno"> · {i.verificacao}</span>
+                                    )}
+                                  </span>
+                                </li>
+                              ))}
+                            </ol>
+                            {t.progresso.length > 0 && (
+                              <p className="discreto pequeno">Último registro: {t.progresso.at(-1)?.texto}</p>
+                            )}
+                          </div>
+                        )}
                         {t.comentarios.length > 0 && (
                           <ul className="tarefa-comentarios">
                             {t.comentarios.map((c) => (

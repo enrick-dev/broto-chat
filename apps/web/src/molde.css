@@ -5115,3 +5115,41 @@ details > summary::before {
 details[open] > summary::before {
   transform: rotate(45deg);
 }
+
+/* importar SKILL.md: botão de verdade, sem o empurrão para a direita do importar agente */
+.importar-skill {
+  margin-left: 0;
+}
+
+/* plano do agente numa tarefa longa */
+.tarefa-plano {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--linha);
+  border-radius: 10px;
+}
+.tarefa-plano ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.tarefa-plano li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13px;
+}
+.tarefa-plano li svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--texto-suave);
+}
+.tarefa-plano li.feito svg {
+  color: var(--pronto);
+}
+.tarefa-plano li.feito > span {
+  color: var(--texto-suave);
+}

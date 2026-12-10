@@ -398,6 +398,8 @@ export const api = {
   mudaHabilidade: (ws: string, id: string, d: Partial<DadosHabilidade>) =>
     pede<Habilidade>('PATCH', w(ws, `/habilidades/${id}`), d),
   apagaHabilidade: (ws: string, id: string) => pede('DELETE', w(ws, `/habilidades/${id}`)),
+  importaSkill: (ws: string, texto: string) =>
+    pede<Habilidade>('POST', w(ws, '/habilidades/importar'), { texto }),
   maquinas: (ws: string) => pede<Maquina[]>('GET', w(ws, '/maquinas')),
   nuvens: (ws: string) => pede<Nuvens>('GET', w(ws, '/nuvens')),
   criaMaquina: (

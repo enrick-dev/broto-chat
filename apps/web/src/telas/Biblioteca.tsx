@@ -1,9 +1,10 @@
-import { type Entrega, HABILIDADES_PRONTAS, type Habilidade } from '@broto/tipos'
+import { type Entrega, HABILIDADES_PRONTAS, type Habilidade, paraSkillMd } from '@broto/tipos'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { vai } from '../rota'
 import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
+import { baixa } from '../ui/baixar'
 import { Botao, Campo, quando, Vazio } from '../ui/base'
 import { Escolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
@@ -246,6 +247,27 @@ function Habilidades() {
         >
           {catalogo ? 'Fechar o catálogo' : 'Do catálogo'}
         </Botao>
+        <label
+          className="botao botao-fantasma botao-p importar-agente importar-skill"
+          title="Arquivo SKILL.md, do Claude Code ou de outro agente"
+        >
+          <Icone nome="download" tamanho={14} /> Importar SKILL.md
+          <input
+            type="file"
+            accept=".md,text/markdown"
+            onChange={async (ev) => {
+              const f = ev.currentTarget.files?.[0]
+              ev.currentTarget.value = ''
+              if (!f) return
+              try {
+                const h = await api.importaSkill(ws, await f.text())
+                setAviso(`Habilidade /${h.nome} importada.`)
+              } catch (x) {
+                setAviso((x as Error).message)
+              }
+            }}
+          />
+        </label>
         <Botao tipo="principal" pequeno icone="mais" onClick={() => setEditando('nova')}>
           Nova habilidade
         </Botao>
@@ -307,6 +329,14 @@ function Habilidades() {
                   </Botao>
                   <Botao pequeno tipo="fantasma" onClick={() => setEditando(h)}>
                     Editar
+                  </Botao>
+                  <Botao
+                    pequeno
+                    tipo="fantasma"
+                    title="Baixar como SKILL.md, para usar em outros agentes"
+                    onClick={() => baixa(`${h.nome}.SKILL.md`, paraSkillMd(h))}
+                  >
+                    SKILL.md
                   </Botao>
                   <span className="espaco" />
                   <button

@@ -450,4 +450,10 @@ export const MIGRACOES: string[] = [
   ALTER TABLE execucoes ADD COLUMN dono TEXT;
   ALTER TABLE execucoes ADD COLUMN lease_ate INTEGER;
   `,
+  `
+  ALTER TABLE tarefas ADD COLUMN plano TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE tarefas ADD COLUMN progresso TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE tarefas ADD COLUMN continuar INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE tarefas ADD COLUMN voltas INTEGER NOT NULL DEFAULT 0;
+  `,
 ]
