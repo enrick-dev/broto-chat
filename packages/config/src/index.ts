@@ -44,6 +44,18 @@ export const esquema = z.object({
     .optional(),
   /** remetente dos e-mails */
   SMTP_DE: z.string().default('broto.chat <naoresponda@broto.chat>'),
+  /**
+   * o servidor está atrás de um proxy de confiança (tailscale funnel, nginx): só então o IP vem
+   * de X-Forwarded-For. Sem isso o cabeçalho é ignorado, para ninguém forjar o IP e fugir do limite.
+   */
+  TRUST_PROXY: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  /** falhas por IP (ou por e-mail) na janela antes de responder 429 */
+  LIMITE_TENTATIVAS: z.coerce.number().int().positive().default(10),
+  /** janela do limite de tentativas, em segundos */
+  LIMITE_JANELA_S: z.coerce.number().int().positive().default(900),
   /** intervalo do agendador de rotinas, em ms */
   AGENDADOR_MS: z.coerce.number().int().positive().default(30_000),
 })
