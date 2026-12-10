@@ -1121,6 +1121,7 @@ export const HABILIDADES_PRONTAS: Pick<Habilidade, 'nome' | 'titulo' | 'descrica
   },
 ]
 
+export * from './ambiente'
 export * from './autonomia'
 export * from './caixa'
 export * from './cerebro'

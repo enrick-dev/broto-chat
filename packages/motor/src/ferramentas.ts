@@ -7,6 +7,7 @@ import {
   type Agente,
   type Aviso,
   achaSecao,
+  ambienteSeguro,
   type CamadasAutonomia,
   type CategoriaAcao,
   categoriaDe,
@@ -49,6 +50,8 @@ export interface Contexto {
   cofre?: (itemId: Id) => Promise<string | null>
   /** a chamada de ferramenta em curso (para ligar uma delegação à resposta que ela espera) */
   chamadaId?: string
+  /** aborta quando a execução para ou a ferramenta estoura o tempo: quem roda processo ou rede deve obedecer */
+  sinal?: AbortSignal
   /** pede trabalho a outro agente, com ciclo de vida e retorno (o motor cuida) */
   delega?: (p: PedidoDelegacao) => Saida
   /** põe um evento na caixa de entrada de um agente (mandar trabalho sem esperar) */
@@ -232,10 +235,11 @@ export const FERRAMENTAS: Ferramenta[] = [
       await mkdir(ctx.pasta, { recursive: true })
       const proc = Bun.spawn(['sh', '-c', texto(a.comando)], {
         cwd: ctx.pasta,
-        env: { ...process.env, ...env },
+        env: { ...ambienteSeguro(process.env), ...env },
         stdout: 'pipe',
         stderr: 'pipe',
         timeout: 60_000,
+        ...(ctx.sinal ? { signal: ctx.sinal } : {}),
       })
       const [saida, erro, codigo] = await Promise.all([
         new Response(proc.stdout).text(),
@@ -262,7 +266,9 @@ export const FERRAMENTAS: Ferramenta[] = [
       if (!/^https?:\/\//.test(url)) throw new Error('use um endereço http ou https')
       confereSite(ctx, url)
       const r = await fetch(url, {
-        signal: AbortSignal.timeout(20_000),
+        signal: ctx.sinal
+          ? AbortSignal.any([ctx.sinal, AbortSignal.timeout(20_000)])
+          : AbortSignal.timeout(20_000),
         headers: { 'user-agent': 'broto.chat' },
       })
       const corpo = await r.text()
@@ -301,7 +307,9 @@ export const FERRAMENTAS: Ferramenta[] = [
         method: metodo,
         headers: { 'content-type': 'application/json' },
         ...(a.corpo ? { body: texto(a.corpo) } : {}),
-        signal: AbortSignal.timeout(20_000),
+        signal: ctx.sinal
+          ? AbortSignal.any([ctx.sinal, AbortSignal.timeout(20_000)])
+          : AbortSignal.timeout(20_000),
       })
       return `HTTP ${r.status}\n${(await r.text()).slice(0, 4000)}`
     },
