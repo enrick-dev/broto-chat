@@ -3244,6 +3244,128 @@ export function criaApp(d: Dependencias) {
     return c.json({ ok: true })
   })
 
+  // ---- contas de IA (ADR 0028): várias por pessoa; a credencial vai para o cofre de segredos e nunca volta
+
+  const PROVEDORES_CONTA = ['anthropic', 'openai', 'ollama', 'claude-code'] as const
+  const nomeSegredoConta = (id: Id) => `conta-ia:${id}`
+  /** quanto tempo uma conta removida pode voltar antes de a credencial ser apagada de vez */
+  const VOLTA_CONTA_MS = 10 * 60_000
+  const purgaContas = () => {
+    for (const velha of db.purgaContasIaRemovidas(Date.now() - VOLTA_CONTA_MS))
+      db.apagaSegredo(velha.workspaceId, nomeSegredoConta(velha.id))
+  }
+  const eventoConta = (c: Context<{ Variables: Vars }>, tipo: string, resumo: string, contaId: Id) =>
+    db.registra({
+      workspaceId: c.get('workspace').id,
+      tipo,
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo,
+      dados: { contaId },
+    })
+  const esquemaConta = z.object({
+    provedor: z.enum(PROVEDORES_CONTA),
+    apelido: z.string().trim().min(1).max(80),
+    email: z.string().trim().max(200).default(''),
+    plano: z.string().trim().max(80).default(''),
+    credencial: z.string().trim().min(1).max(20_000).optional(),
+  })
+
+  w.get('/contas-ia', (c) => {
+    exige(c, 'chaves.ia')
+    purgaContas()
+    return c.json(db.contasIa(c.get('workspace').id))
+  })
+
+  w.post('/contas-ia', async (c) => {
+    exige(c, 'chaves.ia')
+    const ws = c.get('workspace')
+    const b = await corpo(c, esquemaConta)
+    if ((b.provedor === 'anthropic' || b.provedor === 'openai') && !b.credencial)
+      throw new ErroPedido(400, 'Falta a chave da conta.')
+    if (db.contasIa(ws.id).some((x) => x.apelido.toLowerCase() === b.apelido.toLowerCase()))
+      throw new ErroPedido(409, `Já existe uma conta chamada ${b.apelido}.`)
+    const { credencial, ...resto } = b
+    const conta = db.criaContaIa({
+      workspaceId: ws.id,
+      ...resto,
+      ultimos4: credencial ? credencial.slice(-4) : '',
+      criadoPor: c.get('pessoa').id,
+    })
+    if (credencial) db.guardaSegredo(ws.id, nomeSegredoConta(conta.id), await cifra.cifra(credencial))
+    eventoConta(c, 'conta_ia.criada', `Adicionou a conta de IA ${conta.apelido}`, conta.id)
+    avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
+    return c.json(conta, 201)
+  })
+
+  w.patch('/contas-ia/reordenar', async (c) => {
+    exige(c, 'chaves.ia')
+    const ws = c.get('workspace')
+    const b = await corpo(c, z.object({ ids: z.array(z.string()).max(200) }))
+    if (!db.reordenaContasIa(ws.id, b.ids))
+      throw new ErroPedido(400, 'A nova ordem tem de trazer todas as contas, uma vez cada.')
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'conta_ia.reordenada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: 'Mudou a ordem de uso das contas de IA',
+      dados: { ids: b.ids },
+    })
+    avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
+    return c.json(db.contasIa(ws.id))
+  })
+
+  w.patch('/contas-ia/:id', async (c) => {
+    exige(c, 'chaves.ia')
+    const ws = c.get('workspace')
+    const conta = doWs(db.contaIa(c.req.param('id')), ws)
+    if (conta.removidaEm) throw new ErroPedido(404, 'Não encontrado.')
+    const b = await corpo(
+      c,
+      z.object({
+        apelido: esquemaConta.shape.apelido.optional(),
+        email: esquemaConta.shape.email.optional(),
+        plano: esquemaConta.shape.plano.optional(),
+        estado: z.enum(['ativa', 'desativada']).optional(),
+      }),
+    )
+    if (
+      b.apelido &&
+      db
+        .contasIa(ws.id)
+        .some((x) => x.id !== conta.id && x.apelido.toLowerCase() === b.apelido?.toLowerCase())
+    )
+      throw new ErroPedido(409, `Já existe uma conta chamada ${b.apelido}.`)
+    const nova = db.atualizaContaIa(conta.id, b)
+    eventoConta(c, 'conta_ia.alterada', `Mudou a conta de IA ${conta.apelido}`, conta.id)
+    avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
+    return c.json(nova)
+  })
+
+  w.delete('/contas-ia/:id', (c) => {
+    exige(c, 'chaves.ia')
+    const ws = c.get('workspace')
+    const conta = doWs(db.contaIa(c.req.param('id')), ws)
+    if (conta.removidaEm) throw new ErroPedido(404, 'Não encontrado.')
+    db.removeContaIa(conta.id)
+    eventoConta(c, 'conta_ia.removida', `Tirou a conta de IA ${conta.apelido}`, conta.id)
+    avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
+    return c.json({ ok: true, voltaAte: Date.now() + VOLTA_CONTA_MS })
+  })
+
+  w.post('/contas-ia/:id/restaurar', (c) => {
+    exige(c, 'chaves.ia')
+    const ws = c.get('workspace')
+    const conta = doWs(db.contaIa(c.req.param('id')), ws)
+    if (!conta.removidaEm || conta.removidaEm < Date.now() - VOLTA_CONTA_MS)
+      throw new ErroPedido(404, 'Não encontrado.')
+    const volta = db.restauraContaIa(conta.id)
+    eventoConta(c, 'conta_ia.restaurada', `Trouxe de volta a conta de IA ${conta.apelido}`, conta.id)
+    avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
+    return c.json(volta)
+  })
+
   // ---- entregas
 
   w.get('/entregas', (c) => c.json(doEscopo(c, db.entregas(c.get('workspace').id, 100), (e) => e.agenteId)))
