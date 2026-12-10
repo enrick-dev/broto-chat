@@ -746,6 +746,37 @@ export interface ItemCofre {
   expiraEm: number | null
 }
 
+/** Estado de uma conta de IA (ADR 0028). */
+export type EstadoContaIa = 'ativa' | 'limite' | 'invalida' | 'desativada'
+
+/**
+ * Uma conta de IA do workspace (ADR 0028). A credencial fica no cofre de segredos e nunca sai
+ * daqui: a conta só mostra os 4 últimos caracteres.
+ */
+export interface ContaIa {
+  id: Id
+  workspaceId: Id
+  provedor: Provedor
+  /** nome que a pessoa dá (renomeável) */
+  apelido: string
+  /** e-mail ou rótulo da conta no provedor */
+  email: string
+  /** plano informado pela pessoa, nunca presumido */
+  plano: string
+  /** posição na ordem de uso, da primeira (0) em diante */
+  ordem: number
+  estado: EstadoContaIa
+  /** se estado é "limite": até quando */
+  limiteAte: number | null
+  /** 4 últimos caracteres da credencial, para a pessoa reconhecer */
+  ultimos4: string
+  criadoPor: Id | null
+  criadoEm: number
+  atualizadoEm: number
+  /** conta removida que ainda pode voltar; null: não foi removida */
+  removidaEm: number | null
+}
+
 export interface Evento {
   id: Id
   workspaceId: Id
@@ -956,6 +987,7 @@ export type Aviso =
   | { tipo: 'maquina'; maquina: Maquina; removida?: boolean }
   | { tipo: 'tela'; tela: EstadoTela }
   | { tipo: 'cofre'; item: ItemCofre; removido?: boolean }
+  | { tipo: 'contas_ia'; workspaceId: Id }
   | { tipo: 'setor'; setor: Setor; removido?: boolean }
   | { tipo: 'cargoTime'; cargo: CargoTime; removido?: boolean }
   | { tipo: 'membros' }
