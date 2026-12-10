@@ -57,16 +57,18 @@ export type Config = z.infer<typeof esquema>
 
 /** O endereço aponta para este computador ou para a rede local (nada exposto à internet)? */
 export function enderecoLocal(url: string): boolean {
-  const h = new URL(url).hostname
-  return (
-    h === 'localhost' ||
-    h.endsWith('.local') ||
-    /^127\./.test(h) ||
-    /^10\./.test(h) ||
-    /^192\.168\./.test(h) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
-    h === '[::1]'
-  )
+  let h: string
+  try {
+    h = new URL(url).hostname
+  } catch {
+    return false
+  }
+  if (h === 'localhost' || h.endsWith('.local') || h === '[::1]') return true
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h)
+  if (!m) return false
+  const [a, b, c, d] = m.slice(1).map(Number) as [number, number, number, number]
+  if ([a, b, c, d].some((n) => n > 255)) return false
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31)
 }
 
 /** Quem não tem convite pode criar conta? Sempre pode no primeiro acesso (decidido na rota). */
