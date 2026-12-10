@@ -15,3 +15,40 @@ test('o CSS tem todas as cores do tema claro', () => {
 test('os dois temas têm os mesmos papéis', () => {
   expect(Object.keys(claro).sort()).toEqual(Object.keys(escuro).sort())
 })
+
+const luz = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)
+}
+
+/** razão de contraste WCAG entre duas cores #rrggbb */
+export const contraste = (a: string, b: string) => {
+  const [x, y] = [luz(a), luz(b)].sort((m, n) => n - m)
+  return ((x ?? 0) + 0.05) / ((y ?? 0) + 0.05)
+}
+
+const pares = [
+  ['texto', 'fundo'],
+  ['texto', 'superficie'],
+  ['texto', 'elevada'],
+  ['texto', 'bolha'],
+  ['textoSuave', 'fundo'],
+  ['textoSuave', 'superficie'],
+  ['sobrePrincipal', 'principal'],
+  ['sobreAcento', 'acento'],
+  ['textoFraco', 'fundo'],
+  ['acento', 'fundo'],
+  ['acento', 'superficie'],
+  ['acento', 'bolha'],
+] as const
+
+for (const [tema, cores] of [['escuro', escuro], ['claro', claro]] as const) {
+  test(`contraste AA (4.5:1) no tema ${tema}`, () => {
+    for (const [fg, bg] of pares) {
+      expect({ par: `${fg}/${bg}`, ok: contraste(cores[fg], cores[bg]) >= 4.5 }).toEqual({ par: `${fg}/${bg}`, ok: true })
+    }
+  })
+}

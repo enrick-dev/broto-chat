@@ -1,22 +1,21 @@
 /**
- * Tokens do broto.chat (system design, seção Cores). Grafite neutro faz quase tudo: a moldura
- * mais escura em volta, o cartão do conteúdo e as bolhas por cima. O azul (acento) é o que você
- * escreve e escolhe; o ouro é do Broto e do que precisa de você.
+ * Tokens do broto.chat (system design, seção Cores). Papel quente (marrom escuro e creme) faz quase tudo: a moldura
+ * mais escura em volta, o cartão do conteúdo e as bolhas por cima. O azul (acento) é só foco, seleção e link; a mensagem da pessoa usa principal; o ouro é do Broto e do que precisa de você.
  */
 export const escuro = {
-  moldura: '#0e0e0e',
-  fundo: '#1a1a1a',
-  superficie: '#222222',
-  elevada: '#2a2a2a',
-  bolha: '#262626',
-  linha: '#2d2d2d',
-  texto: '#f5f5f5',
-  textoSuave: '#9b9b9b',
-  textoFraco: '#6b6b6b',
-  principal: '#f2f2f2',
-  sobrePrincipal: '#141414',
-  acento: '#2f7bf6',
-  sobreAcento: '#ffffff',
+  moldura: '#12100d',
+  fundo: '#1b1915',
+  superficie: '#23201b',
+  elevada: '#2c2823',
+  bolha: '#28251f',
+  linha: '#35312a',
+  texto: '#f4efe6',
+  textoSuave: '#a39b8c',
+  textoFraco: '#9a9285',
+  principal: '#f4efe6',
+  sobrePrincipal: '#12100d',
+  acento: '#5b9bff',
+  sobreAcento: '#0f1115',
   atencao: '#f2c94c',
   aoVivo: '#4a95ff',
   pronto: '#34c77b',
@@ -27,18 +26,18 @@ export const escuro = {
 } as const
 
 export const claro = {
-  moldura: '#ececec',
-  fundo: '#ffffff',
-  superficie: '#f5f5f5',
-  elevada: '#ececec',
-  bolha: '#f1f1f1',
-  linha: '#e3e3e3',
-  texto: '#141414',
-  textoSuave: '#666666',
-  textoFraco: '#9a9a9a',
-  principal: '#141414',
-  sobrePrincipal: '#ffffff',
-  acento: '#1f6fe5',
+  moldura: '#ece6d9',
+  fundo: '#faf6ee',
+  superficie: '#f3eee3',
+  elevada: '#ebe5d7',
+  bolha: '#efe9dc',
+  linha: '#ddd5c4',
+  texto: '#1d1a15',
+  textoSuave: '#675f50',
+  textoFraco: '#6b6357',
+  principal: '#1d1a15',
+  sobrePrincipal: '#faf6ee',
+  acento: '#1a5fcf',
   sobreAcento: '#ffffff',
   atencao: '#9a6700',
   aoVivo: '#1f6fe5',
