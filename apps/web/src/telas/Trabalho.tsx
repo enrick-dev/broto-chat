@@ -6,7 +6,9 @@ import { vai } from '../rota'
 import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, Campo, Etiqueta, hora, Interruptor, quando, Segmentado, Vazio } from '../ui/base'
+import { DataEscolha, Escolha, HoraEscolha, Numero } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
+import { opcoesAgentes } from '../ui/opcoes'
 import { PaginaComAbas } from '../ui/Pagina'
 
 const ABAS: [string, string][] = [
@@ -124,28 +126,27 @@ function Tarefas() {
           placeholder="Nova tarefa…"
           aria-label="Título da tarefa"
         />
-        <select value={agenteId} onChange={(e) => setAgenteId(e.target.value)} aria-label="Para quem">
-          <option value="">Sem agente</option>
-          {agentes.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.nome}
-            </option>
-          ))}
-        </select>
+        <Escolha
+          rotulo="Para quem"
+          valor={agenteId}
+          opcoes={opcoesAgentes(agentes, [{ valor: '', rotulo: 'Sem agente' }])}
+          muda={setAgenteId}
+        />
         <Botao tipo="principal" type="submit" icone="mais" pequeno>
           Criar
         </Botao>
       </form>
       <div className="linha margem-baixo filtros-tarefas">
-        <select value={filtro} onChange={(e) => setFiltro(e.target.value)} aria-label="Mostrar tarefas de">
-          <option value="">Todos os agentes</option>
-          <option value="sem">Sem agente</option>
-          {agentes.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.nome}
-            </option>
-          ))}
-        </select>
+        <Escolha
+          rotulo="Mostrar tarefas de"
+          tamanho="p"
+          valor={filtro}
+          opcoes={opcoesAgentes(agentes, [
+            { valor: '', rotulo: 'Todos os agentes' },
+            { valor: 'sem', rotulo: 'Sem agente' },
+          ])}
+          muda={setFiltro}
+        />
         <span className="espaco" />
         {arquivadas > 0 && (
           <span className="discreto pequeno">
@@ -305,57 +306,53 @@ function Tarefas() {
                         <div className="tarefa-campos">
                           <label>
                             <span>Agente</span>
-                            <select
-                              value={t.agenteId ?? ''}
-                              onChange={(e) => muda(t, { agenteId: e.target.value || null })}
-                            >
-                              <option value="">Sem agente</option>
-                              {agentes.map((x) => (
-                                <option key={x.id} value={x.id}>
-                                  {x.nome}
-                                </option>
-                              ))}
-                            </select>
+                            <Escolha
+                              rotulo="Agente"
+                              tamanho="p"
+                              cheia
+                              valor={t.agenteId ?? ''}
+                              opcoes={opcoesAgentes(agentes, [{ valor: '', rotulo: 'Sem agente' }])}
+                              muda={(v) => muda(t, { agenteId: v || null })}
+                            />
                           </label>
                           <label>
                             <span>Etapa</span>
-                            <select
-                              value={t.estado}
-                              onChange={(e) => move(t, e.target.value as EstadoTarefa)}
-                            >
-                              {COLUNAS.map(([k, n]) => (
-                                <option key={k} value={k}>
-                                  {n}
-                                </option>
-                              ))}
-                            </select>
+                            <Escolha<EstadoTarefa>
+                              rotulo="Etapa"
+                              tamanho="p"
+                              cheia
+                              valor={t.estado}
+                              opcoes={COLUNAS.map(([k, n]) => ({ valor: k, rotulo: n }))}
+                              muda={(v) => move(t, v)}
+                            />
                           </label>
                           <label>
                             <span>Prazo</span>
-                            <input
-                              type="date"
-                              value={diaDoInput(t.prazo)}
-                              onChange={(e) =>
-                                muda(t, {
-                                  prazo: e.target.value
-                                    ? new Date(`${e.target.value}T00:00:00`).getTime()
-                                    : null,
-                                })
-                              }
+                            <DataEscolha
+                              rotulo="Prazo"
+                              tamanho="p"
+                              valor={diaDoInput(t.prazo)}
+                              muda={(v) => muda(t, { prazo: v ? new Date(`${v}T00:00:00`).getTime() : null })}
                             />
                           </label>
                           <label>
                             <span>Prioridade</span>
-                            <select
-                              value={t.prioridade}
-                              onChange={(e) =>
-                                muda(t, { prioridade: e.target.value as Tarefa['prioridade'] })
-                              }
-                            >
-                              <option value="alta">Alta</option>
-                              <option value="normal">Normal</option>
-                              <option value="baixa">Baixa</option>
-                            </select>
+                            <Escolha<Tarefa['prioridade']>
+                              rotulo="Prioridade"
+                              tamanho="p"
+                              cheia
+                              valor={t.prioridade}
+                              opcoes={[
+                                {
+                                  valor: 'alta',
+                                  rotulo: 'Alta',
+                                  marca: <Icone nome="bandeira" tamanho={13} className="papel-texto-erro" />,
+                                },
+                                { valor: 'normal', rotulo: 'Normal' },
+                                { valor: 'baixa', rotulo: 'Baixa' },
+                              ]}
+                              muda={(v) => muda(t, { prioridade: v })}
+                            />
                           </label>
                         </div>
                         {t.comentarios.length > 0 && (
@@ -496,34 +493,24 @@ export function EditorHorario({ valor, muda }: { valor: string; muda: (c: string
               muda={(v) => muda(escreveCron(atual.hora, atual.dias, v === 'hora'))}
             />
             {!atual.cadaHora && (
-              <input
-                type="time"
-                value={atual.hora}
-                onChange={(e) => e.target.value && muda(escreveCron(e.target.value, atual.dias, false))}
-                aria-label="Hora"
+              <HoraEscolha
+                rotulo="Hora"
+                valor={atual.hora}
+                muda={(v) => muda(escreveCron(v, atual.dias, false))}
               />
             )}
             {atual.cadaHora && (
-              <label className="linha pequeno">
+              <span className="linha pequeno">
                 no minuto
-                <input
-                  type="number"
+                <Numero
+                  rotulo="Minuto"
                   min={0}
                   max={59}
-                  className="campo-curto"
-                  value={Number(atual.hora.split(':')[1])}
-                  onChange={(e) =>
-                    muda(
-                      escreveCron(
-                        `00:${String(Math.min(59, Math.max(0, Number(e.target.value) || 0)))}`,
-                        null,
-                        true,
-                      ),
-                    )
-                  }
-                  aria-label="Minuto"
+                  passo={5}
+                  valor={Number(atual.hora.split(':')[1])}
+                  muda={(n) => muda(escreveCron(`00:${String(n).padStart(2, '0')}`, null, true))}
                 />
-              </label>
+              </span>
             )}
           </div>
           {!atual.cadaHora && (
@@ -609,13 +596,7 @@ export function NovaRotina({ agenteId, fecha }: { agenteId?: string; fecha: () =
         </Campo>
         {!agenteId && (
           <Campo rotulo="Agente">
-            <select value={agente} onChange={(e) => setAgente(e.target.value)}>
-              {agentes.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.nome}
-                </option>
-              ))}
-            </select>
+            <Escolha rotulo="Agente" cheia valor={agente} opcoes={opcoesAgentes(agentes)} muda={setAgente} />
           </Campo>
         )}
       </div>

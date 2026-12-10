@@ -5,7 +5,9 @@ import { vai } from '../rota'
 import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, Campo, quando, Vazio } from '../ui/base'
+import { Escolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
+import { opcaoAgente, opcoesAgentes } from '../ui/opcoes'
 import { PaginaComAbas } from '../ui/Pagina'
 import { Wiki } from './Wiki'
 
@@ -143,14 +145,12 @@ function Arquivos() {
           placeholder="Buscar nos arquivos"
           aria-label="Buscar nos arquivos"
         />
-        <select value={agente} onChange={(e) => setAgente(e.target.value)} aria-label="Filtrar por agente">
-          <option value="">Todos os agentes</option>
-          {agentes.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.nome}
-            </option>
-          ))}
-        </select>
+        <Escolha
+          rotulo="Filtrar por agente"
+          valor={agente}
+          opcoes={opcoesAgentes(agentes, [{ valor: '', rotulo: 'Todos os agentes' }])}
+          muda={setAgente}
+        />
       </div>
       <div className="filtros margem-baixo">
         {TIPOS_ARQUIVO.map(([k, rotulo]) => {
@@ -442,14 +442,16 @@ export function EditorHabilidade({
         />
       </Campo>
       <Campo rotulo="Quem pode usar">
-        <select value={agenteId} onChange={(e) => setAgenteId(e.target.value)}>
-          <option value="">Qualquer agente</option>
-          {agentes.map((a) => (
-            <option key={a.id} value={a.id}>
-              Só {a.nome}
-            </option>
-          ))}
-        </select>
+        <Escolha
+          rotulo="Quem pode usar"
+          cheia
+          valor={agenteId}
+          opcoes={[
+            { valor: '', rotulo: 'Qualquer agente' },
+            ...agentes.map((a) => ({ ...opcaoAgente(a), rotulo: `Só ${a.nome}` })),
+          ]}
+          muda={setAgenteId}
+        />
       </Campo>
       {erro && <p className="erro-texto">{erro}</p>}
       <div className="linha">

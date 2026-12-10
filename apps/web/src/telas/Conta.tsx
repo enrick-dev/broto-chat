@@ -4,6 +4,7 @@ import { api, type Membro } from '../api'
 import { vai } from '../rota'
 import { fechaWorkspace, muda, mudaPrefs, useEstado } from '../store'
 import { Botao, Etiqueta, Interruptor, iniciais, quando } from '../ui/base'
+import { Escolha, HoraEscolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
 
 /** Uma linha de ajuste: título e explicação à esquerda, o controle à direita. */
@@ -141,17 +142,15 @@ export function ContaSecao() {
             <span className="discreto">{pessoa.email}</span>
           </Linha>
           <Linha titulo="Língua dos agentes" texto="Em que língua os agentes de que você cuida respondem.">
-            <select
-              value={pessoa.idioma ?? 'pt-BR'}
-              onChange={(e) => salva({ idioma: e.target.value as Idioma })}
-              aria-label="Língua dos agentes"
-            >
-              {Object.entries(IDIOMAS).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
+            <Escolha<Idioma>
+              rotulo="Língua dos agentes"
+              valor={pessoa.idioma ?? 'pt-BR'}
+              opcoes={(Object.entries(IDIOMAS) as [Idioma, string][]).map(([k, v]) => ({
+                valor: k,
+                rotulo: v,
+              }))}
+              muda={(v) => salva({ idioma: v })}
+            />
           </Linha>
         </div>
       </section>
@@ -553,24 +552,18 @@ export function NotificacoesSecao() {
           {n.silencio && (
             <Linha titulo="De … até">
               <span className="linha">
-                <input
-                  type="time"
-                  value={n.silencio.de}
-                  aria-label="Começo do silêncio"
-                  onChange={(e) => {
-                    const de = e.target.value
-                    mudaN((x) => ({ ...x, silencio: x.silencio ? { ...x.silencio, de } : null }))
-                  }}
+                <HoraEscolha
+                  rotulo="Começo do silêncio"
+                  valor={n.silencio.de}
+                  muda={(de) => mudaN((x) => ({ ...x, silencio: x.silencio ? { ...x.silencio, de } : null }))}
                 />
                 <span className="discreto">até</span>
-                <input
-                  type="time"
-                  value={n.silencio.ate}
-                  aria-label="Fim do silêncio"
-                  onChange={(e) => {
-                    const ate = e.target.value
+                <HoraEscolha
+                  rotulo="Fim do silêncio"
+                  valor={n.silencio.ate}
+                  muda={(ate) =>
                     mudaN((x) => ({ ...x, silencio: x.silencio ? { ...x.silencio, ate } : null }))
-                  }}
+                  }
                 />
               </span>
             </Linha>
@@ -640,14 +633,15 @@ export function PessoasSecao() {
               aria-label="E-mail de quem convidar"
               required
             />
-            <select
-              value={cargo}
-              onChange={(e) => setCargo(e.target.value as 'membro' | 'admin')}
-              aria-label="Papel"
-            >
-              <option value="membro">Membro</option>
-              <option value="admin">Admin</option>
-            </select>
+            <Escolha<'membro' | 'admin'>
+              rotulo="Papel"
+              valor={cargo}
+              opcoes={[
+                { valor: 'membro', rotulo: 'Membro', sub: 'Conversa e usa os agentes' },
+                { valor: 'admin', rotulo: 'Admin', sub: 'Também muda ajustes, cofre e máquinas' },
+              ]}
+              muda={setCargo}
+            />
             <Botao tipo="principal" pequeno icone="envelope" type="submit" disabled={!email.trim()}>
               Convidar
             </Botao>
@@ -697,25 +691,24 @@ export function PessoasSecao() {
                   <span className="item-sub">{m.email}</span>
                 </div>
                 {meuCargo === 'dono' && !souEu ? (
-                  <select
-                    value={m.cargo}
-                    aria-label={`Papel de ${m.nome}`}
-                    onChange={async (e) => {
+                  <Escolha<Cargo>
+                    rotulo={`Papel de ${m.nome}`}
+                    tamanho="p"
+                    valor={m.cargo}
+                    opcoes={(Object.entries(CARGOS) as [Cargo, string][]).map(([k, v]) => ({
+                      valor: k,
+                      rotulo: v,
+                    }))}
+                    muda={async (v) => {
                       setErro('')
                       try {
-                        await api.mudaCargo(ws, m.id, e.target.value as Cargo)
+                        await api.mudaCargo(ws, m.id, v)
                         carrega()
                       } catch (x) {
                         setErro((x as Error).message)
                       }
                     }}
-                  >
-                    {Object.entries(CARGOS).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 ) : (
                   <Etiqueta papel={m.cargo === 'dono' ? 'ia' : 'neutro'}>{CARGOS[m.cargo]}</Etiqueta>
                 )}

@@ -4,6 +4,7 @@ import { api, type Provedores } from '../api'
 import { vai } from '../rota'
 import { useEstado } from '../store'
 import { Broto, EscolheExpressao, reage } from '../ui/Broto'
+import { Escolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
 import { nomeDoModelo } from '../ui/Modelo'
 import { MODELOS } from './modelos'
@@ -283,31 +284,38 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
           <div className="linha-modelo">
             <span>Modelo</span>
             <span className="espaco" />
-            <select
-              value={provedor}
-              aria-label="Provedor"
-              onChange={(e) => {
-                const p = e.target.value as Provedor
+            <Escolha<Provedor>
+              rotulo="Provedor"
+              variante="fantasma"
+              valor={provedor}
+              opcoes={(painel?.provedores ?? []).map((p) => ({
+                valor: p.id,
+                rotulo: p.nome,
+                ...(p.id === 'ollama' && prov && !prov.ollama.ligado
+                  ? { sub: 'desligado' }
+                  : p.id === 'claude-code' && prov && !prov.claudeCode.instalado
+                    ? { sub: 'não instalado' }
+                    : p.local
+                      ? { sub: 'roda no seu computador' }
+                      : {}),
+              }))}
+              muda={(p) => {
                 setProvedor(p)
                 setModeloIa(modelosDo(p)[0] ?? '')
               }}
-            >
-              {painel?.provedores.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.nome}
-                  {p.id === 'ollama' && prov && !prov.ollama.ligado ? ' · desligado' : ''}
-                  {p.id === 'claude-code' && prov && !prov.claudeCode.instalado ? ' · não instalado' : ''}
-                </option>
-              ))}
-            </select>
+            />
             {modelosDo(provedor).length > 1 && (
-              <select value={modeloIa} aria-label="Modelo" onChange={(e) => setModeloIa(e.target.value)}>
-                {modelosDo(provedor).map((m) => (
-                  <option key={m} value={m}>
-                    {nomeDoModelo(provedor, m)}
-                  </option>
-                ))}
-              </select>
+              <Escolha
+                rotulo="Modelo"
+                variante="fantasma"
+                valor={modeloIa}
+                opcoes={modelosDo(provedor).map((m) => ({
+                  valor: m,
+                  rotulo: nomeDoModelo(provedor, m),
+                  sub: m,
+                }))}
+                muda={setModeloIa}
+              />
             )}
           </div>
           <div className="novo-aparencia">

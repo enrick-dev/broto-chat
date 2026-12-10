@@ -12,7 +12,9 @@ import { vai } from '../rota'
 import { ouveAvisos, recarrega, useEstado } from '../store'
 import { Broto, EscolheExpressao, reage } from '../ui/Broto'
 import { Botao, Campo, duracao, ESTADO_INFO, Etiqueta, quando, Segmentado, Vazio } from '../ui/base'
+import { Escolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
+import { nomeDoModelo } from '../ui/Modelo'
 import { Texto } from '../ui/Texto'
 import { IconeApp } from './Apps'
 import { NovaRotina } from './Trabalho'
@@ -651,17 +653,17 @@ export function Cerebro({ agente }: { agente: Ag }) {
       <div className="coluna">
         <section className="cartao">
           <h2>Modelo</h2>
-          <select
-            value={agente.modelo}
-            onChange={(e) => salva({ modelo: e.target.value })}
-            aria-label="Modelo"
-          >
-            {[...new Set([agente.modelo, ...modelos(agente.provedor)])].map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+          <Escolha
+            rotulo="Modelo"
+            cheia
+            valor={agente.modelo}
+            opcoes={[...new Set([agente.modelo, ...modelos(agente.provedor)])].map((m) => ({
+              valor: m,
+              rotulo: nomeDoModelo(agente.provedor, m),
+              sub: m,
+            }))}
+            muda={(m) => salva({ modelo: m })}
+          />
           <p className="campo-rotulo">Esforço</p>
           <Segmentado
             rotulo="Esforço"
@@ -680,27 +682,23 @@ export function Cerebro({ agente }: { agente: Ag }) {
             Se o principal falhar (sem chave, fora do ar, sem internet), {agente.nome} troca para este e avisa
             nos passos.
           </p>
-          <select
-            aria-label="Cérebro de reserva"
-            value={agente.reserva ? `${agente.reserva.provedor}|${agente.reserva.modelo}` : ''}
-            onChange={(e) => {
-              const [p, m] = e.target.value.split('|')
-              salva({ reserva: p && m ? { provedor: p as Provedor, modelo: m } : null })
-            }}
-          >
-            <option value="">Sem reserva</option>
-            {provedores
-              ?.filter((p) => p.id !== agente.provedor || modelos(p.id).length > 1)
-              .flatMap((p) =>
+          <Escolha
+            rotulo="Cérebro de reserva"
+            cheia
+            valor={agente.reserva ? `${agente.reserva.provedor}|${agente.reserva.modelo}` : ''}
+            opcoes={[
+              { valor: '', rotulo: 'Sem reserva' },
+              ...(provedores ?? []).flatMap((p) =>
                 modelos(p.id)
                   .filter((m) => !(p.id === agente.provedor && m === agente.modelo))
-                  .map((m) => (
-                    <option key={`${p.id}|${m}`} value={`${p.id}|${m}`}>
-                      {p.nome} · {m}
-                    </option>
-                  )),
-              )}
-          </select>
+                  .map((m) => ({ valor: `${p.id}|${m}`, rotulo: nomeDoModelo(p.id, m), grupo: p.nome })),
+              ),
+            ]}
+            muda={(v) => {
+              const [p, m] = v.split('|')
+              salva({ reserva: p && m ? { provedor: p as Provedor, modelo: m } : null })
+            }}
+          />
         </section>
         <LimiteDeGasto agente={agente} />
         <Principal agente={agente} />

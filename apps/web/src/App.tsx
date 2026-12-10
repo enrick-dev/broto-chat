@@ -4,8 +4,18 @@ import { Casca } from './Casca'
 import { casa, useCaminho, vai } from './rota'
 import { abreWorkspace, fechaWorkspace, muda, useEstado } from './store'
 import { type ConviteAberto, Entrar } from './telas/Entrar'
+import { Dicas } from './ui/Dicas'
 
 export function App() {
+  return (
+    <>
+      <Dicas />
+      <Conteudo />
+    </>
+  )
+}
+
+function Conteudo() {
   const caminho = useCaminho()
   const conta = useEstado((e) => e.conta)
   const painel = useEstado((e) => e.painel)

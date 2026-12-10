@@ -4,6 +4,7 @@ import { api, type Nuvens } from '../api'
 import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, Etiqueta, quando } from '../ui/base'
+import { DataEscolha, Escolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
 import { TelaAoVivo } from '../ui/TelaAoVivo'
 
@@ -588,28 +589,18 @@ function NovaNaNuvem({ ws, pronto }: { ws: string; pronto: () => void }) {
           aria-label="Nome da máquina"
           maxLength={60}
         />
-        <select
-          value={regiao || p.regioes[0]?.id}
-          onChange={(e) => setRegiao(e.target.value)}
-          aria-label="Região"
-        >
-          {p.regioes.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.nome}
-            </option>
-          ))}
-        </select>
-        <select
-          value={tamanho || p.tamanhos[0]?.id}
-          onChange={(e) => setTamanho(e.target.value)}
-          aria-label="Tamanho"
-        >
-          {p.tamanhos.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.nome}
-            </option>
-          ))}
-        </select>
+        <Escolha
+          rotulo="Região"
+          valor={regiao || p.regioes[0]?.id || ''}
+          opcoes={p.regioes.map((r) => ({ valor: r.id, rotulo: r.nome }))}
+          muda={setRegiao}
+        />
+        <Escolha
+          rotulo="Tamanho"
+          valor={tamanho || p.tamanhos[0]?.id || ''}
+          opcoes={p.tamanhos.map((t) => ({ valor: t.id, rotulo: t.nome }))}
+          muda={setTamanho}
+        />
       </div>
       <div className="linha">
         <span className="discreto pequeno">
@@ -820,10 +811,10 @@ export function CofreSecao() {
                   />
                 </label>
               </div>
-              <label className="campo-painel campo-vence">
+              <div className="campo-painel campo-vence">
                 <span>Vence em (opcional)</span>
-                <input type="date" value={vence} onChange={(e) => setVence(e.target.value)} />
-              </label>
+                <DataEscolha rotulo="Vence em" vazio="Não vence" valor={vence} muda={setVence} />
+              </div>
               <div className="quem-usa">
                 <span className="discreto pequeno">Quem pode usar</span>
                 <button
@@ -962,17 +953,16 @@ function DetalheCofre({ item: it, pode }: { item: ItemCofre; pode: boolean }) {
               Trocar
             </Botao>
           </form>
-          <label className="linha pequeno">
+          <span className="linha pequeno">
             Vence em
-            <input
-              type="date"
-              value={dia(it.expiraEm)}
-              onChange={(e) =>
-                muda({ expiraEm: e.target.value ? new Date(`${e.target.value}T23:59:00`).getTime() : null })
-              }
-              aria-label="Data em que vence"
+            <DataEscolha
+              rotulo="Data em que vence"
+              vazio="Não vence"
+              tamanho="p"
+              valor={dia(it.expiraEm)}
+              muda={(v) => muda({ expiraEm: v ? new Date(`${v}T23:59:00`).getTime() : null })}
             />
-          </label>
+          </span>
         </div>
       )}
       {erro && <p className="erro-texto pequeno">{erro}</p>}
@@ -1037,18 +1027,22 @@ export function ComputadorDoAgente({ agente }: { agente: Agente }) {
     <div className="computador-agente">
       <label className="campo-painel">
         <span>Máquina</span>
-        <select
-          value={agente.maquinaId ?? ''}
-          onChange={(e) => api.mudaAgente(ws, agente.id, { maquinaId: e.target.value || null })}
-          disabled={painel.cargo === 'membro'}
-        >
-          <option value="">Nenhuma: só a pasta no servidor</option>
-          {painel.maquinas.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.nome} ({x.estado === 'ligada' ? 'ligada' : 'desligada'})
-            </option>
-          ))}
-        </select>
+        <Escolha
+          rotulo="Máquina"
+          cheia
+          desativado={painel.cargo === 'membro'}
+          valor={agente.maquinaId ?? ''}
+          opcoes={[
+            { valor: '', rotulo: 'Nenhuma', sub: 'Só a pasta no servidor' },
+            ...painel.maquinas.map((x) => ({
+              valor: x.id,
+              rotulo: x.nome,
+              sub: x.estado === 'ligada' ? 'ligada' : 'desligada',
+              marca: <span className={`ponto-estado ${x.estado === 'ligada' ? 'ligado' : ''}`} />,
+            })),
+          ]}
+          muda={(v) => api.mudaAgente(ws, agente.id, { maquinaId: v || null })}
+        />
       </label>
       {painel.maquinas.length === 0 && (
         <p className="discreto pequeno">

@@ -47,6 +47,7 @@ const P: Record<string, string> = {
   aviso: 'M12 3 2 20h20zM12 10v4M12 17h.01',
   fixar: 'M12 17v5M8 3h8l-1 6 3 4H6l3-4z',
   mudo: 'M11 5 6 9H3v6h3l5 4zM22 9l-6 6M16 9l6 6',
+  menos: 'M5 12h14',
   sino: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0',
   pausa: 'M8 5v14M16 5v14',
   duplicar: 'M8 8h12v12H8zM4 16V4h12',

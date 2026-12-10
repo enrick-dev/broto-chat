@@ -5,7 +5,9 @@ import { vai } from '../rota'
 import { muda, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
 import { Botao, duracao, iniciais, quando, Vazio } from '../ui/base'
+import { Escolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
+import { opcoesAgentes } from '../ui/opcoes'
 import { CartaoAprovacao, FormSegredo } from '../ui/pecas'
 import { Texto } from '../ui/Texto'
 
@@ -478,16 +480,15 @@ function PedidoRapido() {
           envia()
         }}
       >
-        <label className="pedido-agente">
-          <Broto cor={alvo.cor} estado={alvo.estado} expressao={alvo.expressao} tamanho={22} />
-          <select value={alvo.id} onChange={(e) => setPara(e.target.value)} aria-label="Para qual agente">
-            {agentes.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.nome}
-              </option>
-            ))}
-          </select>
-        </label>
+        <span className="pedido-agente">
+          <Escolha
+            rotulo="Para qual agente"
+            variante="fantasma"
+            valor={alvo.id}
+            opcoes={opcoesAgentes(agentes)}
+            muda={setPara}
+          />
+        </span>
         <input
           value={pedido}
           onChange={(e) => setPedido(e.target.value)}
