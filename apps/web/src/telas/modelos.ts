@@ -12,7 +12,7 @@ export const MODELOS: {
   { id: 'zero', nome: '', funcao: '', cor: 'ouro', instrucoes: '' },
   {
     id: 'atendimento',
-    nome: 'Lia',
+    nome: 'Seiva',
     funcao: 'Atendimento',
     cor: 'ouro',
     instrucoes:
