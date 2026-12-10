@@ -15,6 +15,9 @@ let app: ReturnType<typeof criaApp>
 // biome-ignore lint/suspicious/noExplicitAny: respostas de teste, conferidas com expect
 type Json = any
 const vistoPelaPonte: string[] = []
+/** O que a ponte respondeu ao tentar chamar arquivos e comandos, e o token que ela usou. */
+const recusas: Record<string, string> = {}
+let tokenDaPonte = ''
 
 /** Um "Claude Code" de mentira: usa as ferramentas do broto pela ponte MCP, como o de verdade. */
 const claudeFalso: Provedor = {
@@ -31,6 +34,11 @@ const claudeFalso: Provedor = {
     vistoPelaPonte.push(...lista.tools.map((t: { name: string }) => t.name))
     const r = await chama('tools/call', { name: 'ver_time', arguments: {} })
     vistoPelaPonte.push(r.content[0].text)
+    tokenDaPonte = p.ponte?.token ?? ''
+    for (const nome of ['rodar_comando', 'ler_arquivo', 'escrever_arquivo', 'listar_arquivos']) {
+      const x = await chama('tools/call', { name: nome, arguments: {} })
+      recusas[nome] = JSON.stringify(x ?? 'erro')
+    }
     return { texto: 'vi o time', chamadas: [], uso: { entrada: 1, saida: 1 } }
   },
 }
@@ -107,11 +115,37 @@ describe('MCP', () => {
     })
     expect(vistoPelaPonte).toContain('ver_time')
     expect(vistoPelaPonte).toContain('criar_agente')
-    expect(vistoPelaPonte).not.toContain('ler_arquivo')
+    for (const nome of ['ler_arquivo', 'escrever_arquivo', 'listar_arquivos', 'rodar_comando'])
+      expect(vistoPelaPonte).not.toContain(nome)
+    // chamar direto também é negado: a ponte não responde como se a ferramenta existisse
+    for (const nome of ['rodar_comando', 'ler_arquivo', 'escrever_arquivo', 'listar_arquivos'])
+      expect(recusas[nome]).toBe('"erro"')
+    // token inventado ou de outro formato nunca abre a ponte
+    for (const t of ['x', 'brt_falso', tokenDaPonte.slice(0, -1)]) {
+      const r = await app.app.request('/api/mcp/ponte', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${t}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      })
+      expect(r.status).toBe(401)
+    }
     expect(vistoPelaPonte.some((t) => t.includes('Agentes'))).toBe(true)
     // acabou a execução: o token da ponte não vale mais
     const depois = await mcp('/api/mcp/ponte', 'tools/list')
     expect(depois.status).toBe(401)
+    // e o token que a execução usou também não vale mais
+    expect(tokenDaPonte.length).toBeGreaterThan(20)
+    const velho = await app.app.request('/api/mcp/ponte', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${tokenDaPonte}` },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'ver_time', arguments: {} },
+      }),
+    })
+    expect(velho.status).toBe(401)
   }, 30_000)
 })
 
