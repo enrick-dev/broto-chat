@@ -166,6 +166,8 @@ export function Bolha({
   agrupada,
   comoFizAberto,
   abreThread,
+  edita,
+  refaz,
 }: {
   m: Msg
   aprovacoes: Aprovacao[]
@@ -173,10 +175,15 @@ export function Bolha({
   agrupada: boolean
   comoFizAberto: boolean
   abreThread?: ((id: string) => void) | undefined
+  /** editar uma mensagem sua */
+  edita?: ((id: string, texto: string) => Promise<unknown>) | undefined
+  /** pedir de novo ao agente (na última resposta dele) */
+  refaz?: (() => void) | undefined
 }) {
   const painel = useEstado((e) => e.painel)
   const conta = useEstado((e) => e.conta)
   const [copiado, setCopiado] = useState(false)
+  const [editando, setEditando] = useState<string | null>(null)
   if (!painel) return null
   const eu = conta?.pessoa?.id
   const minha = m.autorTipo === 'pessoa' && m.autorId === eu
@@ -242,11 +249,50 @@ export function Bolha({
           </span>
         )}
         {canal && minha && !agrupada && null}
-        {temBolha && (
-          <div className="bolha">
-            {m.texto.trim() && <Texto texto={m.texto} nomes={primeiro ? [primeiro] : []} />}
-            {dentro}
-          </div>
+        {editando !== null ? (
+          <form
+            className="bolha bolha-editando"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (!editando.trim() || !edita) return
+              await edita(m.id, editando.trim())
+              setEditando(null)
+            }}
+          >
+            <textarea
+              autoFocus
+              value={editando}
+              rows={Math.min(8, editando.split('\n').length + 1)}
+              onChange={(e) => setEditando(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setEditando(null)
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  e.currentTarget.form?.requestSubmit()
+                }
+              }}
+              aria-label="Editar mensagem"
+            />
+            <span className="linha">
+              <button
+                type="button"
+                className="botao botao-fantasma botao-p"
+                onClick={() => setEditando(null)}
+              >
+                Cancelar
+              </button>
+              <button type="submit" className="botao botao-principal botao-p" disabled={!editando.trim()}>
+                Salvar
+              </button>
+            </span>
+          </form>
+        ) : (
+          temBolha && (
+            <div className="bolha">
+              {m.texto.trim() && <Texto texto={m.texto} nomes={primeiro ? [primeiro] : []} />}
+              {dentro}
+            </div>
+          )
         )}
         {fora}
         {/* como fez: depois do que disse, numa linha que abre */}
@@ -287,6 +333,16 @@ export function Bolha({
             onClick={() => abreThread(m.id)}
           >
             <Icone nome="conversa" tamanho={14} />
+          </button>
+        )}
+        {minha && edita && editando === null && (
+          <button type="button" aria-label="Editar" title="Editar" onClick={() => setEditando(m.texto)}>
+            <Icone nome="lapis" tamanho={14} />
+          </button>
+        )}
+        {refaz && (
+          <button type="button" aria-label="Refazer a resposta" title="Refazer a resposta" onClick={refaz}>
+            <Icone nome="reiniciar" tamanho={14} />
           </button>
         )}
       </div>

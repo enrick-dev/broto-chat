@@ -1,6 +1,19 @@
 import type { ReactNode } from 'react'
 import { Icone } from './Icone'
 
+/**
+ * O "para que serve" de uma página: um ? ao lado do título, com a frase na dica. A frase só aparece
+ * aberta quando a página está vazia (no Vazio de cada tela).
+ */
+export function DicaTitulo({ texto }: { texto?: string }) {
+  if (!texto) return null
+  return (
+    <button type="button" className="dica dica-titulo" data-dica={texto} aria-label={texto}>
+      <Icone nome="ajuda" tamanho={14} />
+    </button>
+  )
+}
+
 export interface ItemNav {
   chave: string
   rotulo: string
@@ -11,8 +24,8 @@ export interface ItemNav {
 }
 
 /**
- * Página com navegação própria à esquerda (Loja, Biblioteca, Configurações): o título em cima, os
- * itens em grupos e o conteúdo numa coluna central.
+ * Página com navegação própria à esquerda (Configurações): o título em cima, os itens em grupos e
+ * o conteúdo numa coluna central. No celular vira duas telas: a lista (raiz) e a seção, com voltar.
  */
 export function PaginaComNav({
   titulo,
@@ -21,6 +34,8 @@ export function PaginaComNav({
   ir,
   children,
   largura = 'media',
+  raiz = false,
+  voltar,
 }: {
   titulo: string
   grupos: { titulo?: string; itens: ItemNav[] }[]
@@ -28,9 +43,13 @@ export function PaginaComNav({
   ir: (chave: string) => void
   children: ReactNode
   largura?: 'media' | 'larga'
+  /** no celular, mostra só a lista */
+  raiz?: boolean
+  voltar?: () => void
 }) {
+  const rotulo = grupos.flatMap((g) => g.itens).find((i) => i.chave === atual)?.rotulo
   return (
-    <div className="pagina-nav">
+    <div className={`pagina-nav ${raiz ? 'na-raiz' : 'na-secao'}`}>
       <nav className="pagina-nav-lado" aria-label={titulo}>
         <p className="pagina-nav-titulo">{titulo}</p>
         {grupos.map((g, i) => (
@@ -47,13 +66,22 @@ export function PaginaComNav({
                 {it.marca ?? (it.icone ? <Icone nome={it.icone} tamanho={16} /> : null)}
                 <span>{it.rotulo}</span>
                 {it.contador ? <span className="pagina-nav-contador">{it.contador}</span> : null}
+                <Icone nome="direita" tamanho={14} className="so-celular pagina-nav-seta" />
               </button>
             ))}
           </div>
         ))}
       </nav>
       <div className="pagina-nav-conteudo">
-        <div className={`pagina-nav-coluna ${largura}`}>{children}</div>
+        <div className={`pagina-nav-coluna ${largura}`}>
+          {voltar && (
+            <button type="button" className="pagina-nav-voltar so-celular" onClick={voltar}>
+              <Icone nome="esquerda" tamanho={16} /> {titulo}
+              <span className="discreto"> · {rotulo}</span>
+            </button>
+          )}
+          {children}
+        </div>
       </div>
     </div>
   )
@@ -72,8 +100,10 @@ export function TopoSecao({
   return (
     <header className="topo-secao">
       <div>
-        <h1>{titulo}</h1>
-        {texto && <p>{texto}</p>}
+        <h1>
+          {titulo}
+          <DicaTitulo texto={texto} />
+        </h1>
       </div>
       {children && <div className="topo-secao-acoes">{children}</div>}
     </header>
@@ -108,8 +138,10 @@ export function PaginaComAbas({
       <div className={`pagina-coluna ${largura}`}>
         <header className="pagina-topo">
           <div>
-            <h1>{titulo}</h1>
-            {texto && <p>{texto}</p>}
+            <h1>
+              {titulo}
+              <DicaTitulo texto={texto} />
+            </h1>
           </div>
           {acoes && <div className="topo-secao-acoes">{acoes}</div>}
         </header>

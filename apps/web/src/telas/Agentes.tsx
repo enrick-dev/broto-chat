@@ -4,9 +4,9 @@ import { api } from '../api'
 import { vai } from '../rota'
 import { useEstado } from '../store'
 import { Broto } from '../ui/Broto'
-import { Botao, COR_HEX, ESTADO_INFO, Etiqueta } from '../ui/base'
+import { Botao, COR_HEX, ESTADO_INFO } from '../ui/base'
 import { Icone } from '../ui/Icone'
-import { nomeDoModelo } from '../ui/Modelo'
+import { DicaTitulo } from '../ui/Pagina'
 
 const FILTROS: [string, string, (a: Agente, pendentes: Set<string>) => boolean][] = [
   ['todos', 'Todos', () => true],
@@ -15,7 +15,7 @@ const FILTROS: [string, string, (a: Agente, pendentes: Set<string>) => boolean][
   ['parados', 'Parados', (a) => a.estado === 'parado' || a.estado === 'respondeu' || a.estado === 'dormindo'],
 ]
 
-/** O time inteiro em mascotes grandes, como a galeria do Gerenciador Local. */
+/** O time inteiro numa grade de Brotos: clicar abre a conversa; a engrenagem, o perfil. */
 export function Agentes({ novoAgente }: { novoAgente: () => void }) {
   const painel = useEstado((e) => e.painel)
   const execucoes = useEstado((e) => e.execucoes)
@@ -38,109 +38,106 @@ export function Agentes({ novoAgente }: { novoAgente: () => void }) {
     <div className="pagina">
       <header className="pagina-topo">
         <div>
-          <h1>Agentes</h1>
-          <p className="discreto">
-            {painel.agentes.length} no time · cada um com nome, computador, memória e um jeito de trabalhar.
-          </p>
+          <h1>
+            Agentes
+            <DicaTitulo texto="Cada agente tem nome, computador, memória e um jeito de trabalhar. Clique para conversar." />
+          </h1>
         </div>
-        <Botao tipo="fantasma" icone="loja" onClick={() => vai(`/w/${ws}/loja`)}>
-          Agentes prontos
-        </Botao>
-        <Botao tipo="principal" icone="mais" onClick={novoAgente}>
+        <Botao tipo="principal" icone="mais" pequeno onClick={novoAgente}>
           Novo agente
         </Botao>
       </header>
-      <div className="filtros margem-baixo">
-        {FILTROS.map(([k, t, f]) => {
-          const n = painel.agentes.filter((a) => f(a, pendentes)).length
-          return (
-            <button
-              key={k}
-              type="button"
-              className={`pilula ${filtro === k ? 'sel' : ''}`}
-              onClick={() => setFiltro(k)}
-            >
-              {t} <span className="discreto">{n}</span>
-            </button>
-          )
-        })}
-      </div>
-      <section className="galeria">
+      {painel.agentes.length > 4 && (
+        <div className="filtros margem-baixo">
+          {FILTROS.map(([k, t, f]) => {
+            const n = painel.agentes.filter((a) => f(a, pendentes)).length
+            if (k !== 'todos' && n === 0) return null
+            return (
+              <button
+                key={k}
+                type="button"
+                className={`pilula ${filtro === k ? 'sel' : ''}`}
+                onClick={() => setFiltro(k)}
+              >
+                {t} <span className="discreto">{n}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+      <section className="galeria compacta">
         {lista.map((a) => {
           const info = ESTADO_INFO[a.estado]
           const pend = pendentes.has(a.id)
           const ex = Object.values(execucoes).find((e) => e.agenteId === a.id && e.estado === 'rodando')
-          const linha = pend
-            ? a.atividade || 'precisa do seu ok'
-            : ex?.titulo || (a.estado === 'parado' ? 'disponível' : a.atividade || info.texto)
+          const linha = a.pausado
+            ? 'pausado'
+            : pend
+              ? a.atividade || 'precisa do seu ok'
+              : ex?.titulo || (a.estado === 'parado' ? '' : a.atividade || info.texto)
           return (
             <article
               key={a.id}
-              className="galeria-cartao"
+              className={`galeria-cartao ${a.pausado ? 'pausado' : ''}`}
               style={{ '--cor-agente': COR_HEX[a.cor] } as never}
             >
               <button
                 type="button"
-                className="galeria-palco"
+                className="galeria-abre"
                 onClick={() => conversa(a)}
                 aria-label={`Conversar com ${a.nome}`}
               >
-                <Broto
-                  cor={a.cor}
-                  estado={a.estado}
-                  expressao={a.expressao}
-                  agenteId={a.id}
-                  tamanho={128}
-                  seguir
-                  interativo
-                />
-                {principal === a.id && (
-                  <span className="galeria-principal" title="Agente principal">
-                    <Icone nome="estrela" tamanho={13} /> principal
+                <span className="galeria-broto">
+                  <Broto
+                    cor={a.cor}
+                    estado={a.pausado ? 'dormindo' : a.estado}
+                    expressao={a.expressao}
+                    agenteId={a.id}
+                    tamanho={72}
+                    seguir
+                    interativo
+                  />
+                  {pend && (
+                    <span className="selo-atencao">
+                      <Icone nome="cadeado" tamanho={10} />
+                    </span>
+                  )}
+                </span>
+                <strong className="galeria-nome">
+                  {a.nome}
+                  {principal === a.id && (
+                    <span className="estrela-principal" title="Agente principal">
+                      <Icone nome="estrela" tamanho={11} />
+                    </span>
+                  )}
+                </strong>
+                <span className="discreto galeria-funcao">{a.funcao || 'Agente'}</span>
+                {linha && (
+                  <span
+                    className={`galeria-agora papel-texto-${a.pausado ? 'neutro' : pend ? 'atencao' : info.papel}`}
+                  >
+                    {linha}
                   </span>
                 )}
               </button>
-              <div className="galeria-textos">
-                <div className="linha">
-                  <strong>{a.nome}</strong>
-                  <span className="espaco" />
-                  {pend && (
-                    <Etiqueta papel="atencao" icone="cadeado">
-                      seu ok
-                    </Etiqueta>
-                  )}
-                </div>
-                <span className="discreto">{a.funcao || 'Agente'}</span>
-                <span className={`galeria-agora papel-texto-${pend ? 'atencao' : info.papel}`}>{linha}</span>
-                <span className="galeria-cerebro">
-                  <Icone nome="ia" tamanho={12} />
-                  {nomeDoModelo(a.provedor, a.modelo)}
-                  {a.reserva ? (
-                    <span className="discreto">
-                      {' '}
-                      · reserva {nomeDoModelo(a.reserva.provedor, a.reserva.modelo)}
-                    </span>
-                  ) : null}
-                </span>
-              </div>
-              <div className="galeria-acoes">
-                <Botao pequeno tipo="secundario" icone="conversa" onClick={() => conversa(a)}>
-                  Conversar
-                </Botao>
-                <Botao pequeno tipo="fantasma" onClick={() => vai(`/w/${ws}/a/${a.id}`)}>
-                  Perfil
-                </Botao>
-              </div>
+              <button
+                type="button"
+                className="galeria-perfil"
+                aria-label={`Perfil de ${a.nome}`}
+                title="Perfil"
+                onClick={() => vai(`/w/${ws}/a/${a.id}`)}
+              >
+                <Icone nome="ajustes" tamanho={15} />
+              </button>
             </article>
           )
         })}
         {filtro === 'todos' && (
           <button type="button" className="galeria-cartao galeria-novo" onClick={novoAgente}>
             <span className="galeria-novo-icone">
-              <Icone nome="mais" tamanho={26} />
+              <Icone nome="mais" tamanho={22} />
             </span>
             <strong>Novo agente</strong>
-            <span className="discreto">Dê um nome e uma função. Ele já chega sugerindo como ajudar.</span>
           </button>
         )}
       </section>

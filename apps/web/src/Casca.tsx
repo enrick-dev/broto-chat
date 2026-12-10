@@ -4,14 +4,12 @@ import { casa, vai } from './rota'
 import { fechaWorkspace, muda, ouveAvisos, useEstado } from './store'
 import { Agente } from './telas/Agente'
 import { Agentes } from './telas/Agentes'
-import { Ajustes, Uso } from './telas/Ajustes'
+import { Ajustes } from './telas/Ajustes'
 import { Atalhos } from './telas/Atalhos'
 import { Biblioteca } from './telas/Biblioteca'
 import { Busca } from './telas/Busca'
-import { Caixa, naoVistos, pedeVoce } from './telas/Caixa'
+import { entregasNovas, Inicio, naoVistos, pedeVoce } from './telas/Caixa'
 import { Conversa } from './telas/Conversa'
-import { Inicio } from './telas/Inicio'
-import { Loja } from './telas/Loja'
 import { NovoAgente } from './telas/NovoAgente'
 import { Trabalho } from './telas/Trabalho'
 import { Broto, reage } from './ui/Broto'
@@ -68,6 +66,7 @@ export function Casca({ caminho }: { caminho: string }) {
   // um número só em todo o app: o que pede você (aprovações e revisões); o resto é só um ponto
   const pede = pedeVoce(caixa, aprovacoesPendentes)
   const caixaNova = naoVistos(caixa) > pede
+  const bibliotecaNova = entregasNovas(caixa)
   const ws0 = painel?.workspace.id ?? ''
   const [compacta, setCompacta] = usePreferencia('lista-compacta', false)
   // o painel do agente fica aberto no computador e fechado no celular, cada um com sua escolha
@@ -154,22 +153,20 @@ export function Casca({ caminho }: { caminho: string }) {
     if (rota === '/trabalho/entregas') return <Biblioteca aba="arquivos" />
     p = casa('/biblioteca', rota) ?? casa('/biblioteca/:aba', rota) ?? casa('/biblioteca/:aba/:id', rota)
     if (p) return <Biblioteca aba={p.aba ?? 'arquivos'} id={p.id} />
+    // a antiga Loja: cada catálogo mora agora onde se usa
     p = casa('/loja', rota) ?? casa('/loja/:aba', rota)
-    if (p) return <Loja aba={p.aba ?? 'agentes'} novoAgente={(m) => novoAgente(m)} />
+    if (p) {
+      const destino =
+        p.aba === 'habilidades' ? '/biblioteca/habilidades' : p.aba === 'apps' ? '/ajustes/apps' : '/novo'
+      setTimeout(() => vai(base + destino, true))
+      return null
+    }
     p = casa('/trabalho', rota) ?? casa('/trabalho/:aba', rota)
-    if (p) return <Trabalho aba={p.aba ?? 'agora'} />
-    if (rota === '/uso' || rota === '/ajustes/uso')
-      return (
-        <div className="pagina">
-          <div className="pagina-coluna media">
-            <Uso />
-          </div>
-        </div>
-      )
+    if (p) return <Trabalho aba={p.aba === 'rotinas' ? 'rotinas' : 'tarefas'} />
+    if (rota === '/uso') return <Ajustes secao="uso" />
     p = casa('/ajustes', rota) ?? casa('/ajustes/:secao', rota)
-    if (p) return <Ajustes secao={p.secao ?? 'geral'} />
-    if (rota === '/caixa' || rota === '/aprovar') return <Caixa />
-    return <Inicio novoAgente={() => novoAgente()} />
+    if (p) return <Ajustes secao={p.secao ?? 'geral'} raiz={!p.secao} />
+    return <Inicio />
   })()
 
   const pagina = rota.startsWith('/c/')
@@ -180,17 +177,11 @@ export function Casca({ caminho }: { caminho: string }) {
         ? 'agentes'
         : rota.startsWith('/biblioteca') || rota === '/trabalho/entregas'
           ? 'biblioteca'
-          : rota.startsWith('/loja')
-            ? 'loja'
-            : rota.startsWith('/trabalho')
-              ? 'trabalho'
-              : rota === '/uso' || rota.startsWith('/ajustes/uso')
-                ? 'uso'
-                : rota.startsWith('/ajustes')
-                  ? 'ajustes'
-                  : rota === '/caixa' || rota === '/aprovar'
-                    ? 'caixa'
-                    : 'inicio'
+          : rota.startsWith('/trabalho')
+            ? 'trabalho'
+            : rota.startsWith('/ajustes') || rota === '/uso'
+              ? 'ajustes'
+              : 'inicio'
   // a lista de conversas fica sempre ao lado, como num app de mensagens; só as Configurações têm
   // navegação própria no lugar dela
   const comLista = pagina !== 'ajustes'
@@ -244,7 +235,9 @@ export function Casca({ caminho }: { caminho: string }) {
   }
 
   return (
-    <div className={`app ${comLista ? 'com-lista' : ''} ${listaCelular ? 'lista-celular' : ''}`}>
+    <div
+      className={`app pagina-${pagina} ${comLista ? 'com-lista' : ''} ${listaCelular ? 'lista-celular' : ''}`}
+    >
       <header className="app-topo">
         <button
           type="button"
@@ -273,14 +266,6 @@ export function Casca({ caminho }: { caminho: string }) {
           onClick={() => history.forward()}
         >
           <Icone nome="direita" tamanho={16} />
-        </button>
-        <button
-          type="button"
-          className="topo-botao so-celular"
-          aria-label="Conversas"
-          onClick={() => setListaCelular((v) => !v)}
-        >
-          <Icone nome="menu" tamanho={18} />
         </button>
         <nav className="abas-topo" aria-label="Abas">
           {abas
@@ -351,46 +336,45 @@ export function Casca({ caminho }: { caminho: string }) {
         <ItemTrilho
           icone="conversa"
           rotulo="Conversas"
-          ativo={pagina === 'conversa'}
-          onClick={abreConversas}
+          ativo={pagina === 'conversa' || listaCelular}
+          onClick={() => {
+            // no celular, Conversas abre a lista; no computador, volta para a última conversa
+            if (!largoAgora()) {
+              setMaisAberto(false)
+              setListaCelular((v) => !v)
+            } else abreConversas()
+          }}
         />
-        <ItemTrilho icone="inicio" rotulo="Início" ativo={pagina === 'inicio'} onClick={() => ir('')} />
         <ItemTrilho
-          icone="caixa"
-          rotulo="Caixa"
-          titulo="Caixa de entrada"
-          ativo={pagina === 'caixa'}
+          icone="inicio"
+          rotulo="Início"
+          titulo="Início e caixa de entrada"
+          ativo={pagina === 'inicio' && !listaCelular}
           contador={pede}
           vivo={caixaNova}
-          onClick={() => ir('/caixa')}
+          onClick={() => ir('')}
         />
         <ItemTrilho
           icone="tarefas"
           rotulo="Trabalho"
-          ativo={pagina === 'trabalho'}
+          titulo="Tarefas e rotinas"
+          ativo={pagina === 'trabalho' && !listaCelular}
           vivo={rodando}
           onClick={() => ir('/trabalho')}
-          so="largo"
         />
         <ItemTrilho
           icone="bot"
           rotulo="Agentes"
-          ativo={pagina === 'agentes'}
+          ativo={pagina === 'agentes' && !listaCelular}
           onClick={() => ir('/agentes')}
         />
         <ItemTrilho
           icone="biblioteca"
           rotulo="Biblioteca"
+          titulo="Arquivos, habilidades e wiki"
           ativo={pagina === 'biblioteca'}
+          vivo={bibliotecaNova}
           onClick={() => ir('/biblioteca')}
-          so="largo"
-        />
-        <ItemTrilho
-          icone="grafico"
-          rotulo="Uso"
-          titulo="Uso e custo"
-          ativo={pagina === 'uso'}
-          onClick={() => ir('/uso')}
           so="largo"
         />
         {ocupados.length > 0 && (
@@ -416,21 +400,6 @@ export function Casca({ caminho }: { caminho: string }) {
         )}
         <span className="trilho-espaco" />
         <ItemTrilho
-          icone="loja"
-          rotulo="Loja"
-          ativo={pagina === 'loja'}
-          onClick={() => ir('/loja')}
-          so="largo"
-        />
-        <ItemTrilho
-          icone="ajuda"
-          rotulo="Ajuda"
-          titulo="Atalhos e ajuda (⌘/)"
-          ativo={false}
-          onClick={() => setAtalhos(true)}
-          so="largo"
-        />
-        <ItemTrilho
           icone="ajustes"
           rotulo="Ajustes"
           titulo="Configurações"
@@ -443,49 +412,26 @@ export function Casca({ caminho }: { caminho: string }) {
             type="button"
             className="trilho-time"
             aria-label={`${painel.workspace.nome} e sua conta`}
-            title={painel.workspace.nome}
+            aria-expanded={menuConta}
+            data-dica={painel.workspace.nome}
             onClick={() => setMenuConta((v) => !v)}
           >
             <Broto cor="ouro" estado={estadoTime} tamanho={30} interativo />
           </button>
           {menuConta && (
-            <div className="menu menu-conta">
-              <p className="menu-cabeca">
-                <strong>{painel.workspace.nome}</strong>
-                <span>
-                  {conta.pessoa.nome} · {conta.pessoa.email}
-                </span>
-              </p>
-              <p className="menu-estado">
-                <Broto cor="ouro" estado={estadoTime} tamanho={22} />
-                {pede
+            <MenuConta
+              fecha={() => setMenuConta(false)}
+              ir={ir}
+              estado={estadoTime}
+              resumo={
+                pede
                   ? `${pede} ${pede === 1 ? 'coisa espera' : 'coisas esperam'} você`
                   : rodando
                     ? 'O time está trabalhando'
-                    : 'Tudo em dia'}
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuConta(false)
-                  ir('/ajustes/pessoas')
-                }}
-              >
-                <Icone nome="pessoas" tamanho={15} /> Pessoas do time
-              </button>
-              <button
-                type="button"
-                className="perigo"
-                onClick={async () => {
-                  await api.sair()
-                  fechaWorkspace()
-                  muda(() => ({ conta: { pessoa: null } }))
-                  vai('/', true)
-                }}
-              >
-                <Icone nome="sair" tamanho={15} /> Sair
-              </button>
-            </div>
+                    : 'Tudo em dia'
+              }
+              atalhos={() => setAtalhos(true)}
+            />
           )}
         </div>
         <button
@@ -497,7 +443,7 @@ export function Casca({ caminho }: { caminho: string }) {
         >
           <Icone nome="pontos" tamanho={19} />
           <span className="trilho-rotulo">Mais</span>
-          {rodando && <span className="trilho-vivo" />}
+          {bibliotecaNova && <span className="trilho-vivo" />}
         </button>
       </nav>
       {maisAberto && (
@@ -510,12 +456,9 @@ export function Casca({ caminho }: { caminho: string }) {
           <nav className="menu-mais" aria-label="Mais páginas">
             {(
               [
-                ['tarefas', 'Trabalho', '/trabalho'],
                 ['biblioteca', 'Biblioteca', '/biblioteca'],
-                ['loja', 'Loja', '/loja'],
-                ['grafico', 'Uso', '/uso'],
                 ['ajustes', 'Ajustes', '/ajustes'],
-                ['pessoas', 'Sua conta', '/ajustes/pessoas'],
+                ['pessoas', 'Sua conta', '/ajustes/conta'],
               ] as const
             ).map(([icone, rotulo, rota]) => (
               <button
@@ -526,7 +469,7 @@ export function Casca({ caminho }: { caminho: string }) {
                   ir(rota)
                 }}
               >
-                {rota === '/ajustes/pessoas' ? (
+                {rota === '/ajustes/conta' ? (
                   <span className="avatar-pessoa pequeno">{iniciais(conta.pessoa?.nome ?? '')}</span>
                 ) : (
                   <Icone nome={icone} tamanho={20} />
@@ -554,6 +497,74 @@ export function Casca({ caminho }: { caminho: string }) {
       {busca && <Busca fecha={() => setBusca(false)} />}
       {atalhos && <Atalhos fecha={() => setAtalhos(false)} />}
     </div>
+  )
+}
+
+const largoAgora = () => typeof matchMedia !== 'function' || matchMedia('(min-width: 64rem)').matches
+
+/** O menu do Broto do time: workspaces, sua conta, ajuda e sair. */
+function MenuConta({
+  fecha,
+  ir,
+  estado,
+  resumo,
+  atalhos,
+}: {
+  fecha: () => void
+  ir: (c: string) => void
+  estado: 'esperando' | 'trabalhando' | 'dormindo' | 'parado'
+  resumo: string
+  atalhos: () => void
+}) {
+  const painel = useEstado((e) => e.painel)
+  const conta = useEstado((e) => e.conta)
+  if (!painel || !conta?.pessoa) return null
+  const outros = (conta.workspaces ?? []).filter((w) => w.id !== painel.workspace.id)
+  const item = (icone: string, rotulo: string, f: () => void, classe = '') => (
+    <button
+      type="button"
+      className={classe}
+      onClick={() => {
+        fecha()
+        f()
+      }}
+    >
+      <Icone nome={icone} tamanho={15} /> {rotulo}
+    </button>
+  )
+  return (
+    <>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: clicar fora fecha; Esc também */}
+      <div className="fundo-transparente" onClick={fecha} onKeyDown={(e) => e.key === 'Escape' && fecha()} />
+      <div className="menu menu-conta">
+        <p className="menu-cabeca">
+          <strong>{painel.workspace.nome}</strong>
+          <span>
+            {conta.pessoa.nome} · {conta.pessoa.email}
+          </span>
+        </p>
+        <p className="menu-estado">
+          <Broto cor="ouro" estado={estado} tamanho={22} />
+          {resumo}
+        </p>
+        {outros.map((w) => item('grade', w.nome, () => vai(`/w/${w.id}`)))}
+        {item('mais', 'Novo workspace', () => ir('/ajustes/workspace?novo=1'))}
+        <hr />
+        {item('pessoas', 'Sua conta', () => ir('/ajustes/conta'))}
+        {item('ajuda', 'Atalhos e ajuda', atalhos)}
+        {item(
+          'sair',
+          'Sair',
+          async () => {
+            await api.sair()
+            fechaWorkspace()
+            muda(() => ({ conta: { pessoa: null } }))
+            vai('/', true)
+          },
+          'perigo',
+        )}
+      </div>
+    </>
   )
 }
 

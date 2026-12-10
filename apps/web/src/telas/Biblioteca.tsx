@@ -1,4 +1,4 @@
-import type { Entrega, Habilidade } from '@broto/tipos'
+import { type Entrega, HABILIDADES_PRONTAS, type Habilidade } from '@broto/tipos'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { vai } from '../rota'
@@ -92,38 +92,43 @@ function Arquivos() {
   const linha = (e: Entrega) => {
     const a = agentes.find((x) => x.id === e.agenteId)
     return (
-      <li key={e.id}>
-        <span className={`arquivo-formato formato-${e.formato}`}>{e.formato.slice(0, 4).toUpperCase()}</span>
-        <span className="item-textos">
-          <span className="item-nome">{e.titulo}</span>
-          <span className="item-sub">
-            {a ? (
-              <>
-                <Broto cor={a.cor} expressao={a.expressao} tamanho={18} /> {a.nome}
-              </>
-            ) : (
-              '—'
-            )}{' '}
-            · {quando(e.criadoEm)} · {e.caminho} · {tamanhoLegivel(e.tamanho)}
+      <li key={e.id} className="linha-acoes-ao-passar">
+        <a className="linha-abre" href={api.urlEntrega(ws, e.id)} target="_blank" rel="noreferrer">
+          <span className={`arquivo-formato formato-${e.formato}`}>
+            {e.formato.slice(0, 4).toUpperCase()}
           </span>
-        </span>
+          <span className="item-textos">
+            <span className="item-nome">{e.titulo}</span>
+            <span className="item-sub">
+              {a ? (
+                <>
+                  <Broto cor={a.cor} expressao={a.expressao} tamanho={18} /> {a.nome}
+                </>
+              ) : (
+                '—'
+              )}{' '}
+              · {quando(e.criadoEm)} · {tamanhoLegivel(e.tamanho)}
+            </span>
+          </span>
+        </a>
         <button
           type="button"
-          className={`botao botao-fantasma botao-p ${e.fixada ? 'ativo' : ''}`}
+          className={`botao-icone acao-ao-passar ${e.fixada ? 'fixa' : ''}`}
           aria-label={e.fixada ? `Desafixar ${e.titulo}` : `Fixar ${e.titulo} no topo`}
           aria-pressed={e.fixada}
           title={e.fixada ? 'Tirar do topo' : 'Fixar no topo'}
           onClick={() => fixa(e)}
         >
-          <Icone nome="fixar" tamanho={14} /> {e.fixada ? 'Fixado' : 'Fixar'}
+          <Icone nome="fixar" tamanho={15} />
         </button>
         <a
-          className="botao botao-secundario botao-p"
+          className="botao-icone acao-ao-passar"
           href={api.urlEntrega(ws, e.id)}
-          target="_blank"
-          rel="noreferrer"
+          download
+          aria-label={`Baixar ${e.titulo}`}
+          title="Baixar"
         >
-          Abrir
+          <Icone nome="download" tamanho={15} />
         </a>
       </li>
     )
@@ -209,6 +214,7 @@ function Habilidades() {
   const [editando, setEditando] = useState<Habilidade | 'nova' | null>(null)
   const [aviso, setAviso] = useState('')
   const [apagar, setApagar] = useState<string | null>(null)
+  const [catalogo, setCatalogo] = useState(false)
   if (!painel) return null
   const habilidades = painel.habilidades
   const principal =
@@ -227,17 +233,21 @@ function Habilidades() {
   return (
     <section>
       <div className="linha margem-baixo">
-        <p className="discreto">
-          Também dá para usar numa rotina ou pedir a um agente que salve o que acabou de fazer.
-        </p>
         <span className="espaco" />
-        <Botao tipo="fantasma" pequeno icone="loja" onClick={() => vai(`/w/${ws}/loja`)}>
-          Prontas
+        <Botao
+          tipo="fantasma"
+          pequeno
+          icone={catalogo ? 'x' : 'pilha'}
+          aria-expanded={catalogo}
+          onClick={() => setCatalogo((v) => !v)}
+        >
+          {catalogo ? 'Fechar o catálogo' : 'Do catálogo'}
         </Botao>
         <Botao tipo="principal" pequeno icone="mais" onClick={() => setEditando('nova')}>
           Nova habilidade
         </Botao>
       </div>
+      {catalogo && <CatalogoHabilidades />}
       {aviso && <p className="papel-texto-pronto margem-baixo">{aviso}</p>}
       {editando && (
         <section className="cartao margem-baixo">
@@ -288,7 +298,7 @@ function Habilidades() {
                     'qualquer agente'
                   )}
                 </span>
-                <div className="linha habilidade-acoes">
+                <div className="linha habilidade-acoes acao-ao-passar">
                   <Botao pequeno tipo="secundario" icone="play" onClick={() => usa(h)}>
                     Usar
                   </Botao>
@@ -316,6 +326,54 @@ function Habilidades() {
               </li>
             )
           })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/** As habilidades prontas do broto.chat que o time ainda não tem, para adicionar com um clique. */
+function CatalogoHabilidades() {
+  const ws = useEstado((e) => e.ws) as string
+  const habilidades = useEstado((e) => e.painel?.habilidades)
+  const nomes = new Set((habilidades ?? []).map((h) => h.nome))
+  const [erro, setErro] = useState('')
+  const faltam = HABILIDADES_PRONTAS.filter((h) => !nomes.has(h.nome))
+  return (
+    <section className="cartao margem-baixo catalogo-habilidades">
+      <h2>Prontas para adicionar</h2>
+      {erro && <p className="erro-texto">{erro}</p>}
+      {faltam.length === 0 ? (
+        <p className="discreto">O time já tem todas as habilidades prontas.</p>
+      ) : (
+        <ul className="loja-lista">
+          {faltam.map((h) => (
+            <li key={h.nome} className="loja-linha">
+              <span className="habilidade-icone">
+                <Icone nome="raio" tamanho={16} />
+              </span>
+              <span className="loja-linha-textos">
+                <span>
+                  <strong>{h.titulo}</strong> <code className="discreto">/{h.nome}</code>
+                </span>
+                <span className="discreto">{h.descricao}</span>
+              </span>
+              <button
+                type="button"
+                className="botao botao-secundario botao-p"
+                onClick={async () => {
+                  setErro('')
+                  try {
+                    await api.criaHabilidade(ws, { ...h, agenteId: null })
+                  } catch (x) {
+                    setErro((x as Error).message)
+                  }
+                }}
+              >
+                <Icone nome="mais" tamanho={14} /> Adicionar
+              </button>
+            </li>
+          ))}
         </ul>
       )}
     </section>

@@ -1,9 +1,9 @@
-import type { Agente, ItemCofre, Maquina } from '@broto/tipos'
+import type { Agente, Evento, ItemCofre, Maquina, OrdemRegistrada, RespostaSaude } from '@broto/tipos'
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { api, type Nuvens } from '../api'
 import { ouveAvisos, useEstado } from '../store'
 import { Broto } from '../ui/Broto'
-import { Botao, quando } from '../ui/base'
+import { Botao, Etiqueta, quando } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { TelaAoVivo } from '../ui/TelaAoVivo'
 
@@ -99,6 +99,7 @@ export function MaquinasSecao() {
   const [erro, setErro] = useState('')
   const [comando, setComando] = useState<{ maquinaId: string; comando: string } | null>(null)
   const [ocupado, setOcupado] = useState(false)
+  const [aberta, setAberta] = useState<string | null>(null)
   if (!painel) return null
   const ws = painel.workspace.id
   const pode = painel.cargo !== 'membro'
@@ -127,11 +128,11 @@ export function MaquinasSecao() {
     <>
       <header className="ajustes-topo">
         <h2>Máquinas</h2>
-        <p className="discreto">
-          Cada agente pode ter um computador: tela, navegador e terminal. Você assiste ao vivo e assume quando
-          quiser.
-        </p>
       </header>
+      <p className="discreto pequeno margem-baixo">
+        Cada agente pode ter um computador: tela, navegador e terminal. Você assiste ao vivo e assume quando
+        quiser.
+      </p>
 
       {comando && (
         <section className="cartao aviso-comando">
@@ -154,11 +155,11 @@ export function MaquinasSecao() {
             Nenhuma máquina ainda. Os agentes trabalham só na pasta deles, sem tela.
           </p>
         ) : (
-          <div className="cartao lista-ajustes">
+          <div className="lista-ajustes">
             {painel.maquinas.map((m) => {
               const usam = painel.agentes.filter((a) => a.maquinaId === m.id)
               return (
-                <div key={m.id} className="linha-ajuste maquina-linha">
+                <div key={m.id} className={`linha-ajuste maquina-linha ${aberta === m.id ? 'aberta' : ''}`}>
                   <span className="maquina-icone">
                     <Icone
                       nome={
@@ -221,17 +222,19 @@ export function MaquinasSecao() {
                           Novo comando
                         </Botao>
                       )}
-                      <button
-                        type="button"
-                        className="botao-icone"
-                        aria-label={`Remover ${m.nome}`}
-                        title="Remover"
-                        onClick={() => api.apagaMaquina(ws, m.id)}
-                      >
-                        <Icone nome="lixo" tamanho={15} />
-                      </button>
                     </span>
                   )}
+                  <button
+                    type="button"
+                    className="botao-icone"
+                    aria-label={`Detalhes de ${m.nome}`}
+                    aria-expanded={aberta === m.id}
+                    title="Saúde, registro e ações"
+                    onClick={() => setAberta(aberta === m.id ? null : m.id)}
+                  >
+                    <Icone nome={aberta === m.id ? 'cima' : 'baixo'} tamanho={15} />
+                  </button>
+                  {aberta === m.id && <DetalheMaquina maquina={m} pode={pode} />}
                 </div>
               )
             })}
@@ -283,6 +286,179 @@ export function MaquinasSecao() {
         </section>
       )}
     </>
+  )
+}
+
+/** Barra de uso (carga, memória, disco) com o número ao lado. */
+function Medidor({ rotulo, parte, texto }: { rotulo: string; parte: number; texto: string }) {
+  const p = Math.max(0, Math.min(100, parte * 100))
+  return (
+    <div className="medidor">
+      <span className="medidor-rotulo">{rotulo}</span>
+      <span className={`barra-uso ${p >= 85 ? 'quase' : ''}`} aria-hidden="true">
+        <span style={{ width: `${p}%` }} />
+      </span>
+      <span className="discreto pequeno medidor-texto">{texto}</span>
+    </div>
+  )
+}
+
+const duracaoLonga = (s: number) =>
+  s >= 86_400
+    ? `${Math.floor(s / 86_400)} d`
+    : s >= 3600
+      ? `${Math.floor(s / 3600)} h`
+      : `${Math.floor(s / 60)} min`
+
+/** Uma máquina aberta: saúde agora, o que os agentes fizeram nela, reiniciar e remover. */
+function DetalheMaquina({ maquina: m, pode }: { maquina: Maquina; pode: boolean }) {
+  const ws = useEstado((e) => e.ws) as string
+  const agentes = useEstado((e) => e.painel?.agentes) ?? []
+  const [saude, setSaude] = useState<RespostaSaude | null>(null)
+  const [registro, setRegistro] = useState<{ eventos: Evento[]; ordens: OrdemRegistrada[] } | null>(null)
+  const [msg, setMsg] = useState('')
+  const [remover, setRemover] = useState(false)
+  const ligada = m.estado === 'ligada'
+  useEffect(() => {
+    let vivo = true
+    const carrega = () => {
+      if (ligada)
+        api
+          .saudeMaquina(ws, m.id)
+          .then((x) => vivo && setSaude(x))
+          .catch(() => {})
+      api
+        .registroMaquina(ws, m.id)
+        .then((x) => vivo && setRegistro(x))
+        .catch(() => {})
+    }
+    carrega()
+    const t = setInterval(carrega, 5000)
+    return () => {
+      vivo = false
+      clearInterval(t)
+    }
+  }, [ws, m.id, ligada])
+  const nomeAgente = (id: string | null) => agentes.find((a) => a.id === id)
+  return (
+    <div className="maquina-detalhe">
+      {ligada ? (
+        saude ? (
+          <div className="medidores">
+            <Medidor rotulo="Processador" parte={saude.carga} texto={`${Math.round(saude.carga * 100)}%`} />
+            <Medidor
+              rotulo="Memória"
+              parte={saude.memoriaUsadaMb / saude.memoriaMb}
+              texto={`${(saude.memoriaUsadaMb / 1024).toFixed(1)} de ${(saude.memoriaMb / 1024).toFixed(0)} GB`}
+            />
+            {saude.disco && (
+              <Medidor
+                rotulo="Disco"
+                parte={saude.disco.usadoGb / saude.disco.totalGb}
+                texto={`${saude.disco.usadoGb.toFixed(0)} de ${saude.disco.totalGb.toFixed(0)} GB`}
+              />
+            )}
+            <p className="discreto pequeno">
+              Ligada há {duracaoLonga(saude.ligadaHa)} · {saude.telas}{' '}
+              {saude.telas === 1 ? 'tela aberta' : 'telas abertas'}
+            </p>
+          </div>
+        ) : (
+          <p className="discreto pequeno">Lendo a saúde…</p>
+        )
+      ) : (
+        <p className="discreto pequeno">Desligada: a saúde aparece quando ela ligar.</p>
+      )}
+      <p className="campo-rotulo">O que os agentes fizeram nela</p>
+      {!registro ? (
+        <p className="discreto pequeno">Carregando…</p>
+      ) : registro.ordens.length === 0 ? (
+        <p className="discreto pequeno">Nada desde que o servidor ligou.</p>
+      ) : (
+        <ul className="historico-rotina registro-maquina">
+          {registro.ordens.slice(0, 25).map((o) => {
+            const a = nomeAgente(o.agenteId)
+            return (
+              <li key={`${o.em}-${o.resumo}`}>
+                {a ? (
+                  <Broto cor={a.cor} expressao={a.expressao} tamanho={20} />
+                ) : (
+                  <Icone nome="computador" tamanho={14} />
+                )}
+                <span className="item-textos">
+                  <span className="item-nome">{o.resumo}</span>
+                  <span className={`item-sub ${o.ok ? '' : 'papel-texto-erro'}`}>
+                    {a?.nome ?? 'Sistema'} · {quando(o.em)} ·{' '}
+                    {o.ms < 1000 ? `${o.ms} ms` : `${(o.ms / 1000).toFixed(1)} s`}
+                    {o.ok ? '' : ` · ${o.erro ?? 'falhou'}`}
+                  </span>
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {registro && registro.eventos.length > 0 && (
+        <>
+          <p className="campo-rotulo">Registro</p>
+          <ul className="historico-rotina">
+            {registro.eventos.slice(0, 10).map((e) => (
+              <li key={e.id}>
+                <Icone
+                  nome={
+                    e.tipo === 'maquina.desligou'
+                      ? 'falhou'
+                      : e.tipo === 'maquina.ligou'
+                        ? 'feito'
+                        : 'historico'
+                  }
+                  tamanho={14}
+                />
+                <span className="item-textos">
+                  <span className="item-nome">{e.resumo}</span>
+                  <span className="item-sub">{quando(e.criadoEm)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {msg && <p className="papel-texto-pronto pequeno">{msg}</p>}
+      {pode && (
+        <div className="linha">
+          {ligada && (
+            <Botao
+              pequeno
+              tipo="secundario"
+              icone="reiniciar"
+              onClick={async () => {
+                setMsg('')
+                await api.reiniciaMaquina(ws, m.id).catch(() => {})
+                setMsg('Reiniciando: telas e navegadores fecham e a máquina volta em alguns segundos.')
+              }}
+            >
+              Reiniciar
+            </Botao>
+          )}
+          <span className="espaco" />
+          <Botao
+            pequeno
+            tipo={remover ? 'perigo' : 'fantasma'}
+            icone="lixo"
+            onClick={() => {
+              if (!remover) {
+                setRemover(true)
+                setTimeout(() => setRemover(false), 3000)
+                return
+              }
+              api.apagaMaquina(ws, m.id)
+            }}
+          >
+            {remover ? 'Clique de novo: os agentes ficam sem tela' : 'Remover'}
+          </Botao>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -460,6 +636,8 @@ export function CofreSecao() {
   const [valor, setValor] = useState('')
   const [descricao, setDescricao] = useState('')
   const [quem, setQuem] = useState<string[] | null>(null)
+  const [vence, setVence] = useState('')
+  const [aberto, setAberto] = useState<string | null>(null)
   const [erro, setErro] = useState('')
   const ws = painel?.workspace.id ?? ''
   useEffect(() => {
@@ -486,13 +664,23 @@ export function CofreSecao() {
     setValor('')
     setDescricao('')
     setQuem(null)
+    setVence('')
   }
   const salva = async (e: FormEvent) => {
     e.preventDefault()
     if (!tipo) return
     setErro('')
     try {
-      await api.criaItemCofre(ws, { tipo, nome, site, usuario, valor, descricao, agentes: quem })
+      await api.criaItemCofre(ws, {
+        tipo,
+        nome,
+        site,
+        usuario,
+        valor,
+        descricao,
+        agentes: quem,
+        expiraEm: vence ? new Date(`${vence}T23:59:00`).getTime() : null,
+      })
       limpa()
     } catch (x) {
       setErro((x as Error).message)
@@ -507,44 +695,56 @@ export function CofreSecao() {
     <>
       <header className="ajustes-topo">
         <h2>Cofre</h2>
-        <p className="discreto">
-          Logins e chaves que os agentes usam sem ver: digitam a senha na tela deles ou recebem a chave no
-          terminal. Usar algo do cofre pede o seu ok.
-        </p>
       </header>
+      <p className="discreto pequeno margem-baixo">
+        Os agentes usam sem ver: digitam a senha na tela deles ou recebem a chave no terminal.
+      </p>
       <section className="grupo-ajustes">
         {itens === null ? (
           <p className="discreto">Abrindo…</p>
         ) : itens.length === 0 ? (
           <p className="discreto margem-baixo">O cofre está vazio.</p>
         ) : (
-          <div className="cartao lista-ajustes">
-            {itens.map((it) => (
-              <div key={it.id} className="linha-ajuste">
-                <span className="maquina-icone">
-                  <Icone nome={it.tipo === 'login' ? 'cadeado' : 'chave'} tamanho={17} />
-                </span>
-                <div className="item-textos">
-                  <span className="item-nome">{it.tipo === 'chave' ? <code>{it.nome}</code> : it.nome}</span>
-                  <span className="item-sub">
-                    {it.tipo === 'login' ? `${it.usuario} · ${it.site}` : it.descricao || 'chave'} ·{' '}
-                    {nomeAgentes(it.agentes)}
-                    {it.usadoEm ? ` · usado ${quando(it.usadoEm)}` : ' · nunca usado'}
-                  </span>
-                </div>
-                <span className="valor-escondido">••••••••</span>
-                {pode && (
+          <div className="lista-ajustes">
+            {itens.map((it) => {
+              const vencido = it.expiraEm !== null && it.expiraEm < Date.now()
+              const vencePerto = !vencido && it.expiraEm !== null && it.expiraEm < Date.now() + 7 * 86_400_000
+              return (
+                <div key={it.id} className={`linha-ajuste linha-cofre ${aberto === it.id ? 'aberta' : ''}`}>
                   <button
                     type="button"
-                    className="botao-icone"
-                    aria-label={`Tirar ${it.nome} do cofre`}
-                    onClick={() => api.apagaItemCofre(ws, it.id)}
+                    className="linha-cofre-abre"
+                    aria-expanded={aberto === it.id}
+                    onClick={() => setAberto(aberto === it.id ? null : it.id)}
                   >
-                    <Icone nome="lixo" tamanho={15} />
+                    <span className="maquina-icone">
+                      <Icone nome={it.tipo === 'login' ? 'cadeado' : 'chave'} tamanho={17} />
+                    </span>
+                    <div className="item-textos">
+                      <span className="item-nome">
+                        {it.tipo === 'chave' ? <code>{it.nome}</code> : it.nome}
+                      </span>
+                      <span className="item-sub">
+                        {it.tipo === 'login' ? `${it.usuario} · ${it.site}` : it.descricao || 'chave'} ·{' '}
+                        {nomeAgentes(it.agentes)}
+                        {it.usadoEm ? ` · usado ${quando(it.usadoEm)}` : ' · nunca usado'}
+                      </span>
+                    </div>
+                    {vencido ? (
+                      <Etiqueta papel="erro" icone="aviso">
+                        venceu
+                      </Etiqueta>
+                    ) : vencePerto && it.expiraEm ? (
+                      <Etiqueta papel="atencao">vence {quando(it.expiraEm)}</Etiqueta>
+                    ) : (
+                      <span className="valor-escondido">••••••••</span>
+                    )}
+                    <Icone nome={aberto === it.id ? 'cima' : 'baixo'} tamanho={14} />
                   </button>
-                )}
-              </div>
-            ))}
+                  {aberto === it.id && <DetalheCofre item={it} pode={pode} />}
+                </div>
+              )
+            })}
           </div>
         )}
       </section>
@@ -620,6 +820,10 @@ export function CofreSecao() {
                   />
                 </label>
               </div>
+              <label className="campo-painel campo-vence">
+                <span>Vence em (opcional)</span>
+                <input type="date" value={vence} onChange={(e) => setVence(e.target.value)} />
+              </label>
               <div className="quem-usa">
                 <span className="discreto pequeno">Quem pode usar</span>
                 <button
@@ -671,6 +875,151 @@ export function CofreSecao() {
  * O computador do agente no painel: qual máquina ele usa, a tela ao vivo (assistir ou assumir) e,
  * embaixo, os arquivos.
  */
+/** Um item aberto: quem pode usar, trocar o valor, validade e quem usou. */
+function DetalheCofre({ item: it, pode }: { item: ItemCofre; pode: boolean }) {
+  const ws = useEstado((e) => e.ws) as string
+  const agentes = useEstado((e) => e.painel?.agentes) ?? []
+  const membros = useEstado((e) => e.painel?.membros) ?? []
+  const [novo, setNovo] = useState('')
+  const [historico, setHistorico] = useState<Evento[] | null>(null)
+  const [apagar, setApagar] = useState(false)
+  const [erro, setErro] = useState('')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: recarrega quando o item muda
+  useEffect(() => {
+    api
+      .historicoCofre(ws, it.id)
+      .then(setHistorico)
+      .catch(() => setHistorico([]))
+  }, [ws, it.id, it.atualizadoEm, it.usadoEm])
+  const muda = async (d: Parameters<typeof api.mudaItemCofre>[2]) => {
+    setErro('')
+    try {
+      await api.mudaItemCofre(ws, it.id, d)
+    } catch (x) {
+      setErro((x as Error).message)
+    }
+  }
+  const quem = (e: Evento) =>
+    e.atorTipo === 'agente'
+      ? (agentes.find((a) => a.id === e.atorId)?.nome ?? 'Agente')
+      : (membros.find((m) => m.id === e.atorId)?.nome ?? 'Alguém')
+  const dia = (t: number | null) => {
+    if (!t) return ''
+    const d = new Date(t)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  return (
+    <div className="cofre-detalhe">
+      <div className="quem-usa">
+        <span className="discreto pequeno">Quem pode usar</span>
+        <button
+          type="button"
+          disabled={!pode}
+          className={`pilula ${it.agentes === null ? 'sel' : ''}`}
+          onClick={() => muda({ agentes: null })}
+        >
+          Todos
+        </button>
+        {agentes.map((a) => {
+          const sel = it.agentes?.includes(a.id) ?? false
+          return (
+            <button
+              key={a.id}
+              type="button"
+              disabled={!pode}
+              className={`pilula ${sel ? 'sel' : ''}`}
+              onClick={() => {
+                const atual = it.agentes ?? []
+                const lista = sel ? atual.filter((x) => x !== a.id) : [...atual, a.id]
+                muda({ agentes: lista.length ? lista : null })
+              }}
+            >
+              <Broto cor={a.cor} expressao={a.expressao} tamanho={16} /> {a.nome}
+            </button>
+          )
+        })}
+      </div>
+      {pode && (
+        <div className="linha cofre-campos">
+          <form
+            className="linha"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (!novo) return
+              await muda({ valor: novo })
+              setNovo('')
+            }}
+          >
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={novo}
+              onChange={(e) => setNovo(e.target.value)}
+              placeholder={it.tipo === 'login' ? 'Nova senha' : 'Novo valor'}
+              aria-label={`Novo valor de ${it.nome}`}
+            />
+            <Botao pequeno type="submit" disabled={!novo}>
+              Trocar
+            </Botao>
+          </form>
+          <label className="linha pequeno">
+            Vence em
+            <input
+              type="date"
+              value={dia(it.expiraEm)}
+              onChange={(e) =>
+                muda({ expiraEm: e.target.value ? new Date(`${e.target.value}T23:59:00`).getTime() : null })
+              }
+              aria-label="Data em que vence"
+            />
+          </label>
+        </div>
+      )}
+      {erro && <p className="erro-texto pequeno">{erro}</p>}
+      <p className="campo-rotulo">Histórico</p>
+      {historico === null ? (
+        <p className="discreto pequeno">Carregando…</p>
+      ) : historico.length === 0 ? (
+        <p className="discreto pequeno">Nada registrado ainda.</p>
+      ) : (
+        <ul className="historico-rotina">
+          {historico.slice(0, 12).map((e) => (
+            <li key={e.id}>
+              <Icone nome={e.tipo === 'cofre.usado' ? 'chave' : 'historico'} tamanho={14} />
+              <span className="item-textos">
+                <span className="item-nome">{e.resumo}</span>
+                <span className="item-sub">
+                  {quem(e)} · {quando(e.criadoEm)}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {pode && (
+        <div className="linha">
+          <span className="espaco" />
+          <Botao
+            pequeno
+            tipo={apagar ? 'perigo' : 'fantasma'}
+            icone="lixo"
+            onClick={() => {
+              if (!apagar) {
+                setApagar(true)
+                setTimeout(() => setApagar(false), 3000)
+                return
+              }
+              api.apagaItemCofre(ws, it.id)
+            }}
+          >
+            {apagar ? 'Clique de novo para tirar' : 'Tirar do cofre'}
+          </Botao>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ComputadorDoAgente({ agente }: { agente: Agente }) {
   const painel = useEstado((e) => e.painel)
   const conta = useEstado((e) => e.conta)

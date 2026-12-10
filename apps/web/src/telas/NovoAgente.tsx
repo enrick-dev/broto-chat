@@ -1,4 +1,4 @@
-import { CORES_BROTO, type Provedor } from '@broto/tipos'
+import { type Agente, CORES_BROTO, EXPRESSOES_BROTO, type Provedor } from '@broto/tipos'
 import { type FormEvent, useEffect, useState } from 'react'
 import { api, type Provedores } from '../api'
 import { vai } from '../rota'
@@ -72,7 +72,12 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
   const [cor, setCor] = useState<string>(
     inicial?.cor ?? CORES_BROTO[(painel?.agentes.length ?? 0) % CORES_BROTO.length] ?? 'ouro',
   )
-  const [expressao, setExpressao] = useState('neutre')
+  // a aparência vem sorteada; quem quiser muda em "Aparência"
+  const [expressao, setExpressao] = useState<string>(
+    () => EXPRESSOES_BROTO[Math.floor(Math.random() * 5)] ?? 'neutre',
+  )
+  const [aparencia, setAparencia] = useState(false)
+  const [importado, setImportado] = useState<Partial<Agente> | null>(null)
   const [instrucoes, setInstrucoes] = useState(inicial?.instrucoes ?? '')
   const [provedor, setProvedor] = useState<Provedor>('demo')
   const [modeloIa, setModeloIa] = useState('demo')
@@ -127,6 +132,7 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
     try {
       const m = MODELOS.find((x) => x.id === modelo)
       const r = await api.criaAgente(ws, {
+        ...importado,
         nome,
         funcao,
         cor,
@@ -146,11 +152,55 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
     }
   }
 
+  /** Um agente exportado de outro workspace (.broto.json): preenche tudo e mantém os acessos. */
+  const importa = async (f: File) => {
+    setErro('')
+    try {
+      const d = JSON.parse(await f.text()) as Partial<Agente> & { formato?: string }
+      if (d.formato !== 'broto.chat/agente/1' || typeof d.nome !== 'string')
+        throw new Error('Esse arquivo não é um agente exportado do broto.chat.')
+      setModelo('zero')
+      setNome(usados.has(d.nome.toLowerCase()) ? `${d.nome} 2` : d.nome)
+      setFuncao(d.funcao ?? '')
+      setInstrucoes(d.instrucoes ?? '')
+      if (d.cor && (CORES_BROTO as readonly string[]).includes(d.cor)) setCor(d.cor)
+      if (d.expressao) setExpressao(d.expressao)
+      if (d.provedor && d.modelo) {
+        setProvedor(d.provedor)
+        setModeloIa(d.modelo)
+      }
+      setImportado({
+        ...(d.acessos ? { acessos: d.acessos } : {}),
+        ...(d.esforco ? { esforco: d.esforco } : {}),
+        ...(d.reserva !== undefined ? { reserva: d.reserva } : {}),
+        ...(d.sitesLiberados !== undefined ? { sitesLiberados: d.sitesLiberados } : {}),
+        ...(d.limiteMensal !== undefined ? { limiteMensal: d.limiteMensal } : {}),
+      })
+      reage('previa-novo', 'heureux')
+    } catch (x) {
+      setErro(
+        (x as Error).message.startsWith('Esse') ? (x as Error).message : 'Não deu para ler esse arquivo.',
+      )
+    }
+  }
+
   return (
     <div className="novo-pagina">
       <section className="novo-sugestoes" aria-label="Sugestões">
         <p className="novo-sugestoes-titulo">
           Comece por um pronto <span className="discreto">ou crie do zero aqui embaixo</span>
+          <label className="link-botao pequeno importar-agente">
+            <Icone nome="download" tamanho={13} /> Importar .json
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) importa(f)
+                e.target.value = ''
+              }}
+            />
+          </label>
         </p>
         <div className="sugestoes-trilha">
           {MODELOS.filter((m) => m.id !== 'zero').map((m) => (
@@ -174,37 +224,10 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
           cor={cor}
           expressao={previaExpr ?? expressao}
           agenteId="previa-novo"
-          tamanho={120}
+          tamanho={96}
           seguir
           interativo
           estado={ocupado ? 'pensando' : 'parado'}
-        />
-        <fieldset className="cores-pontos" aria-label="Cor do Broto">
-          {CORES_BROTO.map((c) => (
-            <button
-              key={c}
-              type="button"
-              aria-label={c}
-              aria-pressed={cor === c}
-              className={cor === c ? 'sel' : ''}
-              onClick={() => {
-                setCor(c)
-                reage('previa-novo', 'swirl')
-              }}
-            >
-              <span className={`ponto-cor cor-${c}`} />
-            </button>
-          ))}
-        </fieldset>
-        <EscolheExpressao
-          cor={cor}
-          valor={expressao}
-          colunas={5}
-          previa={setPreviaExpr}
-          muda={(x) => {
-            setExpressao(x)
-            reage('previa-novo', x)
-          }}
         />
         <div className="novo-campos">
           <div className="grade-novo">
@@ -287,6 +310,55 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
               </select>
             )}
           </div>
+          <div className="novo-aparencia">
+            <button
+              type="button"
+              className="linha-modelo novo-aparencia-abre"
+              aria-expanded={aparencia}
+              onClick={() => setAparencia((v) => !v)}
+            >
+              <span>Aparência</span>
+              <span className="espaco" />
+              <Broto cor={cor} expressao={expressao} tamanho={22} />
+              <Icone nome={aparencia ? 'cima' : 'baixo'} tamanho={14} />
+            </button>
+            {aparencia && (
+              <div className="novo-aparencia-corpo">
+                <fieldset className="cores-pontos" aria-label="Cor do Broto">
+                  {CORES_BROTO.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-label={c}
+                      aria-pressed={cor === c}
+                      className={cor === c ? 'sel' : ''}
+                      onClick={() => {
+                        setCor(c)
+                        reage('previa-novo', 'swirl')
+                      }}
+                    >
+                      <span className={`ponto-cor cor-${c}`} />
+                    </button>
+                  ))}
+                </fieldset>
+                <EscolheExpressao
+                  cor={cor}
+                  valor={expressao}
+                  colunas={5}
+                  previa={setPreviaExpr}
+                  muda={(x) => {
+                    setExpressao(x)
+                    reage('previa-novo', x)
+                  }}
+                />
+              </div>
+            )}
+          </div>
+          {importado && (
+            <p className="dica-pista">
+              <Icone nome="download" tamanho={13} /> Importado: instruções, cérebro e acessos vêm do arquivo.
+            </p>
+          )}
           {erro && (
             <p className="erro-texto" role="alert">
               {erro}

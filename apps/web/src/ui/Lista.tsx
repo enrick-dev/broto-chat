@@ -1,7 +1,7 @@
 import type { Agente, Conversa } from '@broto/tipos'
 import { useMemo, useState } from 'react'
 import { api } from '../api'
-import { useEstado } from '../store'
+import { alternaConversa, recarrega, useEstado } from '../store'
 import { Broto } from './Broto'
 import { Icone } from './Icone'
 
@@ -27,7 +27,8 @@ interface Item {
 
 /**
  * A lista de conversas: um item por agente (a conversa direta com ele) e por canal, do mais
- * recente para o mais antigo, com quem precisa de você no topo. Recolhida, mostra só os Brotos.
+ * recente para o mais antigo, com as fixadas no topo. Quem precisa de você ganha um cadeado no
+ * Broto (o número mora no Início). Recolhida, mostra só os Brotos.
  */
 export function ListaLateral({
   compacta,
@@ -45,7 +46,11 @@ export function ListaLateral({
   const painel = useEstado((e) => e.painel)
   const conta = useEstado((e) => e.conta)
   const execucoes = useEstado((e) => e.execucoes)
-  const [filtro, setFiltro] = useState<'todas' | 'naoLidas'>('todas')
+  const prefs = useEstado((e) => e.prefs)
+  const [filtro, setFiltro] = useState<'todas' | 'naoLidas' | 'arquivadas'>('todas')
+  const [menuItem, setMenuItem] = useState<string | null>(null)
+  const [renomeia, setRenomeia] = useState<{ id: string; nome: string } | null>(null)
+  const [apagar, setApagar] = useState<string | null>(null)
   const [busca, setBusca] = useState('')
   const [menu, setMenu] = useState(false)
   const [criaCanal, setCriaCanal] = useState(false)
@@ -71,15 +76,27 @@ export function ListaLateral({
   const eu = conta?.pessoa?.id
 
   const t = busca.trim().toLowerCase()
+  const fixadas = new Set(prefs?.conversas.fixadas ?? [])
+  const silenciadas = new Set(prefs?.conversas.silenciadas ?? [])
+  const arquivadas = new Set(prefs?.conversas.arquivadas ?? [])
   const visiveis = dados.itens.filter((i) => {
-    if (filtro === 'naoLidas' && !(i.conversa?.naoLidas ?? 0) && !dados.pend.has(i.agente?.id ?? ''))
+    const arq = arquivadas.has(i.chave)
+    if (filtro === 'arquivadas' ? !arq : arq) return false
+    if (
+      filtro === 'naoLidas' &&
+      (!(i.conversa?.naoLidas ?? 0) || silenciadas.has(i.chave)) &&
+      !dados.pend.has(i.agente?.id ?? '')
+    )
       return false
     if (!t) return true
     const nome = i.agente ? `${i.agente.nome} ${i.agente.funcao}` : (i.conversa?.nome ?? '')
     return nome.toLowerCase().includes(t)
   })
-  const precisam = visiveis.filter((i) => i.agente && dados.pend.has(i.agente.id))
-  const resto = visiveis.filter((i) => !(i.agente && dados.pend.has(i.agente.id)))
+  // as fixadas no topo, na ordem em que foram fixadas; o resto pelo mais recente
+  const precisam = visiveis
+    .filter((i) => fixadas.has(i.chave))
+    .sort((x, y) => [...fixadas].indexOf(x.chave) - [...fixadas].indexOf(y.chave))
+  const resto = visiveis.filter((i) => !fixadas.has(i.chave))
 
   const abre = async (i: Item) => {
     if (i.conversa) return ir(`/c/${i.conversa.id}`)
@@ -92,6 +109,7 @@ export function ListaLateral({
     const a = i.agente
     const c = i.conversa
     const sel = Boolean(c && c.id === conversaAberta)
+    const mudo = silenciadas.has(i.chave)
     const nao = c?.naoLidas ?? 0
     const pede = a ? dados.pend.get(a.id) : 0
     const trabalho = a
@@ -128,18 +146,24 @@ export function ListaLateral({
             )}
             {pede ? (
               <span className="selo-atencao">{pede}</span>
-            ) : nao ? (
+            ) : nao && !mudo ? (
               <span className="ponto-novo" />
             ) : null}
           </button>
         </li>
       )
+    const aberto = menuItem === i.chave
+    const fecha = () => setMenuItem(null)
     return (
-      <li key={i.chave}>
+      <li key={i.chave} className={`lista-li ${aberto ? 'com-menu' : ''}`}>
         <button
           type="button"
-          className={`lista-item ${sel ? 'sel' : ''} ${nao ? 'nao-lida' : ''}`}
+          className={`lista-item ${sel ? 'sel' : ''} ${nao && !mudo ? 'nao-lida' : ''}`}
           onClick={() => abre(i)}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            setMenuItem(i.chave)
+          }}
         >
           <span className="lista-item-avatar">
             {a ? (
@@ -164,6 +188,9 @@ export function ListaLateral({
                   <Icone nome="estrela" tamanho={11} />
                 </span>
               )}
+              {a?.pausado && <span className="lista-item-pausado">pausado</span>}
+              {fixadas.has(i.chave) && <Icone nome="fixar" tamanho={11} className="lista-item-marca" />}
+              {mudo && <Icone nome="mudo" tamanho={12} className="lista-item-marca" />}
               <span className="espaco" />
               {c?.ultimaEm ? <span className="lista-item-data">{dataCurta(c.ultimaEm)}</span> : null}
             </span>
@@ -171,10 +198,149 @@ export function ListaLateral({
               <span className={`lista-item-previa ${pede ? 'atencao' : trabalho ? 'vivo' : ''}`}>
                 {previa}
               </span>
-              {nao > 0 && <span className="nao-lidas">{nao}</span>}
+              {nao > 0 && <span className={`nao-lidas ${mudo ? 'mudo' : ''}`}>{nao}</span>}
             </span>
           </span>
         </button>
+        <button
+          type="button"
+          className="lista-item-mais"
+          aria-label={`Opções de ${nome}`}
+          aria-expanded={aberto}
+          onClick={() => setMenuItem(aberto ? null : i.chave)}
+        >
+          <Icone nome="pontos" tamanho={15} />
+        </button>
+        {aberto && (
+          <>
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: clicar fora fecha; Esc também */}
+            <div
+              className="fundo-transparente"
+              onClick={fecha}
+              onKeyDown={(e) => e.key === 'Escape' && fecha()}
+            />
+            <div className="menu menu-item-lista">
+              <button
+                type="button"
+                onClick={() => {
+                  fecha()
+                  alternaConversa('fixadas', i.chave)
+                }}
+              >
+                <Icone nome="fixar" tamanho={15} /> {fixadas.has(i.chave) ? 'Desafixar' : 'Fixar no topo'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  fecha()
+                  alternaConversa('silenciadas', i.chave)
+                }}
+              >
+                <Icone nome="mudo" tamanho={15} /> {mudo ? 'Voltar a avisar' : 'Silenciar'}
+              </button>
+              {c && nao > 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    fecha()
+                    await api.lida(ws, c.id).catch(() => {})
+                    recarrega()
+                  }}
+                >
+                  <Icone nome="ok" tamanho={15} /> Marcar como lida
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  fecha()
+                  alternaConversa('arquivadas', i.chave)
+                }}
+              >
+                <Icone nome="arquivo" tamanho={15} /> {arquivadas.has(i.chave) ? 'Desarquivar' : 'Arquivar'}
+              </button>
+              {a && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    fecha()
+                    ir(`/a/${a.id}`)
+                  }}
+                >
+                  <Icone nome="bot" tamanho={15} /> Ver perfil
+                </button>
+              )}
+              {c?.tipo === 'canal' && painel.cargo !== 'membro' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      fecha()
+                      setRenomeia({ id: c.id, nome: c.nome })
+                    }}
+                  >
+                    <Icone nome="lapis" tamanho={15} /> Renomear
+                  </button>
+                  <button
+                    type="button"
+                    className="perigo"
+                    onClick={() => {
+                      fecha()
+                      setApagar(c.id)
+                    }}
+                  >
+                    <Icone nome="lixo" tamanho={15} /> Apagar canal
+                  </button>
+                </>
+              )}
+            </div>
+          </>
+        )}
+        {renomeia && renomeia.id === c?.id && c && (
+          <form
+            className="form-canal"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (!renomeia?.nome.trim()) return
+              await api.mudaConversa(ws, c.id, { nome: renomeia.nome.trim().replace(/^#/, '') })
+              setRenomeia(null)
+              recarrega()
+            }}
+          >
+            <input
+              autoFocus
+              value={renomeia.nome}
+              onChange={(e) => setRenomeia({ id: c.id, nome: e.target.value })}
+              onKeyDown={(e) => e.key === 'Escape' && setRenomeia(null)}
+              onBlur={() => setRenomeia(null)}
+              aria-label="Novo nome do canal"
+            />
+          </form>
+        )}
+        {apagar === c?.id && c && (
+          <div className="confirma-lista" role="alertdialog" aria-label="Apagar o canal">
+            <p>
+              Apagar <strong>#{c.nome}</strong> com todas as mensagens? Não dá para desfazer.
+            </p>
+            <div className="linha">
+              <button type="button" className="botao botao-fantasma botao-p" onClick={() => setApagar(null)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="botao botao-perigo botao-p"
+                onClick={async () => {
+                  await api.apagaConversa(ws, c.id)
+                  setApagar(null)
+                  if (conversaAberta === c.id) ir('')
+                  recarrega()
+                }}
+              >
+                Apagar
+              </button>
+            </div>
+          </div>
+        )}
       </li>
     )
   }
@@ -227,15 +393,6 @@ export function ListaLateral({
                   >
                     <Icone nome="hash" tamanho={15} /> Novo canal
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenu(false)
-                      ir('/loja')
-                    }}
-                  >
-                    <Icone nome="loja" tamanho={15} /> Agentes prontos
-                  </button>
                 </div>
               )}
             </div>
@@ -245,6 +402,7 @@ export function ListaLateral({
               [
                 ['todas', 'Todas'],
                 ['naoLidas', 'Não lidas'],
+                ...(arquivadas.size ? ([['arquivadas', 'Arquivadas']] as const) : []),
               ] as const
             ).map(([k, rotulo]) => (
               <button
@@ -286,15 +444,18 @@ export function ListaLateral({
       <div className="lista-rolagem">
         {precisam.length > 0 && (
           <>
-            {!compacta && <p className="lista-secao">Precisa de você</p>}
             <ul>{precisam.map(linha)}</ul>
-            {!compacta && resto.length > 0 && <hr className="lista-divisa" />}
+            {resto.length > 0 && <hr className="lista-divisa" />}
           </>
         )}
         <ul>{resto.map(linha)}</ul>
         {visiveis.length === 0 && !compacta && (
           <p className="discreto pequeno lista-nada">
-            {filtro === 'naoLidas' ? 'Nada por ler.' : 'Nenhuma conversa com esse nome.'}
+            {filtro === 'naoLidas'
+              ? 'Nada por ler.'
+              : filtro === 'arquivadas'
+                ? 'Nada arquivado.'
+                : 'Nenhuma conversa com esse nome.'}
           </p>
         )}
       </div>

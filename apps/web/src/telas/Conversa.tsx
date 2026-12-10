@@ -44,6 +44,9 @@ export function Conversa({
   const [aprovacoes, setAprovacoes] = useState<Aprovacao[]>([])
   const [digitando, setDigitando] = useState(false)
   const [erro, setErro] = useState('')
+  // buscar nesta conversa: ⌘F abre; Enter vai para a próxima ocorrência
+  const [busca, setBusca] = useState<string | null>(null)
+  const [achado, setAchado] = useState(0)
   const rolagem = useRef<HTMLDivElement>(null)
   const colado = useRef(true)
 
@@ -122,6 +125,33 @@ export function Conversa({
     () => (conversa?.agenteId ? (painel?.agentes.find((a) => a.id === conversa.agenteId) ?? null) : null),
     [conversa, painel],
   )
+
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        setBusca((b) => b ?? '')
+      }
+    }
+    window.addEventListener('keydown', f)
+    return () => window.removeEventListener('keydown', f)
+  }, [])
+  const termo = busca?.trim().toLowerCase() ?? ''
+  const achados = useMemo(
+    () =>
+      termo && mensagens
+        ? mensagens.filter((m) => m.texto.toLowerCase().includes(termo)).map((m) => m.id)
+        : [],
+    [termo, mensagens],
+  )
+  const atual = achados.length
+    ? achados[((achado % achados.length) + achados.length) % achados.length]
+    : undefined
+  useEffect(() => {
+    if (!atual) return
+    colado.current = false
+    document.getElementById(`msg-${atual}`)?.scrollIntoView({ block: 'center' })
+  }, [atual])
   if (erro) return <p className="pagina erro-texto">{erro}</p>
   if (!conversa || !mensagens || !painel) return <div className="carregando" aria-busy="true" />
 
@@ -130,10 +160,85 @@ export function Conversa({
   const comoFiz = painel.workspace.ajustes.comoFizAberto
   const semPedido = !mensagens.some((m) => m.autorTipo === 'pessoa')
   const pensando = agente && (agente.estado === 'pensando' || ativas.some((e) => e.estado === 'na_fila'))
+  // refazer: só na última resposta de agente, e quando ninguém está trabalhando aqui
+  const ultimaDoAgente = ativas.length
+    ? undefined
+    : [...mensagens].reverse().find((m) => m.autorTipo === 'agente')
 
   return (
     <div className="conversa-tela">
       <section className="conversa-coluna">
+        {busca !== null ? (
+          <form
+            className="busca-conversa"
+            onSubmit={(e) => {
+              e.preventDefault()
+              setAchado((n) => n + 1)
+            }}
+          >
+            <Icone nome="busca" tamanho={15} />
+            <input
+              autoFocus
+              value={busca}
+              onChange={(e) => {
+                setBusca(e.target.value)
+                setAchado(0)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setBusca(null)
+                if (e.key === 'Enter' && e.shiftKey) {
+                  e.preventDefault()
+                  setAchado((n) => n - 1)
+                }
+              }}
+              placeholder={`Buscar em ${nomeConversa}`}
+              aria-label="Buscar nesta conversa"
+            />
+            <span className="discreto pequeno">
+              {termo
+                ? achados.length
+                  ? `${achados.indexOf(atual ?? '') + 1} de ${achados.length}`
+                  : 'nada'
+                : ''}
+            </span>
+            <button
+              type="button"
+              className="botao-icone"
+              aria-label="Anterior"
+              disabled={!achados.length}
+              onClick={() => setAchado((n) => n - 1)}
+            >
+              <Icone nome="cima" tamanho={15} />
+            </button>
+            <button
+              type="button"
+              className="botao-icone"
+              aria-label="Próxima"
+              disabled={!achados.length}
+              onClick={() => setAchado((n) => n + 1)}
+            >
+              <Icone nome="baixo" tamanho={15} />
+            </button>
+            <button
+              type="button"
+              className="botao-icone"
+              aria-label="Fechar a busca"
+              onClick={() => setBusca(null)}
+            >
+              <Icone nome="x" tamanho={15} />
+            </button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            className="busca-conversa-abre"
+            aria-label="Buscar nesta conversa (⌘F)"
+            title="Buscar nesta conversa (⌘F)"
+            onClick={() => setBusca('')}
+          >
+            <Icone nome="busca" tamanho={15} />
+          </button>
+        )}
         <div
           className="linha-tempo"
           ref={rolagem}
@@ -202,7 +307,11 @@ export function Conversa({
             const ant = mensagens[i - 1]
             const sep = precisaSeparador(m, ant)
             return (
-              <div key={m.id} className="linha-msg">
+              <div
+                key={m.id}
+                id={`msg-${m.id}`}
+                className={`linha-msg ${achados.includes(m.id) ? 'achada' : ''} ${m.id === atual ? 'achada-atual' : ''}`}
+              >
                 {sep && <Separador em={m.criadoEm} />}
                 <Bolha
                   m={m}
@@ -211,6 +320,8 @@ export function Conversa({
                   agrupada={!sep && junta(m, ant)}
                   comoFizAberto={comoFiz}
                   abreThread={(t) => vai(`/w/${ws}/c/${id}/t/${t}`)}
+                  edita={(mid, t) => api.editaMensagem(ws, mid, t)}
+                  refaz={m.id === ultimaDoAgente?.id ? () => api.refaz(ws, id).catch(() => {}) : undefined}
                 />
               </div>
             )
