@@ -46,3 +46,6 @@ vêm a atualização automática e o fim do aviso do Gatekeeper.
   empacotador.
 - A máquina dos agentes no Mac continua sendo a pasta de trabalho; controlar a tela do Mac é
   outro passo.
+
+Atualização: os modos (neste computador, num servidor, nuvem), o Windows e o Linux, e o
+computador da pessoa como máquina dos agentes estão no [ADR 0024](0024-app-de-computador-modos-e-este-computador.md).
