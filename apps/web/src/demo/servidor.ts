@@ -17,6 +17,7 @@ import {
   type Habilidade,
   type Memoria,
   type Mensagem,
+  montaCaixa,
   type PaginaWiki,
   type Parte,
   type Participante,
@@ -113,6 +114,7 @@ const memorias: Memoria[] = []
 const habilidades: Habilidade[] = []
 const segredos = new Set(['ANTHROPIC_API_KEY'])
 const conexoes: Conexao[] = []
+const caixaEstado = { vistaEm: agora() - 5 * HORA, arquivadas: [] as string[] }
 
 /** Ferramentas de exemplo de cada app (na demonstração não há servidor MCP de verdade). */
 const f = (nome: string, titulo: string, soLeitura: boolean, destrutiva = false): FerramentaApp => ({
@@ -1426,6 +1428,19 @@ function semeia() {
     itens: t.map((x, i) => ({ texto: x, estado: 'feito', em: t0 - atras + i * 4000 })),
   })
   const [marina, caio] = [pessoas[1] as PessoaD, pessoas[2] as PessoaD]
+  // menções a você (aparecem na caixa de entrada)
+  m(
+    produto.id,
+    marina,
+    '@Enrick consegue decidir a cor do botão principal até amanhã? O Teo precisa para fechar o PR.',
+    3 * HORA,
+  )
+  m(
+    produto.id,
+    bia,
+    '@Enrick terminei o teste no iPhone: o composer ainda some atrás do teclado quando a conversa tem thread aberta. Deixei os passos na tarefa #4.',
+    50 * MIN,
+  )
 
   // execuções passadas (para o uso e o histórico)
   const historico = (
@@ -2156,6 +2171,27 @@ function trata(p: Pedido): [number, unknown] {
         return [200, ws]
       }
       return [200, painel()]
+
+    case 'caixa': {
+      if (r3 === 'vista' && m === 'POST') caixaEstado.vistaEm = agora()
+      if (r3 === 'arquiva' && m === 'POST')
+        caixaEstado.arquivadas = [...new Set([...caixaEstado.arquivadas, ...((b.chaves as string[]) ?? [])])]
+      const desde = agora() - 14 * DIA
+      const itens = montaCaixa({
+        pessoa: eu,
+        agentes,
+        conversas,
+        pessoas,
+        aprovacoes,
+        mensagens: mensagens.filter((x) => x.criadoEm >= desde && x.texto.includes('@')),
+        execucoes,
+        entregas,
+        tarefas,
+        paginas,
+        desde,
+      }).filter((i) => i.pendente || !caixaEstado.arquivadas.includes(i.chave))
+      return [200, { itens, vistaEm: caixaEstado.vistaEm }]
+    }
 
     case 'inicio': {
       const inicioDoDia = new Date().setHours(0, 0, 0, 0)

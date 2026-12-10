@@ -1,6 +1,6 @@
 import type { Aprovacao, Aviso, Execucao } from '@broto/tipos'
 import { useSyncExternalStore } from 'react'
-import { api, type Conta, type Painel } from './api'
+import { api, type Caixa, type Conta, type Painel } from './api'
 import { reage } from './ui/Broto'
 
 /**
@@ -14,9 +14,19 @@ export interface Estado {
   execucoes: Record<string, Execucao>
   aberta: string | null
   conexao: 'ligada' | 'caiu' | 'nenhuma'
+  /** caixa de entrada da pessoa: o que aconteceu e pode precisar dela */
+  caixa: Caixa | null
 }
 
-let estado: Estado = { conta: null, ws: null, painel: null, execucoes: {}, aberta: null, conexao: 'nenhuma' }
+let estado: Estado = {
+  conta: null,
+  ws: null,
+  painel: null,
+  execucoes: {},
+  aberta: null,
+  conexao: 'nenhuma',
+  caixa: null,
+}
 const ouvintes = new Set<() => void>()
 const ouvintesAviso = new Set<(a: Aviso) => void>()
 
@@ -82,8 +92,27 @@ function reacoes(a: Aviso) {
   }
 }
 
+/** A caixa é montada no servidor; recarrega um pouco depois de qualquer novidade que entre nela. */
+let relogioCaixa: ReturnType<typeof setTimeout> | undefined
+export function recarregaCaixa(ja = false) {
+  clearTimeout(relogioCaixa)
+  relogioCaixa = setTimeout(
+    () => {
+      const ws = estado.ws
+      if (!ws) return
+      api
+        .caixa(ws)
+        .then((caixa) => estado.ws === ws && muda(() => ({ caixa })))
+        .catch(() => {})
+    },
+    ja ? 0 : 700,
+  )
+}
+const MEXE_NA_CAIXA = new Set(['aprovacao', 'mensagem', 'execucao', 'entrega', 'tarefa', 'pagina'])
+
 function aplica(a: Aviso) {
   reacoes(a)
+  if (MEXE_NA_CAIXA.has(a.tipo) && (a.tipo !== 'execucao' || a.execucao.estado === 'falhou')) recarregaCaixa()
   switch (a.tipo) {
     case 'agente':
       mudaPainel((p) => ({
@@ -159,9 +188,10 @@ let fonte: EventSource | null = null
 export async function abreWorkspace(ws: string) {
   if (estado.ws === ws && estado.painel) return
   fonte?.close()
-  muda(() => ({ ws, painel: null, execucoes: {} }))
+  muda(() => ({ ws, painel: null, execucoes: {}, caixa: null }))
   const [painel, ativas] = await Promise.all([api.painel(ws), api.execucoes(ws, 'na_fila,rodando,esperando')])
   muda(() => ({ painel, execucoes: Object.fromEntries(ativas.map((x) => [x.id, x])) }))
+  recarregaCaixa(true)
   fonte = new EventSource(`/api/w/${ws}/eventos`)
   fonte.addEventListener('aviso', (ev) => aplica(JSON.parse((ev as MessageEvent).data) as Aviso))
   fonte.addEventListener('pronto', () => {

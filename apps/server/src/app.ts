@@ -25,6 +25,7 @@ import {
   GRUPOS_FERRAMENTAS,
   HABILIDADES_PRONTAS,
   type Id,
+  montaCaixa,
   type Pessoa,
   PROVEDORES,
   type Provedor,
@@ -399,6 +400,47 @@ export function criaApp(d: Dependencias) {
         )
         .map(comDescricao),
     })
+  })
+
+  // ---- caixa de entrada
+
+  const caixaDe = (ws: Workspace, p: { id: string; nome: string }) => {
+    const estado = db.estadoCaixa(ws.id, p.id)
+    const desde = Date.now() - 14 * 86_400_000
+    const conversas = db.conversasDe(ws.id, p.id)
+    const minhas = new Set(conversas.map((x) => x.id))
+    const itens = montaCaixa({
+      pessoa: p,
+      agentes: db.agentes(ws.id, true),
+      conversas,
+      pessoas: db.membros(ws.id),
+      aprovacoes: db.aprovacoes(ws.id, 'pendente'),
+      mensagens: db.mensagensComMencao(ws.id, desde).filter((m) => minhas.has(m.conversaId)),
+      execucoes: db.execucoes(ws.id, { estados: ['falhou'], limite: 30 }),
+      entregas: db.entregas(ws.id, 40),
+      tarefas: db.tarefas(ws.id),
+      paginas: db.paginas(ws.id),
+      desde,
+    }).filter((i) => i.pendente || !estado.arquivadas.includes(i.chave))
+    return { itens, vistaEm: estado.vistaEm }
+  }
+
+  w.get('/caixa', (c) => c.json(caixaDe(c.get('workspace'), c.get('pessoa'))))
+
+  w.post('/caixa/vista', (c) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
+    db.mudaCaixa(ws.id, p.id, { vistaEm: Date.now() })
+    return c.json(caixaDe(ws, p))
+  })
+
+  w.post('/caixa/arquiva', async (c) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
+    const b = await corpo(c, z.object({ chaves: z.array(z.string().max(200)).max(200) }))
+    const atual = db.estadoCaixa(ws.id, p.id).arquivadas
+    db.mudaCaixa(ws.id, p.id, { arquivadas: [...new Set([...atual, ...b.chaves])] })
+    return c.json(caixaDe(ws, p))
   })
 
   // ---- agentes

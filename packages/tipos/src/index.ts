@@ -636,3 +636,5 @@ export const HABILIDADES_PRONTAS: Pick<Habilidade, 'nome' | 'titulo' | 'descrica
       '1. Entenda o pedido do cliente.\n2. Escreva um rascunho curto: agradecimento, resposta, próximo passo.\n3. Não envie: deixe o rascunho para a pessoa aprovar.',
   },
 ]
+
+export * from './caixa'

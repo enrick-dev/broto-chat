@@ -11,3 +11,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0005](0005-motor-de-agentes.md) | Motor de agentes: execuções, ferramentas, aprovações e rotinas |
 | [0006](0006-memoria-habilidades-gatilhos.md) | Memória, habilidades, cérebro de reserva e gatilhos por webhook |
 | [0007](0007-apps-por-mcp.md) | Conexões com apps pelo MCP |
+| [0008](0008-wiki-caixa-e-broto-vivo.md) | Wiki do time, caixa de entrada e o Broto com personalidade |

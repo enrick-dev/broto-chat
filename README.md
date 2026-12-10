@@ -15,6 +15,11 @@ como companheiro que mostra, sem texto, o que cada agente está fazendo.
   reserva, que entra quando o principal falha.
 - **Memória e habilidades:** cada agente guarda o que você pede para lembrar (e você edita ou
   apaga); habilidades são passos salvos que qualquer um chama com `/nome` ou usa numa rotina.
+- **Wiki do time:** páginas que pessoas e agentes leem e escrevem; os agentes consultam antes de
+  perguntar e documentam quando você pede.
+- **Caixa de entrada:** aprovações, revisões, @menções, entregas e falhas num lugar só, com
+  aprovar ali mesmo.
+- **Broto vivo:** cada agente tem cor e personalidade; os Brotos reagem ao que acontece e a você.
 - **Agente principal:** responde no Início e resume o que o time fez ("o que há de novo?").
 - **Gatilhos:** rotinas rodam num horário ou quando alguém chama o endereço delas (webhook).
 - **Apps:** GitHub, Slack, Notion, Linear, Jira e Confluence, Asana, Sentry e qualquer servidor
