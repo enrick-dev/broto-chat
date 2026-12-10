@@ -147,7 +147,6 @@ describe('segredos no endereço e nos cabeçalhos', () => {
 describe('lacunas da revisão #29 (viram teste quando a correção entrar)', () => {
   test.todo('muitas senhas erradas seguidas para o mesmo e-mail/IP → 429 com Retry-After', () => {})
   test.todo('código TOTP errado várias vezes bloqueia a conta por um tempo', () => {})
-  test.todo('cadastro sem convite pode ser desligado (CADASTRO_ABERTO=false) quando exposto à internet', () => {})
   test.todo('respostas levam X-Content-Type-Options, X-Frame-Options/CSP frame-ancestors e HSTS', () => {})
   test.todo('corpo maior que o limite é recusado com 413 (gatilho, API)', () => {})
   test.todo('WebSocket das telas confere o Origin', () => {})
