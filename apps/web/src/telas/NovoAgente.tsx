@@ -206,7 +206,7 @@ export function NovoAgente({
                   cor={cor}
                   expressao={expressao}
                   agenteId="previa-novo"
-                  tamanho={150}
+                  tamanho={190}
                   seguir
                   interativo
                   estado={ocupado ? 'pensando' : 'parado'}

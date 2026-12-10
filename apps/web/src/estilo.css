@@ -2076,7 +2076,7 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 150px;
+  height: 184px;
   border: 0;
   cursor: pointer;
   background:
@@ -2205,7 +2205,7 @@ kbd {
 }
 .time-membro {
   flex: none;
-  width: 92px;
+  width: 108px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2222,8 +2222,8 @@ kbd {
 }
 .time-broto {
   position: relative;
-  width: 60px;
-  height: 60px;
+  width: 78px;
+  height: 78px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2375,7 +2375,7 @@ kbd {
   margin-top: auto;
 }
 .loja-palco {
-  height: 96px;
+  height: 124px;
   border-radius: 12px;
   display: flex;
   align-items: center;

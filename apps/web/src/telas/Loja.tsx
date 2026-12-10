@@ -38,7 +38,7 @@ export function Loja({ novoAgente }: { novoAgente: (modelo: string) => void }) {
             return (
               <article key={m.id} className="loja-cartao" style={{ '--cor-agente': COR_HEX[m.cor] } as never}>
                 <div className="loja-palco">
-                  <Broto cor={m.cor} tamanho={64} interativo />
+                  <Broto cor={m.cor} tamanho={90} interativo />
                 </div>
                 <div className="loja-textos">
                   <div className="linha">

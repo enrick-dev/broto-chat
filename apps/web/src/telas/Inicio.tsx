@@ -155,7 +155,7 @@ export function Inicio({ novoAgente }: { novoAgente: () => void }) {
                   estado={a.estado}
                   expressao={a.expressao}
                   agenteId={a.id}
-                  tamanho={52}
+                  tamanho={70}
                   interativo
                 />
                 {pend && <span className="time-alerta" />}

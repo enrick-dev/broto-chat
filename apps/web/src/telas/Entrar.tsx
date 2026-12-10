@@ -53,7 +53,7 @@ export function Entrar({ primeiroAcesso }: { primeiroAcesso: boolean }) {
       <div className="entrar-marca">
         <Broto
           cor="ouro"
-          tamanho={160}
+          tamanho={210}
           estado={ocupado ? 'pensando' : 'parado'}
           seguir={!foco}
           interativo

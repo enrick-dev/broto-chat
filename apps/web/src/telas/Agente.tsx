@@ -88,7 +88,7 @@ export function Agente({ id, aba }: { id: string; aba: string }) {
           estado={agente.estado}
           expressao={agente.expressao}
           agenteId={agente.id}
-          tamanho={76}
+          tamanho={112}
           seguir
           interativo
         />

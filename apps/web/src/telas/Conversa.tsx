@@ -107,7 +107,7 @@ export function Conversa({ id, thread }: { id: string; thread: string | null }) 
             <Broto
               cor={agente.cor}
               estado={agente.estado}
-              tamanho={32}
+              tamanho={42}
               agenteId={agente.id}
               interativo
               // enquanto você escreve, ele olha para o campo e presta atenção
@@ -155,7 +155,7 @@ export function Conversa({ id, thread }: { id: string; thread: string | null }) 
                   <Broto
                     cor={agente.cor}
                     estado="parado"
-                    tamanho={96}
+                    tamanho={140}
                     seguir={!digitando}
                     interativo
                     agenteId={agente.id}
@@ -197,7 +197,7 @@ export function Conversa({ id, thread }: { id: string; thread: string | null }) 
           })}
           {agente && (agente.estado === 'pensando' || ativas.some((e) => e.estado === 'na_fila')) && (
             <output className="digitando-agente" aria-label={`${agente.nome} está pensando`}>
-              <Broto cor={agente.cor} estado="pensando" tamanho={30} />
+              <Broto cor={agente.cor} estado="pensando" tamanho={44} />
               <span className="balao balao-pontos">
                 <i />
                 <i />
@@ -240,7 +240,7 @@ export function Conversa({ id, thread }: { id: string; thread: string | null }) 
               const passo = e.passos.at(-1)
               return (
                 <div key={e.id} className="linha">
-                  {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={20} />}
+                  {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={26} />}
                   <span>
                     <strong>{a?.nome}</strong>{' '}
                     {e.estado === 'na_fila'
@@ -464,7 +464,7 @@ function PainelAgente({ agenteId }: { agenteId: string }) {
             estado={agente.estado}
             expressao={agente.expressao}
             agenteId={agente.id}
-            tamanho={88}
+            tamanho={112}
             seguir
             interativo
           />
