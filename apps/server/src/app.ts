@@ -103,6 +103,7 @@ import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem
 import { rotasSso, SEGREDO_SSO, workspacesDoDominio } from './rotasSso'
 import { hashTokenScim, novoTokenScim, rotasScim } from './scim'
 import { descobre } from './sso'
+import { urlInsegura } from './urlSegura'
 
 type Vars = { pessoa: Pessoa; workspace: Workspace; cargo: string }
 
@@ -727,7 +728,8 @@ export function criaApp(d: Dependencias) {
     const token = novoTokenPessoal()
     // tokens não vencem sozinhos: valem até a pessoa apagar
     db.criaSessao(hashDoToken(token), p.id, 100 * 365 * 86_400_000, 'token', b.nome)
-    return c.json({ token }, 201)
+    // em HTTP fora da máquina e da tailnet o token trafega em claro: a tela avisa e pede HTTPS
+    return c.json({ token, urlInsegura: urlInsegura(cfg.PUBLIC_URL) }, 201)
   })
 
   app.post('/api/conta/dois-fatores/iniciar', (c) => {
