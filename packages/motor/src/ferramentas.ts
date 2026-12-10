@@ -121,6 +121,7 @@ export const FERRAMENTAS: Ferramenta[] = [
       })
       const inicio = (await readFile(alvo, 'utf8').catch(() => '')).replace(/\s+/g, ' ').slice(0, 140)
       ctx.partes.push({ tipo: 'entrega', entregaId: e.id, titulo: e.titulo, formato, resumo: inicio })
+      ctx.avisa({ tipo: 'entrega', entrega: e })
       return `Entrega criada: ${e.titulo}.`
     },
   },
@@ -292,6 +293,91 @@ export const FERRAMENTAS: Ferramenta[] = [
     },
   },
 ]
+
+/** Nome de habilidade como vai depois da barra: minúsculas, sem acento, com hífens. */
+export const nomeDeHabilidade = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/^\/+/, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40)
+
+FERRAMENTAS.push(
+  {
+    nome: 'memorizar',
+    grupo: 'memoria',
+    nivel: 'escrever',
+    descricao:
+      'Guarda algo para lembrar nas próximas conversas: uma preferência, um fato sobre o trabalho ou um jeito de fazer. Use quando a pessoa pedir para lembrar, ou quando ela corrigir você de um jeito que vale para sempre. Uma frase curta.',
+    parametros: obj({ texto: str('o que lembrar, numa frase') }, ['texto']),
+    risco: () => 'baixo',
+    titulo: () => 'Guardar na memória',
+    async executa(ctx, a) {
+      const t = texto(a.texto).trim().slice(0, 500)
+      if (!t) throw new Error('nada para guardar')
+      const m = ctx.db.criaMemoria({
+        workspaceId: ctx.agente.workspaceId,
+        agenteId: ctx.agente.id,
+        texto: t,
+        origem: 'agente',
+      })
+      ctx.avisa({ tipo: 'memoria', memoria: m })
+      ctx.partes.push({ tipo: 'memoria', memoriaId: m.id, texto: m.texto })
+      return 'Guardado.'
+    },
+  },
+  {
+    nome: 'usar_habilidade',
+    grupo: 'memoria',
+    nivel: 'ler',
+    descricao: 'Lê os passos de uma habilidade salva do time, para seguir à risca.',
+    parametros: obj({ nome: str('nome da habilidade, sem a barra') }, ['nome']),
+    risco: () => 'baixo',
+    titulo: (a) => `Seguir /${nomeDeHabilidade(texto(a.nome))}`,
+    async executa(ctx, a) {
+      const h = ctx.db.habilidadePorNome(ctx.agente.workspaceId, nomeDeHabilidade(texto(a.nome)))
+      if (!h || (h.agenteId && h.agenteId !== ctx.agente.id)) throw new Error('habilidade não encontrada')
+      ctx.db.usaHabilidade(h.id)
+      return `${h.titulo}\n\n${h.instrucao}`
+    },
+  },
+  {
+    nome: 'salvar_habilidade',
+    grupo: 'memoria',
+    nivel: 'escrever',
+    descricao:
+      'Salva um jeito de fazer como habilidade do time, para repetir depois com /nome ou numa rotina. Use quando a pessoa ensinar um passo a passo e pedir para guardar.',
+    parametros: obj(
+      {
+        nome: str('nome curto, vira /nome'),
+        titulo: str('título legível'),
+        instrucao: str('os passos, claros o bastante para outro agente seguir'),
+      },
+      ['nome', 'titulo', 'instrucao'],
+    ),
+    risco: () => 'baixo',
+    titulo: (a) => `Salvar a habilidade /${nomeDeHabilidade(texto(a.nome))}`,
+    async executa(ctx, a) {
+      const nome = nomeDeHabilidade(texto(a.nome))
+      if (!nome) throw new Error('nome inválido')
+      const existe = ctx.db.habilidadePorNome(ctx.agente.workspaceId, nome)
+      const h = existe
+        ? ctx.db.atualizaHabilidade(existe.id, { titulo: texto(a.titulo), instrucao: texto(a.instrucao) })
+        : ctx.db.criaHabilidade({
+            workspaceId: ctx.agente.workspaceId,
+            nome,
+            titulo: texto(a.titulo, nome),
+            instrucao: texto(a.instrucao),
+            descricao: `Ensinada a ${ctx.agente.nome}`,
+          })
+      if (h) ctx.avisa({ tipo: 'habilidade', habilidade: h })
+      return `Habilidade /${nome} ${existe ? 'atualizada' : 'salva'}.`
+    },
+  },
+)
 
 export const ferramenta = (nome: string) => FERRAMENTAS.find((f) => f.nome === nome)
 

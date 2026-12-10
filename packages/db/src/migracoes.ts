@@ -182,4 +182,34 @@ export const MIGRACOES: string[] = [
   );
   CREATE INDEX eventos_ws ON eventos(workspace_id, criado_em);
   `,
+  `
+  ALTER TABLE agentes ADD COLUMN reserva TEXT;
+  ALTER TABLE entregas ADD COLUMN fixada INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE rotinas ADD COLUMN gatilho TEXT NOT NULL DEFAULT 'agenda';
+  ALTER TABLE rotinas ADD COLUMN token TEXT;
+  CREATE UNIQUE INDEX rotinas_token ON rotinas(token) WHERE token IS NOT NULL;
+  CREATE TABLE memorias (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    agente_id TEXT NOT NULL REFERENCES agentes(id) ON DELETE CASCADE,
+    texto TEXT NOT NULL,
+    origem TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'ativa',
+    criado_em INTEGER NOT NULL
+  );
+  CREATE INDEX memorias_agente ON memorias(agente_id, estado);
+  CREATE TABLE habilidades (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    agente_id TEXT REFERENCES agentes(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    descricao TEXT NOT NULL DEFAULT '',
+    instrucao TEXT NOT NULL,
+    usos INTEGER NOT NULL DEFAULT 0,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL,
+    UNIQUE (workspace_id, nome)
+  );
+  `,
 ]

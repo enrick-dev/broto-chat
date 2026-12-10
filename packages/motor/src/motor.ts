@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import type { Banco } from '@broto/db'
-import type { Agente, Aviso, Conversa, Execucao, Id, Parte, Passo, Workspace } from '@broto/tipos'
+import type { Agente, Aviso, Conversa, Execucao, Id, Parte, Passo, Rotina, Workspace } from '@broto/tipos'
 import { proxima } from './cron'
 import { type Contexto, disponiveis, ferramenta, pastaDoAgente, precisaAprovacao } from './ferramentas'
 import type { Chamada, Provedor, Resultado, Turno } from './historico'
@@ -177,9 +177,57 @@ export class Motor {
       'Ações arriscadas (rodar comandos, enviar dados) podem pedir o ok de uma pessoa; isso é normal, apenas siga.',
       outros ? `Colegas que você pode chamar: ${outros}.` : '',
       agente.instrucoes ? `\nInstruções de quem cuida de você:\n${agente.instrucoes}` : '',
+      this.memoriaDe(agente),
+      this.habilidadesDe(agente),
+      ws.ajustes.principalId === agente.id ? this.novidades(ws, agente) : '',
     ]
       .filter(Boolean)
       .join('\n')
+  }
+
+  private memoriaDe(agente: Agente) {
+    if ((agente.acessos.memoria ?? 'nenhum') === 'nenhum') return ''
+    const ms = this.db.memorias(agente.id, 'ativa').slice(-50)
+    const regra =
+      'Quando a pessoa pedir para lembrar algo, ou corrigir você de um jeito que vale para sempre, use a ferramenta memorizar.'
+    if (!ms.length) return `\n${regra}`
+    return `\nO que você já sabe (sua memória):\n${ms.map((m) => `- ${m.texto}`).join('\n')}\n${regra}`
+  }
+
+  private habilidadesDe(agente: Agente) {
+    if ((agente.acessos.memoria ?? 'nenhum') === 'nenhum') return ''
+    const hs = this.db
+      .habilidades(agente.workspaceId)
+      .filter((h) => !h.agenteId || h.agenteId === agente.id)
+      .slice(0, 30)
+    if (!hs.length) return ''
+    return `\nHabilidades do time (siga os passos com usar_habilidade quando o pedido combinar):\n${hs
+      .map((h) => `- /${h.nome}: ${h.titulo}${h.descricao ? ` (${h.descricao})` : ''}`)
+      .join('\n')}`
+  }
+
+  /** Para o agente principal: o que o time fez nas últimas 24 h, para responder "o que há de novo". */
+  private novidades(ws: Workspace, agente: Agente) {
+    const desde = agora() - 86_400_000
+    const nome = (id: Id) => this.db.agente(id)?.nome ?? '?'
+    const execs = this.db
+      .execucoes(ws.id, { limite: 40 })
+      .filter((x) => x.criadoEm >= desde && x.agenteId !== agente.id)
+      .map((x) => `- ${nome(x.agenteId)}: ${x.titulo} (${x.estado})`)
+    const aps = this.db
+      .aprovacoes(ws.id, 'pendente')
+      .map((a) => `- ${nome(a.agenteId)} espera ok: ${a.titulo}`)
+    const ents = this.db
+      .entregas(ws.id, 10)
+      .filter((x) => x.criadoEm >= desde)
+      .map((x) => `- ${nome(x.agenteId)} entregou ${x.titulo}`)
+    const linhas = [...aps, ...execs.slice(0, 20), ...ents]
+    return [
+      '\nVocê é o agente principal do time: quando perguntarem "o que há de novo", resuma o que os colegas fizeram, começando pelo que precisa da pessoa.',
+      linhas.length
+        ? `Últimas 24 horas:\n${linhas.join('\n')}`
+        : 'Nas últimas 24 horas os colegas não trabalharam.',
+    ].join('\n')
   }
 
   private primeiroTurno(e: Execucao): Turno {
@@ -285,7 +333,23 @@ export class Motor {
         }
       }
 
-      const provedor = this.provedor(agente)
+      // cérebro principal; se ele falhar e houver reserva, troca uma vez
+      let cerebro: Agente = agente
+      let provedor: Provedor
+      let trocou = false
+      const trocaParaReserva = (erro: Error) => {
+        if (trocou || !agente.reserva) throw erro
+        trocou = true
+        cerebro = { ...agente, provedor: agente.reserva.provedor, modelo: agente.reserva.modelo }
+        provedor = this.provedor(cerebro)
+        passo(`Troquei para o cérebro de reserva (${cerebro.modelo}): ${erro.message.slice(0, 80)}`, 'feito')
+      }
+      try {
+        provedor = this.provedor(agente)
+      } catch (erro) {
+        trocaParaReserva(erro as Error)
+        provedor = this.provedor(cerebro)
+      }
       const ferramentas = disponiveis(agente.acessos).map(({ nome, descricao, parametros }) => ({
         nome,
         descricao,
@@ -295,15 +359,24 @@ export class Motor {
 
       for (let volta = 0; volta < (this.o.maxVoltas ?? 12); volta++) {
         if (sinal?.aborted) return
-        const r = await provedor.responde({
-          sistema: this.sistema(agente, ws),
-          turnos: historico,
-          ferramentas,
-          modelo: agente.modelo,
-          esforco: agente.esforco,
-          pasta,
-          ...(sinal ? { sinal } : {}),
-        })
+        const pedido = () =>
+          provedor.responde({
+            sistema: this.sistema(agente, ws),
+            turnos: historico,
+            ferramentas,
+            modelo: cerebro.modelo,
+            esforco: agente.esforco,
+            pasta,
+            ...(sinal ? { sinal } : {}),
+          })
+        let r: Awaited<ReturnType<Provedor['responde']>>
+        try {
+          r = await pedido()
+        } catch (erro) {
+          if (sinal?.aborted) return
+          trocaParaReserva(erro as Error)
+          r = await pedido()
+        }
         if (sinal?.aborted) return
         historico.push({ papel: 'assistente', texto: r.texto, chamadas: r.chamadas })
         salva({ tokens: r.uso })
@@ -424,6 +497,27 @@ export class Motor {
     )
     this.avisa(workspaceId, { tipo: 'conversa', conversa: nova })
     return nova
+  }
+
+  /** Dispara uma rotina agora (webhook ou "rodar agora"), com um texto extra opcional. */
+  disparaRotina(r: Rotina, extra = '') {
+    const agente = this.db.agente(r.agenteId)
+    const ws = this.db.workspace(r.workspaceId)
+    if (!agente || !ws || agente.arquivado) return null
+    let conversaId = r.conversaId
+    if (!conversaId && agente.responsavelId) conversaId = this.direta(ws.id, agente.responsavelId, agente).id
+    const e = this.db.criaExecucao({
+      workspaceId: ws.id,
+      agenteId: agente.id,
+      conversaId,
+      rotinaId: r.id,
+      pedido: extra ? `${r.instrucao}\n\nDados recebidos:\n${extra.slice(0, 8000)}` : r.instrucao,
+      titulo: r.nome,
+    })
+    const atual = this.db.atualizaRotina(r.id, { ultimaEm: agora(), ultimoEstado: 'na_fila' })
+    if (atual) this.avisa(ws.id, { tipo: 'rotina', rotina: atual })
+    this.enfileira(e)
+    return e
   }
 
   /** Dispara as rotinas vencidas. */

@@ -29,6 +29,8 @@ export interface AjustesWorkspace {
   /** "Como fiz" já aberto nas mensagens */
   comoFizAberto: boolean
   fuso: string
+  /** o agente principal: responde no Início e resume o que os outros fizeram */
+  principalId: Id | null
 }
 
 export const AJUSTES_PADRAO: AjustesWorkspace = {
@@ -36,6 +38,7 @@ export const AJUSTES_PADRAO: AjustesWorkspace = {
   linguagem: 'simples',
   comoFizAberto: false,
   fuso: 'America/Sao_Paulo',
+  principalId: null,
 }
 
 /** Estado de um agente: é o estado que o Broto anima. */
@@ -89,6 +92,8 @@ export interface Agente {
   provedor: Provedor
   modelo: string
   esforco: Esforco
+  /** cérebro de reserva: entra quando o principal falha (sem chave, fora do ar) */
+  reserva: { provedor: Provedor; modelo: string } | null
   /** acesso por grupo de ferramentas (arquivos, comandos, web, tarefas…) */
   acessos: Record<string, Acesso>
   /** ferramentas que nunca pedem aprovação para este agente */
@@ -128,6 +133,7 @@ export type Parte =
   | { tipo: 'aprovacao'; aprovacaoId: Id }
   | { tipo: 'mudanca'; titulo: string; antes: string; depois: string; motivo: string; desfeita?: boolean }
   | { tipo: 'erro'; texto: string }
+  | { tipo: 'memoria'; memoriaId: Id; texto: string }
 
 export interface Passo {
   texto: string
@@ -217,6 +223,10 @@ export interface Rotina {
   proximaEm: number | null
   ultimaEm: number | null
   ultimoEstado: EstadoExecucao | null
+  /** agenda (cron ou uma vez) ou webhook (um POST no endereço da rotina) */
+  gatilho: 'agenda' | 'webhook'
+  /** segredo do endereço do webhook */
+  token: string | null
   criadoEm: number
 }
 
@@ -229,7 +239,38 @@ export interface Entrega {
   formato: string
   caminho: string
   tamanho: number
+  /** fixada na biblioteca */
+  fixada: boolean
   criadoEm: number
+}
+
+/** Algo que o agente guarda entre conversas: uma preferência, um fato, um jeito de fazer. */
+export interface Memoria {
+  id: Id
+  workspaceId: Id
+  agenteId: Id
+  texto: string
+  /** quem escreveu: o próprio agente (aprendeu) ou uma pessoa */
+  origem: 'agente' | 'pessoa'
+  /** sugerida: o agente quer lembrar, mas espera alguém revisar */
+  estado: 'ativa' | 'sugerida'
+  criadoEm: number
+}
+
+/** Um jeito de fazer salvo, chamado com /nome na conversa ou por uma rotina. */
+export interface Habilidade {
+  id: Id
+  workspaceId: Id
+  /** só para este agente; null vale para todos */
+  agenteId: Id | null
+  /** o que vem depois da barra: /resumo-semanal */
+  nome: string
+  titulo: string
+  descricao: string
+  instrucao: string
+  usos: number
+  criadoEm: number
+  atualizadoEm: number
 }
 
 export interface Evento {
@@ -253,6 +294,27 @@ export type Aviso =
   | { tipo: 'tarefa'; tarefa: Tarefa }
   | { tipo: 'rotina'; rotina: Rotina }
   | { tipo: 'conversa'; conversa: Conversa }
+  | { tipo: 'memoria'; memoria: Memoria; removida?: boolean }
+  | { tipo: 'habilidade'; habilidade: Habilidade; removida?: boolean }
+  | { tipo: 'entrega'; entrega: Entrega }
+
+/**
+ * Preço de tabela por milhão de tokens (entrada, saída), em dólares, da página de preços da
+ * Anthropic em dez/2026. Haiku usa a faixa de até 100 mil tokens. Modelos locais custam zero;
+ * modelos sem preço aqui aparecem só em tokens.
+ */
+export const PRECOS: Record<string, [number, number]> = {
+  'claude-opus-5-5': [4, 20],
+  'claude-sonnet-5-5': [2, 10],
+  'claude-haiku-5-5': [0.1, 0.5],
+}
+
+/** Custo em dólares, ou null quando o modelo não tem preço conhecido. */
+export function custo(provedor: Provedor, modelo: string, entrada: number, saida: number): number | null {
+  if (provedor === 'ollama' || provedor === 'demo') return 0
+  const p = PRECOS[modelo]
+  return p ? (entrada * p[0] + saida * p[1]) / 1_000_000 : null
+}
 
 /** Grupos de ferramentas e o acesso padrão de um agente novo. */
 export const GRUPOS_FERRAMENTAS: { id: string; nome: string; descricao: string; padrao: Acesso }[] = [
@@ -271,6 +333,12 @@ export const GRUPOS_FERRAMENTAS: { id: string; nome: string; descricao: string; 
     padrao: 'escrever',
   },
   {
+    id: 'memoria',
+    nome: 'Memória',
+    descricao: 'Lembrar preferências e fatos entre conversas',
+    padrao: 'escrever',
+  },
+  {
     id: 'conversas',
     nome: 'Conversas',
     descricao: 'Escrever em canais e chamar outros agentes',
@@ -285,3 +353,49 @@ export const ACESSOS_PADRAO: Record<string, Acesso> = Object.fromEntries(
 /** Cores do Broto que um agente pode ter (nomes do motor do mascote). */
 export const CORES_BROTO = ['ouro', 'orange', 'rose', 'violet', 'bleu', 'turquoise', 'vert', 'ambre'] as const
 export type CorBroto = (typeof CORES_BROTO)[number]
+
+/** Habilidades prontas: as três primeiras entram em todo workspace novo; as outras ficam na Loja. */
+export const HABILIDADES_PRONTAS: Pick<Habilidade, 'nome' | 'titulo' | 'descricao' | 'instrucao'>[] = [
+  {
+    nome: 'o-que-ha-de-novo',
+    titulo: 'O que há de novo',
+    descricao: 'Resumo do que o time fez nas últimas 24 horas',
+    instrucao:
+      '1. Comece pelo que espera a pessoa (aprovações, perguntas).\n2. Depois, o que cada agente terminou, em uma linha cada.\n3. Termine com o que está em andamento e quando deve acabar.',
+  },
+  {
+    nome: 'ata',
+    titulo: 'Ata de reunião',
+    descricao: 'Decisões, responsáveis e próximos passos',
+    instrucao:
+      '1. Leia a conversa ou as notas indicadas.\n2. Escreva ata.md com: Decisões, Responsáveis (quem faz o quê até quando) e Pendências.\n3. Entregue o arquivo.',
+  },
+  {
+    nome: 'plano-da-semana',
+    titulo: 'Plano da semana',
+    descricao: 'Organiza as tarefas abertas em dias',
+    instrucao:
+      '1. Veja as tarefas a fazer e em andamento.\n2. Distribua de segunda a sexta, no máximo 3 por dia, o mais importante primeiro.\n3. Escreva plano-da-semana.md e entregue.',
+  },
+  {
+    nome: 'revisar-texto',
+    titulo: 'Revisar texto',
+    descricao: 'Corrige, encurta e mantém o tom',
+    instrucao:
+      '1. Corrija ortografia e gramática.\n2. Corte o que repete; frases curtas.\n3. Mantenha o tom de quem escreveu.\n4. Devolva o texto revisado e, embaixo, a lista do que mudou.',
+  },
+  {
+    nome: 'pesquisa-rapida',
+    titulo: 'Pesquisa rápida',
+    descricao: 'Três a cinco fontes, com links, fato separado de opinião',
+    instrucao:
+      '1. Busque de 3 a 5 fontes recentes.\n2. Para cada uma: o que diz, em uma linha, e o link.\n3. Separe fatos de opiniões.\n4. Termine com a conclusão em duas frases.',
+  },
+  {
+    nome: 'responder-cliente',
+    titulo: 'Responder cliente',
+    descricao: 'Rascunho de resposta educada e direta',
+    instrucao:
+      '1. Entenda o pedido do cliente.\n2. Escreva um rascunho curto: agradecimento, resposta, próximo passo.\n3. Não envie: deixe o rascunho para a pessoa aprovar.',
+  },
+]

@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises'
 import type { Config } from '@broto/config'
 import type { Banco } from '@broto/db'
-import { dentro, descreve, Motor, pastaDoAgente, proxima, valida } from '@broto/motor'
+import { dentro, descreve, Motor, nomeDeHabilidade, pastaDoAgente, proxima, valida } from '@broto/motor'
 import {
   type Agente,
   type Aviso,
   CORES_BROTO,
   GRUPOS_FERRAMENTAS,
+  HABILIDADES_PRONTAS,
   type Id,
   type Pessoa,
   PROVEDORES,
@@ -54,6 +55,19 @@ class ErroPedido extends Error {
 }
 
 const nome = z.string().trim().min(1).max(80)
+
+const comDescricao = <T extends { quando: string; gatilho?: string }>(r: T) => ({
+  ...r,
+  descricao:
+    r.gatilho === 'webhook'
+      ? 'quando chamarem o endereço'
+      : r.quando === 'uma vez'
+        ? 'uma vez'
+        : descreve(r.quando),
+})
+
+/** Segredo do endereço de um webhook: 24 bytes aleatórios em base64url. */
+const tokenDeGatilho = () => Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('base64url')
 const esquemaAgente = z.object({
   nome,
   funcao: z.string().trim().max(120).default(''),
@@ -63,6 +77,13 @@ const esquemaAgente = z.object({
   modelo: z.string().trim().min(1).max(120).default('demo'),
   esforco: z.enum(['baixo', 'medio', 'alto']).default('medio'),
   acessos: z.record(z.string(), z.enum(['nenhum', 'ler', 'escrever'])).optional(),
+  reserva: z
+    .object({
+      provedor: z.enum(['demo', 'anthropic', 'openai', 'ollama', 'claude-code']),
+      modelo: z.string().trim().min(1).max(120),
+    })
+    .nullable()
+    .optional(),
 })
 
 /**
@@ -142,6 +163,8 @@ export function criaApp(d: Dependencias) {
       modelo,
       responsavelId: p.id,
     })
+    db.atualizaWorkspace(w.id, { ajustes: { principalId: lia.id } })
+    for (const h of HABILIDADES_PRONTAS.slice(0, 3)) db.criaHabilidade({ workspaceId: w.id, ...h })
     const dm = motor.direta(w.id, p.id, lia)
     db.criaMensagem({
       conversaId: dm.id,
@@ -198,6 +221,25 @@ export function criaApp(d: Dependencias) {
     return c.json({ pessoa: p, workspaces: db.workspacesDe(p.id) })
   })
 
+  // ---- gatilho de rotina por webhook: público, protegido pelo segredo do endereço
+
+  app.post('/api/gatilho/:token', async (c) => {
+    const r = db.rotinaPorToken(c.req.param('token'))
+    if (!r || !r.ativa) throw new ErroPedido(404, 'Gatilho não encontrado.')
+    const texto = (await c.req.text().catch(() => '')).slice(0, 8000)
+    const e = motor.disparaRotina(r, texto)
+    if (!e) throw new ErroPedido(404, 'O agente desta rotina não existe mais.')
+    db.registra({
+      workspaceId: r.workspaceId,
+      tipo: 'rotina.gatilho',
+      atorTipo: 'sistema',
+      atorId: null,
+      resumo: `Webhook disparou ${r.nome}`,
+      dados: { rotinaId: r.id },
+    })
+    return c.json({ ok: true, execucaoId: e.id }, 202)
+  })
+
   // ---- tudo dentro de um workspace
 
   const w = new Hono<{ Variables: Vars }>()
@@ -237,6 +279,7 @@ export function criaApp(d: Dependencias) {
       agentes: db.agentes(ws.id),
       conversas: db.conversasDe(ws.id, p.id),
       aprovacoes: db.aprovacoes(ws.id, 'pendente'),
+      habilidades: db.habilidades(ws.id),
       provedores: PROVEDORES,
       grupos: GRUPOS_FERRAMENTAS,
     })
@@ -253,6 +296,7 @@ export function criaApp(d: Dependencias) {
             aprovacoes: z.enum(['arriscado', 'escrita', 'nada']),
             linguagem: z.enum(['simples', 'tecnica']),
             comoFizAberto: z.boolean(),
+            principalId: z.string().nullable(),
             fuso: z.string().refine((f) => {
               try {
                 new Intl.DateTimeFormat('pt-BR', { timeZone: f })
@@ -266,6 +310,7 @@ export function criaApp(d: Dependencias) {
           .optional(),
       }),
     )
+    if (b.ajustes?.principalId) doWs(db.agente(b.ajustes.principalId), c.get('workspace'))
     const ws = db.atualizaWorkspace(c.get('workspace').id, b)
     return c.json(ws)
   })
@@ -286,7 +331,7 @@ export function criaApp(d: Dependencias) {
             (r.proximaEm && r.proximaEm < inicioDoDia + 86_400_000) ||
             (r.ultimaEm && r.ultimaEm >= inicioDoDia),
         )
-        .map((r) => ({ ...r, descricao: r.quando === 'uma vez' ? 'uma vez' : descreve(r.quando) })),
+        .map(comDescricao),
     })
   })
 
@@ -363,6 +408,7 @@ export function criaApp(d: Dependencias) {
     admin(c.get('cargo'))
     const a = doWs(db.agente(c.req.param('id')), ws)
     const novo = db.atualizaAgente(a.id, { arquivado: true, estado: 'dormindo' }) as Agente
+    if (ws.ajustes.principalId === a.id) db.atualizaWorkspace(ws.id, { ajustes: { principalId: null } })
     db.registra({
       workspaceId: ws.id,
       tipo: 'agente.arquivado',
@@ -516,6 +562,17 @@ export function criaApp(d: Dependencias) {
     db.marcaLida(conv.id, p.id)
     avisa(ws.id, { tipo: 'mensagem', conversaId: conv.id, mensagem: m })
 
+    // /habilidade no começo: o pedido leva os passos salvos
+    let pedido = b.texto
+    const barra = b.texto.match(/^\/([a-z0-9-]+)\b\s*([\s\S]*)$/)
+    if (barra) {
+      const h = db.habilidadePorNome(ws.id, barra[1] ?? '')
+      if (h) {
+        db.usaHabilidade(h.id)
+        pedido = `Siga a habilidade /${h.nome} (${h.titulo}):\n${h.instrucao}${barra[2] ? `\n\nDetalhes: ${barra[2]}` : ''}`
+      }
+    }
+
     // quem responde: na conversa direta, o agente; no canal, quem foi chamado com @
     const alvos = new Map<Id, Agente>()
     if (conv.tipo === 'direta' && conv.agenteId) {
@@ -536,7 +593,8 @@ export function criaApp(d: Dependencias) {
           agenteId: a.id,
           conversaId: conv.id,
           threadId: b.threadId,
-          pedido: b.texto,
+          pedido,
+          ...(pedido !== b.texto ? { titulo: b.texto.slice(0, 80) } : {}),
         }),
       )
     }
@@ -644,11 +702,6 @@ export function criaApp(d: Dependencias) {
 
   // ---- rotinas
 
-  const comDescricao = <T extends { quando: string }>(r: T) => ({
-    ...r,
-    descricao: r.quando === 'uma vez' ? 'uma vez' : descreve(r.quando),
-  })
-
   w.get('/rotinas', (c) => c.json(db.rotinas(c.get('workspace').id).map(comDescricao)))
 
   w.post('/rotinas', async (c) => {
@@ -658,20 +711,23 @@ export function criaApp(d: Dependencias) {
       z.object({
         agenteId: z.string(),
         nome: z.string().trim().min(1).max(120),
-        quando: z
-          .string()
-          .trim()
-          .refine((q) => valida(q) === null, 'expressão cron inválida: use 5 campos, como 0 9 * * 1-5'),
+        gatilho: z.enum(['agenda', 'webhook']).default('agenda'),
+        quando: z.string().trim().default(''),
         instrucao: z.string().trim().min(1).max(10_000),
         conversaId: z.string().nullable().default(null),
       }),
     )
+    if (b.gatilho === 'agenda' && valida(b.quando) !== null)
+      throw new ErroPedido(400, 'expressão cron inválida: use 5 campos, como 0 9 * * 1-5')
     doWs(db.agente(b.agenteId), ws)
     if (b.conversaId) conversaVisivel(c, b.conversaId)
+    const webhook = b.gatilho === 'webhook'
     const r = db.criaRotina({
       workspaceId: ws.id,
       ...b,
-      proximaEm: proxima(b.quando, Date.now(), ws.ajustes.fuso),
+      quando: webhook ? 'webhook' : b.quando,
+      token: webhook ? tokenDeGatilho() : null,
+      proximaEm: webhook ? null : proxima(b.quando, Date.now(), ws.ajustes.fuso),
     })
     avisa(ws.id, { tipo: 'rotina', rotina: r })
     return c.json(comDescricao(r), 201)
@@ -693,8 +749,9 @@ export function criaApp(d: Dependencias) {
         ativa: z.boolean().optional(),
       }),
     )
+    if (b.quando && r.gatilho === 'webhook') throw new ErroPedido(400, 'Rotina por webhook não tem horário.')
     const quando = b.quando ?? r.quando
-    const recalcula = (b.quando || b.ativa) && quando !== 'uma vez'
+    const recalcula = (b.quando || b.ativa) && quando !== 'uma vez' && r.gatilho === 'agenda'
     const nova = db.atualizaRotina(r.id, {
       ...b,
       ...(recalcula ? { proximaEm: proxima(quando, Date.now(), ws.ajustes.fuso) } : {}),
@@ -706,6 +763,10 @@ export function criaApp(d: Dependencias) {
   w.post('/rotinas/:id/rodar', (c) => {
     const ws = c.get('workspace')
     const r = doWs(db.rotina(c.req.param('id')), ws)
+    if (r.gatilho === 'webhook') {
+      motor.disparaRotina(r, '(teste manual, sem dados)')
+      return c.json({ ok: true })
+    }
     const antes = { proximaEm: r.proximaEm, ativa: r.ativa }
     db.atualizaRotina(r.id, { proximaEm: Date.now(), ativa: true })
     motor.verificaRotinas()
@@ -720,9 +781,114 @@ export function criaApp(d: Dependencias) {
     return c.json({ ok: true })
   })
 
+  // ---- memória dos agentes
+
+  w.get('/agentes/:id/memorias', (c) => {
+    const a = doWs(db.agente(c.req.param('id')), c.get('workspace'))
+    return c.json(db.memorias(a.id))
+  })
+
+  w.post('/agentes/:id/memorias', async (c) => {
+    const ws = c.get('workspace')
+    const a = doWs(db.agente(c.req.param('id')), ws)
+    const b = await corpo(c, z.object({ texto: z.string().trim().min(1).max(500) }))
+    const m = db.criaMemoria({ workspaceId: ws.id, agenteId: a.id, texto: b.texto, origem: 'pessoa' })
+    avisa(ws.id, { tipo: 'memoria', memoria: m })
+    return c.json(m, 201)
+  })
+
+  w.patch('/memorias/:id', async (c) => {
+    const ws = c.get('workspace')
+    const m = doWs(db.memoria(c.req.param('id')), ws)
+    const b = await corpo(
+      c,
+      z.object({
+        texto: z.string().trim().min(1).max(500).optional(),
+        estado: z.enum(['ativa', 'sugerida']).optional(),
+      }),
+    )
+    const nova = db.atualizaMemoria(m.id, b)
+    if (nova) avisa(ws.id, { tipo: 'memoria', memoria: nova })
+    return c.json(nova)
+  })
+
+  w.delete('/memorias/:id', (c) => {
+    const ws = c.get('workspace')
+    const m = doWs(db.memoria(c.req.param('id')), ws)
+    db.apagaMemoria(m.id)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'memoria.apagada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Apagou uma memória de ${db.agente(m.agenteId)?.nome ?? 'agente'}`,
+      dados: { texto: m.texto },
+    })
+    avisa(ws.id, { tipo: 'memoria', memoria: m, removida: true })
+    return c.json({ ok: true })
+  })
+
+  // ---- habilidades
+
+  const esquemaHabilidade = z.object({
+    nome: z
+      .string()
+      .trim()
+      .min(1)
+      .max(60)
+      .transform((n) => nomeDeHabilidade(n))
+      .refine((n) => n.length > 0, 'nome inválido'),
+    titulo: z.string().trim().min(1).max(120),
+    descricao: z.string().trim().max(300).default(''),
+    instrucao: z.string().trim().min(1).max(20_000),
+    agenteId: z.string().nullable().default(null),
+  })
+
+  w.get('/habilidades', (c) => c.json(db.habilidades(c.get('workspace').id)))
+
+  w.post('/habilidades', async (c) => {
+    const ws = c.get('workspace')
+    const b = await corpo(c, esquemaHabilidade)
+    if (b.agenteId) doWs(db.agente(b.agenteId), ws)
+    if (db.habilidadePorNome(ws.id, b.nome)) throw new ErroPedido(409, `Já existe a habilidade /${b.nome}.`)
+    const h = db.criaHabilidade({ workspaceId: ws.id, ...b })
+    avisa(ws.id, { tipo: 'habilidade', habilidade: h })
+    return c.json(h, 201)
+  })
+
+  w.patch('/habilidades/:id', async (c) => {
+    const ws = c.get('workspace')
+    const h = doWs(db.habilidade(c.req.param('id')), ws)
+    const b = await corpo(c, esquemaHabilidade.partial())
+    if (b.nome && b.nome !== h.nome && db.habilidadePorNome(ws.id, b.nome))
+      throw new ErroPedido(409, `Já existe a habilidade /${b.nome}.`)
+    const enviado = (await c.req.json().catch(() => ({}))) as Record<string, unknown>
+    const mudancas = Object.fromEntries(Object.entries(b).filter(([k]) => k in enviado))
+    const nova = db.atualizaHabilidade(h.id, mudancas)
+    if (nova) avisa(ws.id, { tipo: 'habilidade', habilidade: nova })
+    return c.json(nova)
+  })
+
+  w.delete('/habilidades/:id', (c) => {
+    const ws = c.get('workspace')
+    const h = doWs(db.habilidade(c.req.param('id')), ws)
+    db.apagaHabilidade(h.id)
+    avisa(ws.id, { tipo: 'habilidade', habilidade: h, removida: true })
+    return c.json({ ok: true })
+  })
+
   // ---- entregas
 
-  w.get('/entregas', (c) => c.json(db.entregas(c.get('workspace').id, 50)))
+  w.get('/entregas', (c) => c.json(db.entregas(c.get('workspace').id, 100)))
+
+  w.post('/entregas/:id/fixar', async (c) => {
+    const ws = c.get('workspace')
+    const e = doWs(db.entrega(c.req.param('id')), ws)
+    const b = await corpo(c, z.object({ fixada: z.boolean() }))
+    const nova = db.fixaEntrega(e.id, b.fixada)
+    if (nova) avisa(ws.id, { tipo: 'entrega', entrega: nova })
+    return c.json(nova)
+  })
 
   w.get('/entregas/:id/arquivo', async (c) => {
     const e = doWs(db.entrega(c.req.param('id')), c.get('workspace'))
@@ -785,6 +951,11 @@ export function criaApp(d: Dependencias) {
   w.get('/uso', (c) => {
     const dias = Math.min(90, Number(c.req.query('dias') ?? 7) || 7)
     return c.json(db.uso(c.get('workspace').id, Date.now() - dias * 86_400_000))
+  })
+
+  w.get('/uso/diario', (c) => {
+    const dias = Math.min(90, Number(c.req.query('dias') ?? 30) || 30)
+    return c.json(db.usoDiario(c.get('workspace').id, Date.now() - dias * 86_400_000))
   })
 
   w.get('/auditoria', (c) => c.json(db.eventos(c.get('workspace').id)))
