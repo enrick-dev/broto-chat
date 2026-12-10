@@ -183,6 +183,8 @@ function Tarefas() {
   const [titulo, setTitulo] = useState('')
   const [agenteId, setAgenteId] = useState('')
   const [aberta, setAberta] = useState<string | null>(null)
+  const [arrastando, setArrastando] = useState<string | null>(null)
+  const [sobre, setSobre] = useState<EstadoTarefa | null>(null)
   useEffect(() => {
     api
       .tarefas(ws)
@@ -199,11 +201,18 @@ function Tarefas() {
   }, [ws])
   const cria = async (e: FormEvent) => {
     e.preventDefault()
-    if (!titulo.trim()) return
+    if (!titulo.trim()) {
+      ;(e.currentTarget as HTMLFormElement).querySelector('input')?.focus()
+      return
+    }
     await api.criaTarefa(ws, { titulo, agenteId: agenteId || null })
     setTitulo('')
   }
-  const move = (t: Tarefa, estado: EstadoTarefa) => api.mudaTarefa(ws, t.id, { estado })
+  // muda na hora; o servidor confirma pelo aviso
+  const move = (t: Tarefa, estado: EstadoTarefa) => {
+    setTarefas((l) => l.map((x) => (x.id === t.id ? { ...x, estado } : x)))
+    return api.mudaTarefa(ws, t.id, { estado })
+  }
   return (
     <section>
       <form className="nova-tarefa" onSubmit={cria}>
@@ -221,7 +230,7 @@ function Tarefas() {
             </option>
           ))}
         </select>
-        <Botao tipo="principal" type="submit" icone="mais" pequeno disabled={!titulo.trim()}>
+        <Botao tipo="principal" type="submit" icone="mais" pequeno>
           Criar
         </Botao>
       </form>
@@ -231,27 +240,48 @@ function Tarefas() {
           return (
             <section
               key={estado}
-              className="coluna-quadro"
+              className={`coluna-quadro ${sobre === estado && arrastando ? 'sobre' : ''}`}
               aria-label={nome}
-              onDragOver={(e) => e.preventDefault()}
+              onDragOver={(e) => {
+                e.preventDefault()
+                if (sobre !== estado) setSobre(estado)
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) setSobre(null)
+              }}
               onDrop={(e) => {
                 const id = e.dataTransfer.getData('text/plain')
                 const t = tarefas.find((x) => x.id === id)
                 if (t && t.estado !== estado) move(t, estado)
+                setSobre(null)
+                setArrastando(null)
               }}
             >
               <h2>
                 {nome} <span className="discreto">{doEstado.length}</span>
               </h2>
+              {doEstado.length === 0 && <p className="coluna-vazia">Arraste uma tarefa para cá</p>}
               {doEstado.map((t) => {
                 const a = agentes.find((x) => x.id === t.agenteId)
                 return (
                   <article
                     key={t.id}
-                    className="cartao-tarefa"
+                    className={`cartao-tarefa ${arrastando === t.id ? 'arrastando' : ''}`}
                     draggable
-                    onDragStart={(e) => e.dataTransfer.setData('text/plain', t.id)}
+                    title="Arraste para mudar de etapa"
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('text/plain', t.id)
+                      e.dataTransfer.effectAllowed = 'move'
+                      setArrastando(t.id)
+                    }}
+                    onDragEnd={() => {
+                      setArrastando(null)
+                      setSobre(null)
+                    }}
                   >
+                    <span className="cartao-tarefa-alca" aria-hidden="true">
+                      <Icone nome="alca" tamanho={14} />
+                    </span>
                     <button
                       type="button"
                       className="cartao-tarefa-titulo"
@@ -263,7 +293,7 @@ function Tarefas() {
                       <span className="discreto">#{t.numero}</span>
                       {a && (
                         <span className="linha pequeno">
-                          <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={18} />{' '}
+                          <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={24} />{' '}
                           {a.nome}
                         </span>
                       )}

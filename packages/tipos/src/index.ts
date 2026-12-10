@@ -31,6 +31,8 @@ export interface AjustesWorkspace {
   fuso: string
   /** o agente principal: responde no Início e resume o que os outros fizeram */
   principalId: Id | null
+  /** o cérebro que um agente novo já traz; null: o melhor disponível */
+  cerebroPadrao: { provedor: Provedor; modelo: string } | null
 }
 
 export const AJUSTES_PADRAO: AjustesWorkspace = {
@@ -39,6 +41,7 @@ export const AJUSTES_PADRAO: AjustesWorkspace = {
   comoFizAberto: false,
   fuso: 'America/Sao_Paulo',
   principalId: null,
+  cerebroPadrao: null,
 }
 
 /** Estado de um agente: é o estado que o Broto anima. */
