@@ -4,6 +4,7 @@ import type { Banco } from '@broto/db'
 import {
   type Agente,
   type Aviso,
+  acessoEfetivo,
   type Conversa,
   custo,
   DELEGACAO_ABERTA,
@@ -458,9 +459,24 @@ export class Motor {
       ws.ajustes.principalId === agente.id
         ? '\nVocê é o agente principal do time: quando perguntarem "o que há de novo", resuma o que os colegas fizeram (vem no pedido), começando pelo que precisa da pessoa.'
         : '',
+      this.gestaoDe(agente, ws),
     ]
       .filter(Boolean)
       .join('\n')
+  }
+
+  /** O braço direito: o que ele pode fazer no time e como. */
+  private gestaoDe(agente: Agente, ws: Workspace) {
+    const acesso = acessoEfetivo(agente, 'gestao', ws.ajustes.principalId)
+    if (acesso === 'nenhum') return ''
+    if (acesso === 'ler')
+      return '\nVocê pode ver o time inteiro (ver_time, ver_agente, historico_de_mudancas), mas não mudar nada: para mudanças, sugira à pessoa.'
+    return [
+      '\nVocê é o braço direito do time: vê e gere tudo, sempre no limite do que a pessoa que pediu pode fazer.',
+      'Para entender: ver_time, ver_agente, historico_de_mudancas. Para agir: criar_agente, alterar_agente, alterar_ajustes, agendar_rotina_para, mandar_fazer (sem esperar) ou chamar_agente (esperando).',
+      'Leia antes de mudar. Mude só o que foi pedido e diga o motivo. Várias mudanças de uma vez, reorganizações ou algo que a pessoa pode não querer: use propor_mudancas e deixe ela decidir.',
+      'Tudo vai para o histórico de mudanças e pode ser desfeito.',
+    ].join(' ')
   }
 
   private memoriaDe(agente: Agente) {
@@ -721,6 +737,10 @@ export class Motor {
       ...(this.o.cofre ? { cofre: this.o.cofre } : {}),
     }
     ctx.delega = (p) => this.delega(e, agente, ctx.chamadaId ?? '', p, partes)
+    ctx.recebe = (d) => {
+      this.recebe(d)
+    }
+    ctx.direta = (pessoaId, alvo) => this.direta(ws.id, pessoaId, alvo).id
     const salva = (d: Parameters<Banco['atualizaExecucao']>[1]) => {
       const x = db.atualizaExecucao(e.id, { passos, historico: aliviaImagens(historico), ...d })
       if (x) this.avisa(ws.id, { tipo: 'execucao', execucao: x })
@@ -738,7 +758,10 @@ export class Motor {
     // as ferramentas desta execução: as do broto (pelo acesso) e as dos apps conectados
     // sem máquina, nada de tela nem cofre na tela
     const kit = [
-      ...disponiveis(agente.acessos).filter((f) => agente.maquinaId || !DA_MAQUINA.has(f.nome)),
+      ...disponiveis({
+        ...agente.acessos,
+        gestao: acessoEfetivo(agente, 'gestao', ws.ajustes.principalId),
+      }).filter((f) => agente.maquinaId || !DA_MAQUINA.has(f.nome)),
       ...(this.o.apps?.ferramentasPara(agente) ?? []),
     ]
     const acha = (nome: string) => kit.find((f) => f.nome === nome)

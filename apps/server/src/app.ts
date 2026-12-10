@@ -4,8 +4,11 @@ import type { Config } from '@broto/config'
 import type { Banco } from '@broto/db'
 import {
   Apps,
+  aplicaItem,
+  confereItem,
   dentro,
   descreve,
+  desfaz,
   Motor,
   nomeDeHabilidade,
   nomeDeSlug,
@@ -45,12 +48,14 @@ import {
   type Id,
   inicioDoMes,
   limiteDe,
+  type Mudanca,
   montaCaixa,
   PERMISSOES,
   type Permissao,
   type Pessoa,
   PROVEDORES,
   type Preferencias,
+  type Proposta,
   type Provedor,
   paraMarkdown,
   paraSkillMd,
@@ -887,6 +892,23 @@ export function criaApp(d: Dependencias) {
       return ids.some((id) => v.ve(id))
     }
   }
+  /** Uma mudança feita por uma pessoa na tela entra no mesmo histórico que as do braço direito. */
+  const registraMudancaDaTela = (
+    c: Context<{ Variables: Vars }>,
+    d: Pick<Mudanca, 'alvoTipo' | 'alvoId' | 'alvoNome' | 'acao' | 'antes' | 'depois'>,
+  ) => {
+    const m = db.registraMudanca({
+      ...d,
+      workspaceId: c.get('workspace').id,
+      autorTipo: 'pessoa',
+      autorId: c.get('pessoa').id,
+      emNomeDe: c.get('pessoa').id,
+      execucaoId: null,
+      propostaId: null,
+      motivo: '',
+    })
+    avisa(m.workspaceId, { tipo: 'mudanca', mudanca: m })
+  }
   const exige = (c: Context<{ Variables: Vars }>, p: Permissao) => {
     if (!permissoes(c).has(p)) {
       const nome = PERMISSOES.find((x) => x.id === p)?.titulo.toLowerCase() ?? p
@@ -931,6 +953,7 @@ export function criaApp(d: Dependencias) {
       agentes: v.agentes,
       conversas: db.conversasDe(ws.id, p.id),
       aprovacoes: db.aprovacoes(ws.id, 'pendente').filter((a) => v.ve(a.agenteId)),
+      propostas: db.propostas(ws.id, 'aberta').filter((x) => v.ve(x.agenteId)),
       habilidades: doEscopo(c, db.habilidades(ws.id), (h) => h.agenteId),
       conexoes: db.conexoes(ws.id),
       maquinas: db.maquinas(ws.id),
@@ -1020,6 +1043,24 @@ export function criaApp(d: Dependencias) {
     if (b.ajustes?.permissoesTodos) exige(c, 'cargos.gerenciar')
     const antes = c.get('workspace')
     const ws = db.atualizaWorkspace(antes.id, b)
+    // o histórico guarda o que a tela mudou (menos o SSO, que tem segredo e tela própria)
+    const mudou = Object.fromEntries(
+      Object.entries(b.ajustes ?? {}).filter(
+        ([k, v]) =>
+          k !== 'sso' && JSON.stringify(v) !== JSON.stringify(antes.ajustes[k as keyof typeof antes.ajustes]),
+      ),
+    )
+    if (Object.keys(mudou).length)
+      registraMudancaDaTela(c, {
+        alvoTipo: 'workspace',
+        alvoId: antes.id,
+        alvoNome: antes.nome,
+        acao: 'alterar',
+        antes: Object.fromEntries(
+          Object.keys(mudou).map((k) => [k, antes.ajustes[k as keyof typeof antes.ajustes]]),
+        ),
+        depois: mudou,
+      })
     if (b.ajustes?.limites || b.ajustes?.permissoesTodos)
       db.registra({
         workspaceId: antes.id,
@@ -1276,6 +1317,15 @@ export function criaApp(d: Dependencias) {
 
   // ---- caixa de entrada
 
+  /** As propostas que esta pessoa decide: quem gere agentes ou ajustes, e quem pediu a mudança. */
+  const propostasDe = (ws: Workspace, pessoaId: Id) => {
+    const perms = permissoesDe(contextoDe(ws, pessoaId))
+    const gere = perms.has('agentes.editar') || perms.has('workspace.ajustes')
+    return db
+      .propostas(ws.id, 'aberta')
+      .filter((x) => gere || (x.execucaoId && db.execucao(x.execucaoId)?.pessoaId === pessoaId))
+  }
+
   const caixaDe = (ws: Workspace, p: { id: string; nome: string }) => {
     const estado = db.estadoCaixa(ws.id, p.id)
     const desde = Date.now() - 14 * 86_400_000
@@ -1292,6 +1342,7 @@ export function criaApp(d: Dependencias) {
       entregas: db.entregas(ws.id, 40),
       tarefas: db.tarefas(ws.id),
       paginas: db.paginas(ws.id),
+      propostas: propostasDe(ws, p.id),
       desde,
     }).filter((i) => i.pendente || !estado.arquivadas.includes(i.chave))
     return { itens, vistaEm: estado.vistaEm }
@@ -1341,6 +1392,14 @@ export function criaApp(d: Dependencias) {
       resumo: `Criou o agente ${a.nome}`,
       dados: { agenteId: a.id },
     })
+    registraMudancaDaTela(c, {
+      alvoTipo: 'agente',
+      alvoId: a.id,
+      alvoNome: a.nome,
+      acao: 'criar',
+      antes: null,
+      depois: { nome: a.nome, funcao: a.funcao, provedor: a.provedor, modelo: a.modelo },
+    })
     avisa(ws.id, { tipo: 'agente', agente: a })
     const dm = motor.direta(ws.id, c.get('pessoa').id, a)
     return c.json({ agente: a, conversaId: dm.id }, 201)
@@ -1385,6 +1444,18 @@ export function criaApp(d: Dependencias) {
     exigeGerencia(c, antes)
     const a = db.atualizaAgente(antes.id, mudancas) as Agente
     const campos = Object.keys(mudancas).join(', ')
+    const mudou = Object.keys(mudancas).filter(
+      (k) => JSON.stringify(mudancas[k as keyof Agente]) !== JSON.stringify(antes[k as keyof Agente]),
+    )
+    if (mudou.length)
+      registraMudancaDaTela(c, {
+        alvoTipo: 'agente',
+        alvoId: a.id,
+        alvoNome: antes.nome,
+        acao: 'alterar',
+        antes: Object.fromEntries(mudou.map((k) => [k, antes[k as keyof Agente]])),
+        depois: Object.fromEntries(mudou.map((k) => [k, mudancas[k as keyof Agente]])),
+      })
     db.registra({
       workspaceId: ws.id,
       tipo: 'agente.alterado',
@@ -2161,6 +2232,109 @@ export function criaApp(d: Dependencias) {
   })
 
   // ---- memória dos agentes
+
+  // ---- histórico de mudanças e propostas do braço direito
+
+  /** Mudanças de configuração: quem vê a auditoria vê todas; os outros, as dos agentes que veem. */
+  w.get('/mudancas', (c) => {
+    const ws = c.get('workspace')
+    const alvo = c.req.query('alvo')
+    const lista = db.mudancas(ws.id, {
+      ...(alvo ? { alvoId: alvo } : {}),
+      limite: Number(c.req.query('limite')) || 150,
+    })
+    if (permissoes(c).has('auditoria.ver')) return c.json(lista)
+    const v = visao(c)
+    return c.json(
+      lista.filter((m) => m.alvoTipo !== 'workspace' && (m.alvoTipo !== 'agente' || v.ve(m.alvoId))),
+    )
+  })
+
+  w.post('/mudancas/:id/desfazer', (c) => {
+    const ws = c.get('workspace')
+    const m = db.mudanca(c.req.param('id'))
+    if (!m || m.workspaceId !== ws.id) throw new ErroPedido(404, 'Mudança não encontrada.')
+    // desfazer pede o mesmo que fazer
+    const perms = permissoes(c)
+    const precisa: Permissao =
+      m.alvoTipo === 'workspace'
+        ? 'workspace.ajustes'
+        : m.alvoTipo === 'rotina'
+          ? 'rotinas.criar'
+          : m.acao === 'criar'
+            ? 'agentes.criar'
+            : 'agentes.editar'
+    const cuida = m.alvoTipo === 'agente' && db.agente(m.alvoId)?.responsavelId === c.get('pessoa').id
+    if (!perms.has(precisa) && !cuida) exige(c, precisa)
+    if (m.antes && 'autonomia' in m.antes) exige(c, 'autonomia.gerenciar')
+    try {
+      return c.json(desfaz(db, m.id, c.get('pessoa').id, (a) => avisa(ws.id, a)))
+    } catch (erro) {
+      throw new ErroPedido(409, `${(erro as Error).message}.`)
+    }
+  })
+
+  w.get('/propostas', (c) => {
+    const ws = c.get('workspace')
+    const estado = c.req.query('estado') as Proposta['estado'] | undefined
+    return c.json(doEscopo(c, db.propostas(ws.id, estado), (p) => p.agenteId))
+  })
+
+  /**
+   * Aplica uma proposta inteira: confere todos os itens com as permissões de quem aplica e só
+   * então aplica, numa transação. Se um item falhar no meio, nada fica pela metade.
+   */
+  w.post('/propostas/:id/aplicar', (c) => {
+    const ws = c.get('workspace')
+    const p = db.proposta(c.req.param('id'))
+    if (!p || p.workspaceId !== ws.id) throw new ErroPedido(404, 'Proposta não encontrada.')
+    if (p.estado !== 'aberta') throw new ErroPedido(409, 'Esta proposta já foi decidida.')
+    const pessoa = c.get('pessoa')
+    try {
+      for (const item of p.itens) confereItem(db, ws, item, pessoa.id)
+    } catch (erro) {
+      throw new ErroPedido(403, `Não dá para aplicar: ${(erro as Error).message}.`)
+    }
+    const avisos: Aviso[] = []
+    try {
+      db.transacao(() => {
+        if (!db.decideProposta(p.id, 'aplicada', pessoa.id)) throw new Error('esta proposta já foi decidida')
+        for (const item of p.itens)
+          aplicaItem(
+            db,
+            db.workspace(ws.id) as Workspace,
+            item,
+            { tipo: 'pessoa', id: pessoa.id, emNomeDe: pessoa.id, propostaId: p.id, motivo: p.titulo },
+            (a) => avisos.push(a),
+          )
+      })
+    } catch (erro) {
+      throw new ErroPedido(409, `Não deu para aplicar: ${(erro as Error).message}.`)
+    }
+    for (const a of avisos) avisa(ws.id, a)
+    const x = db.proposta(p.id) as Proposta
+    avisa(ws.id, { tipo: 'proposta', proposta: x })
+    return c.json(x)
+  })
+
+  w.post('/propostas/:id/recusar', (c) => {
+    const ws = c.get('workspace')
+    const p = db.proposta(c.req.param('id'))
+    if (!p || p.workspaceId !== ws.id) throw new ErroPedido(404, 'Proposta não encontrada.')
+    if (!db.decideProposta(p.id, 'recusada', c.get('pessoa').id))
+      throw new ErroPedido(409, 'Esta proposta já foi decidida.')
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'gestao.proposta_recusada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Recusou a proposta: ${p.titulo}`,
+      dados: { propostaId: p.id },
+    })
+    const x = db.proposta(p.id) as Proposta
+    avisa(ws.id, { tipo: 'proposta', proposta: x })
+    return c.json(x)
+  })
 
   /** Organiza a memória agora (a mesma curadoria que roda sozinha uma vez por dia). */
   w.post('/agentes/:id/memoria/organizar', async (c) => {

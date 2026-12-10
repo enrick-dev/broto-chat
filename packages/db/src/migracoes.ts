@@ -480,4 +480,43 @@ export const MIGRACOES: string[] = [
   CREATE UNIQUE INDEX efeitos_chamada ON efeitos(execucao_id, chamada_id);
   ALTER TABLE agentes ADD COLUMN memoria_curada_em INTEGER;
   `,
+  `
+  CREATE TABLE mudancas (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    alvo_tipo TEXT NOT NULL,
+    alvo_id TEXT NOT NULL,
+    alvo_nome TEXT NOT NULL DEFAULT '',
+    acao TEXT NOT NULL,
+    antes TEXT,
+    depois TEXT NOT NULL DEFAULT '{}',
+    autor_tipo TEXT NOT NULL,
+    autor_id TEXT,
+    em_nome_de TEXT,
+    execucao_id TEXT,
+    proposta_id TEXT,
+    motivo TEXT NOT NULL DEFAULT '',
+    desfeita_em INTEGER,
+    desfeita_por TEXT,
+    criado_em INTEGER NOT NULL
+  );
+  CREATE INDEX mudancas_ws ON mudancas(workspace_id, criado_em);
+  CREATE INDEX mudancas_alvo ON mudancas(alvo_id, criado_em);
+  CREATE TABLE propostas (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    agente_id TEXT NOT NULL,
+    execucao_id TEXT,
+    conversa_id TEXT,
+    titulo TEXT NOT NULL,
+    porque TEXT NOT NULL DEFAULT '',
+    itens TEXT NOT NULL DEFAULT '[]',
+    estado TEXT NOT NULL DEFAULT 'aberta',
+    decidida_por TEXT,
+    decidida_em INTEGER,
+    erro TEXT,
+    criado_em INTEGER NOT NULL
+  );
+  CREATE INDEX propostas_ws ON propostas(workspace_id, estado);
+  `,
 ]

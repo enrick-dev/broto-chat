@@ -27,12 +27,14 @@ import {
   type Id,
   type Idioma,
   type ItemCofre,
+  type ItemGestao,
   type ItemPlano,
   LIMITES_PADRAO,
   type Maquina,
   type MembroEquipe,
   type Memoria,
   type Mensagem,
+  type Mudanca,
   type PaginaWiki,
   type Parte,
   type Participante,
@@ -42,6 +44,7 @@ import {
   PREFERENCIAS_PADRAO,
   type Preferencias,
   type Prioridade,
+  type Proposta,
   politicaDe,
   politicaWorkspaceDe,
   QUEM_FALA_PADRAO,
@@ -270,6 +273,42 @@ const paraAprovacao = (l: Linha): Aprovacao & { chamadaId: string } => ({
   estado: s(l.estado) as Aprovacao['estado'],
   decididaPor: ou(l.decidida_por),
   decididaEm: ou(l.decidida_em),
+  criadoEm: n(l.criado_em),
+})
+
+const paraMudanca = (l: Linha): Mudanca => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  alvoTipo: s(l.alvo_tipo) as Mudanca['alvoTipo'],
+  alvoId: s(l.alvo_id),
+  alvoNome: s(l.alvo_nome),
+  acao: s(l.acao) as Mudanca['acao'],
+  antes: l.antes == null ? null : json<Record<string, unknown>>(l.antes, {}),
+  depois: json<Record<string, unknown>>(l.depois, {}),
+  autorTipo: s(l.autor_tipo) as Mudanca['autorTipo'],
+  autorId: ou(l.autor_id),
+  emNomeDe: ou(l.em_nome_de),
+  execucaoId: ou(l.execucao_id),
+  propostaId: ou(l.proposta_id),
+  motivo: s(l.motivo),
+  desfeitaEm: l.desfeita_em == null ? null : n(l.desfeita_em),
+  desfeitaPor: ou(l.desfeita_por),
+  criadoEm: n(l.criado_em),
+})
+
+const paraProposta = (l: Linha): Proposta => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  agenteId: s(l.agente_id),
+  execucaoId: ou(l.execucao_id),
+  conversaId: ou(l.conversa_id),
+  titulo: s(l.titulo),
+  porque: s(l.porque),
+  itens: json<ItemGestao[]>(l.itens, []),
+  estado: s(l.estado) as Proposta['estado'],
+  decididaPor: ou(l.decidida_por),
+  decididaEm: l.decidida_em == null ? null : n(l.decidida_em),
+  erro: ou(l.erro),
   criadoEm: n(l.criado_em),
 })
 
@@ -1720,6 +1759,126 @@ export class Banco {
       evento: paraEventoEntrada(this.um('SELECT * FROM eventos_entrada WHERE id = ?', id) as Linha),
       novo: true,
     }
+  }
+
+  // ---- gestão: histórico de mudanças e propostas
+
+  registraMudanca(d: Omit<Mudanca, 'id' | 'desfeitaEm' | 'desfeitaPor' | 'criadoEm'>): Mudanca {
+    const id = novoId()
+    this.roda(
+      `INSERT INTO mudancas (id, workspace_id, alvo_tipo, alvo_id, alvo_nome, acao, antes, depois, autor_tipo, autor_id,
+        em_nome_de, execucao_id, proposta_id, motivo, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      d.workspaceId,
+      d.alvoTipo,
+      d.alvoId,
+      d.alvoNome,
+      d.acao,
+      d.antes === null ? null : JSON.stringify(d.antes),
+      JSON.stringify(d.depois),
+      d.autorTipo,
+      d.autorId,
+      d.emNomeDe,
+      d.execucaoId,
+      d.propostaId,
+      d.motivo.slice(0, 2000),
+      Date.now(),
+    )
+    return this.mudanca(id) as Mudanca
+  }
+
+  mudanca(id: Id): Mudanca | null {
+    const l = this.um('SELECT * FROM mudancas WHERE id = ?', id)
+    return l ? paraMudanca(l) : null
+  }
+
+  mudancas(workspaceId: Id, f: { alvoId?: Id; alvoTipo?: string; limite?: number } = {}): Mudanca[] {
+    const onde = ['workspace_id = ?']
+    const vals: unknown[] = [workspaceId]
+    if (f.alvoId) {
+      onde.push('alvo_id = ?')
+      vals.push(f.alvoId)
+    }
+    if (f.alvoTipo) {
+      onde.push('alvo_tipo = ?')
+      vals.push(f.alvoTipo)
+    }
+    vals.push(Math.min(f.limite ?? 100, 500))
+    return this.todos(
+      `SELECT * FROM mudancas WHERE ${onde.join(' AND ')} ORDER BY criado_em DESC LIMIT ?`,
+      ...vals,
+    ).map(paraMudanca)
+  }
+
+  marcaDesfeita(id: Id, pessoaId: Id | null) {
+    this.roda(
+      'UPDATE mudancas SET desfeita_em = ?, desfeita_por = ? WHERE id = ? AND desfeita_em IS NULL',
+      Date.now(),
+      pessoaId,
+      id,
+    )
+  }
+
+  criaProposta(
+    d: Pick<
+      Proposta,
+      'workspaceId' | 'agenteId' | 'execucaoId' | 'conversaId' | 'titulo' | 'porque' | 'itens'
+    >,
+  ) {
+    const id = novoId()
+    this.roda(
+      `INSERT INTO propostas (id, workspace_id, agente_id, execucao_id, conversa_id, titulo, porque, itens, criado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      d.workspaceId,
+      d.agenteId,
+      d.execucaoId,
+      d.conversaId,
+      d.titulo.slice(0, 200),
+      d.porque.slice(0, 4000),
+      JSON.stringify(d.itens),
+      Date.now(),
+    )
+    return this.proposta(id) as Proposta
+  }
+
+  proposta(id: Id): Proposta | null {
+    const l = this.um('SELECT * FROM propostas WHERE id = ?', id)
+    return l ? paraProposta(l) : null
+  }
+
+  propostas(workspaceId: Id, estado?: Proposta['estado']): Proposta[] {
+    return (
+      estado
+        ? this.todos(
+            'SELECT * FROM propostas WHERE workspace_id = ? AND estado = ? ORDER BY criado_em DESC',
+            workspaceId,
+            estado,
+          )
+        : this.todos(
+            'SELECT * FROM propostas WHERE workspace_id = ? ORDER BY criado_em DESC LIMIT 100',
+            workspaceId,
+          )
+    ).map(paraProposta)
+  }
+
+  /** Decide uma proposta aberta (troca condicional: dois cliques não aplicam duas vezes). */
+  decideProposta(
+    id: Id,
+    estado: 'aplicada' | 'recusada' | 'falhou',
+    pessoaId: Id,
+    erro: string | null = null,
+  ) {
+    return (
+      this.roda(
+        "UPDATE propostas SET estado = ?, decidida_por = ?, decidida_em = ?, erro = ? WHERE id = ? AND estado = 'aberta'",
+        estado,
+        pessoaId,
+        Date.now(),
+        erro,
+        id,
+      ).changes > 0
+    )
   }
 
   // ---- efeitos: o que as ferramentas que escrevem já fizeram

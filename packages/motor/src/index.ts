@@ -12,6 +12,15 @@ export {
   pastaDoAgente,
   slugLivre,
 } from './ferramentas'
+export {
+  type Autor,
+  aplicaItem,
+  confereDados,
+  confereItem,
+  desfaz,
+  permissoesDaPessoa,
+  resumoMudanca,
+} from './gestao'
 export type { Chamada, Pedido, Provedor, Resposta, Turno } from './historico'
 export { Motor, type OpcoesMotor } from './motor'
 export { demo } from './provedores/demo'

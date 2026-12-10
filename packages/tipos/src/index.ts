@@ -15,6 +15,7 @@ import {
   type QuemFala,
   type Setor,
 } from './equipe'
+import type { Mudanca, Proposta } from './gestao'
 import type { Escopo } from './visibilidade'
 
 export type Id = string
@@ -323,7 +324,17 @@ export type Parte =
   | { tipo: 'passos'; itens: Passo[] }
   | { tipo: 'entrega'; entregaId: Id; titulo: string; formato: string; resumo: string }
   | { tipo: 'aprovacao'; aprovacaoId: Id }
-  | { tipo: 'mudanca'; titulo: string; antes: string; depois: string; motivo: string; desfeita?: boolean }
+  | {
+      tipo: 'mudanca'
+      titulo: string
+      antes: string
+      depois: string
+      motivo: string
+      desfeita?: boolean
+      /** a linha do histórico de mudanças, para desfazer pela conversa */
+      mudancaId?: Id
+    }
+  | { tipo: 'proposta'; propostaId: Id }
   | { tipo: 'erro'; texto: string }
   | { tipo: 'memoria'; memoriaId: Id; texto: string }
   | { tipo: 'pagina'; paginaId: Id; titulo: string; nova: boolean }
@@ -946,6 +957,10 @@ export type Aviso =
   | { tipo: 'setor'; setor: Setor; removido?: boolean }
   | { tipo: 'cargoTime'; cargo: CargoTime; removido?: boolean }
   | { tipo: 'membros' }
+  /** os ajustes mudaram: cada um relê o painel (o que vê depende das permissões dela) */
+  | { tipo: 'workspace' }
+  | { tipo: 'proposta'; proposta: Proposta }
+  | { tipo: 'mudanca'; mudanca: Mudanca }
 
 /**
  * Preço de tabela por milhão de tokens (entrada, saída), em dólares, da página de preços da
@@ -1023,11 +1038,36 @@ export const GRUPOS_FERRAMENTAS: { id: string; nome: string; descricao: string; 
     descricao: 'Escrever em canais e chamar outros agentes',
     padrao: 'escrever',
   },
+  {
+    id: 'gestao',
+    nome: 'Gestão do time',
+    descricao:
+      'Ler: ver todos os agentes, ajustes e o histórico. Escrever: criar e mudar agentes, ajustes e rotinas, sempre com o limite de quem pediu',
+    padrao: 'nenhum',
+  },
 ]
 
+/** Grupos que só existem por escolha: ficam fora do padrão de um agente novo. */
+const SO_POR_ESCOLHA = new Set(['gestao'])
+
 export const ACESSOS_PADRAO: Record<string, Acesso> = Object.fromEntries(
-  GRUPOS_FERRAMENTAS.map((g) => [g.id, g.padrao]),
+  GRUPOS_FERRAMENTAS.filter((g) => !SO_POR_ESCOLHA.has(g.id)).map((g) => [g.id, g.padrao]),
 )
+
+/**
+ * O acesso que vale num grupo. A gestão do time é do agente principal (o braço direito) sem
+ * precisar marcar nada; nos outros, só se alguém der.
+ */
+export function acessoEfetivo(
+  agente: Pick<Agente, 'id' | 'acessos'>,
+  grupo: string,
+  principalId: Id | null,
+): Acesso {
+  const definido = agente.acessos[grupo]
+  if (definido) return definido
+  if (grupo === 'gestao') return agente.id === principalId ? 'escrever' : 'nenhum'
+  return GRUPOS_FERRAMENTAS.find((g) => g.id === grupo)?.padrao ?? 'nenhum'
+}
 
 /** Cores do Broto que um agente pode ter (nomes do motor do mascote). */
 export const CORES_BROTO = ['ouro', 'orange', 'rose', 'violet', 'bleu', 'turquoise', 'vert', 'ambre'] as const
@@ -1083,6 +1123,7 @@ export * from './autonomia'
 export * from './caixa'
 export * from './cerebro'
 export * from './equipe'
+export * from './gestao'
 export * from './maquina'
 export * from './skill'
 export * from './visibilidade'

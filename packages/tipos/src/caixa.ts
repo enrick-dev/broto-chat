@@ -1,3 +1,4 @@
+import type { Proposta } from './gestao'
 import type {
   Agente,
   Aprovacao,
@@ -16,7 +17,7 @@ import type {
  */
 export interface ItemCaixa {
   chave: string
-  tipo: 'aprovacao' | 'mencao' | 'falha' | 'entrega' | 'revisao' | 'wiki'
+  tipo: 'aprovacao' | 'proposta' | 'mencao' | 'falha' | 'entrega' | 'revisao' | 'wiki'
   titulo: string
   texto: string
   em: number
@@ -45,6 +46,8 @@ export interface DadosCaixa {
   entregas: Entrega[]
   tarefas: Tarefa[]
   paginas: PaginaWiki[]
+  /** propostas do braço direito que esta pessoa decide */
+  propostas?: Proposta[]
   /** só o que aconteceu depois disto (aprovações e revisões pendentes entram sempre) */
   desde: number
 }
@@ -62,6 +65,21 @@ export function montaCaixa(d: DadosCaixa): ItemCaixa[] {
       ? (agente(id)?.nome ?? 'Agente')
       : (d.pessoas.find((p) => p.id === id)?.nome ?? 'Alguém')
   const itens: ItemCaixa[] = []
+
+  for (const p of d.propostas ?? []) {
+    if (p.estado !== 'aberta' || !p.conversaId) continue
+    itens.push({
+      chave: `pr:${p.id}`,
+      tipo: 'proposta',
+      titulo: p.titulo,
+      texto: corta(p.porque || `${p.itens.length} mudanças`),
+      em: p.criadoEm,
+      agenteId: p.agenteId,
+      autor: agente(p.agenteId)?.nome ?? 'Agente',
+      alvo: { tela: 'conversa', conversaId: p.conversaId },
+      pendente: true,
+    })
+  }
 
   for (const ap of d.aprovacoes) {
     if (ap.estado !== 'pendente') continue

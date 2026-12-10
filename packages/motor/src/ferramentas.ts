@@ -28,8 +28,9 @@ import {
   tipoDe,
   type Workspace,
 } from '@broto/tipos'
+import { FERRAMENTAS_GESTAO } from './ferramentasGestao'
 import type { DefinicaoFerramenta } from './historico'
-import type { MaquinasDoMotor } from './motor'
+import type { MaquinasDoMotor, NovoEvento } from './motor'
 
 export interface Contexto {
   db: Banco
@@ -49,6 +50,10 @@ export interface Contexto {
   chamadaId?: string
   /** pede trabalho a outro agente, com ciclo de vida e retorno (o motor cuida) */
   delega?: (p: PedidoDelegacao) => Saida
+  /** põe um evento na caixa de entrada de um agente (mandar trabalho sem esperar) */
+  recebe?: (d: NovoEvento) => void
+  /** a conversa direta entre uma pessoa e um agente, para o resultado ter onde aparecer */
+  direta?: (pessoaId: Id, agente: Agente) => Id
 }
 
 export interface PedidoDelegacao {
@@ -1252,6 +1257,9 @@ FERRAMENTAS.push({
       : `Guardada no cofre: ${it.nome}. Use em rodar_comando com segredos: ["${it.nome}"], ou cofre_digitar.`
   },
 })
+
+// as do braço direito (gestão do time) ficam num arquivo à parte
+FERRAMENTAS.push(...FERRAMENTAS_GESTAO)
 
 export function disponiveis(acessos: Record<string, Acesso>): Ferramenta[] {
   return FERRAMENTAS.filter((f) => {
