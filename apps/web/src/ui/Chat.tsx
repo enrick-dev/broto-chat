@@ -429,8 +429,8 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
     setErro('')
     try {
       await api.decide(ws, ap.id, d, sempre)
-    } catch (e) {
-      setErro((e as Error).message)
+    } catch {
+      setErro('Não deu para registrar sua decisão. Tente de novo.')
     } finally {
       setOcupado('')
     }
@@ -504,14 +504,18 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
                     disabled={ocupado === ap.id}
                     onClick={() => decide(ap, 'aprovada')}
                   >
-                    Permitir
+                    Aprovar
                   </button>
                 </div>
               </>
             )}
           </div>
         ))}
-      {erro && <p className="erro-texto pequeno">{erro}</p>}
+      {erro && (
+        <p className="erro-texto pequeno pedido-erro" role="alert">
+          <Icone nome="falhou" tamanho={13} /> {erro}
+        </p>
+      )}
     </section>
   )
 }
