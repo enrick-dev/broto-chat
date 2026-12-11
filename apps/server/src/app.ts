@@ -1792,15 +1792,19 @@ export function criaApp(d: Dependencias) {
     const p = c.get('pessoa')
     const b = await corpo(c, z.object({ dispositivo: dispositivoDe }))
     const agora = Date.now()
+    // repetir a dispensa no mesmo dispositivo em menos de 1 min não gera outro rastro (#377)
+    const anterior = db.visita(ws.id, p.id, b.dispositivo)?.dispensadoEm ?? 0
     db.marcaVisita(ws.id, p.id, b.dispositivo, { ultimaVisita: agora, dispensadoEm: agora })
-    db.registra({
-      workspaceId: ws.id,
-      tipo: 'resumo.dispensado',
-      atorTipo: 'pessoa',
-      atorId: p.id,
-      resumo: 'Dispensou o resumo de volta',
-      dados: {},
-    })
+    if (agora - anterior >= 60_000) {
+      db.registra({
+        workspaceId: ws.id,
+        tipo: 'resumo.dispensado',
+        atorTipo: 'pessoa',
+        atorId: p.id,
+        resumo: 'Dispensou o resumo de volta',
+        dados: {},
+      })
+    }
     return c.json({ ok: true })
   })
 
