@@ -318,8 +318,7 @@ describe('contas de IA', () => {
 describe('runtimes locais (#254)', () => {
   const falso = (async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url)
-    if (u.includes(':11434/v1/models'))
-      return Response.json({ data: [{ id: 'llama3.1:8b' }] })
+    if (u.includes(':11434/v1/models')) return Response.json({ data: [{ id: 'llama3.1:8b' }] })
     if (u.endsWith('/chat/completions') && init?.method === 'POST')
       return Response.json({
         choices: [
