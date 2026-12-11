@@ -2084,7 +2084,8 @@ kbd {
       circle at 50% 62%,
       color-mix(in srgb, var(--cor-agente) 34%, transparent),
       transparent 62%
-    ), color-mix(in srgb, var(--cor-agente) 9%, var(--superficie));
+    ),
+    color-mix(in srgb, var(--cor-agente) 9%, var(--superficie));
 }
 .galeria-principal {
   position: absolute;
@@ -2385,7 +2386,8 @@ kbd {
       circle at 50% 60%,
       color-mix(in srgb, var(--cor-agente) 32%, transparent),
       transparent 65%
-    ), color-mix(in srgb, var(--cor-agente) 8%, var(--superficie));
+    ),
+    color-mix(in srgb, var(--cor-agente) 8%, var(--superficie));
 }
 .loja-textos {
   display: flex;
