@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { config } from '@broto/config'
 import { Banco } from '@broto/db'
-import { VERSAO_PRECOS } from '@broto/tipos'
+import { PRECOS, VERSAO_PRECOS } from '@broto/tipos'
 import { criaApp } from './app'
 import { criaCifra } from './cifra'
 
@@ -95,3 +95,62 @@ test('agrega por modelo, agente e conta, com custo e versão da tabela, sem e-ma
   cookie = ''
   expect((await u('GET', `/api/w/${ws}/uso/agregado`)).status).toBe(401)
 })
+
+test('conta de outro workspace não aparece no agregado', async () => {
+  let cookie = ''
+  // biome-ignore lint/suspicious/noExplicitAny: respostas de teste
+  const u = async (metodo: string, caminho: string, corpo?: unknown): Promise<any> => {
+    const r = await app.app.request(caminho, {
+      method: metodo,
+      headers: { 'content-type': 'application/json', cookie },
+      ...(corpo ? { body: JSON.stringify(corpo) } : {}),
+    })
+    const sc = r.headers.get('set-cookie')
+    if (sc) cookie = sc.split(';')[0] ?? ''
+    const texto = await r.text()
+    let dados = null
+    try {
+      dados = JSON.parse(texto)
+    } catch {}
+    return { status: r.status, dados, texto }
+  }
+  const mk = async (email: string) =>
+    (await u('POST', '/api/conta/cadastro', { nome: 'X', email, senha: 'senha-bem-longa-1' })).dados
+      .workspaces[0].id as string
+  const wsA = await mk('a@alheia.test')
+  const wsB = await mk('b@alheia.test')
+  const agente = (
+    await u('POST', `/api/w/${wsB}/agentes`, {
+      nome: 'Bia',
+      provedor: 'anthropic',
+      modelo: 'claude-sonnet-5-5',
+    })
+  ).dados.agente
+  const alheia = banco.criaContaIa({
+    workspaceId: wsA,
+    provedor: 'anthropic',
+    apelido: 'DeOutro',
+    email: 'alheio@exemplo.com',
+    plano: 'pro',
+    ultimos4: 'AB12',
+    criadoPor: null,
+  })
+  const e = banco.criaExecucao({ workspaceId: wsB, agenteId: agente.id, pedido: 'x' })
+  banco.atualizaExecucao(e.id, { tokens: { entrada: 10, saida: 10 }, contaId: alheia.id })
+  const r = await u('GET', `/api/w/${wsB}/uso/agregado?dias=7`)
+  expect(r.status).toBe(200)
+  expect(r.texto).not.toContain('DeOutro')
+  expect(r.texto).not.toContain('AB12')
+  for (const l of r.dados.linhas) expect(l.conta).toBeNull()
+})
+
+test('PRECOS e VERSAO_PRECOS mudam juntos', () => {
+  // Mudou a tabela? Atualize VERSAO_PRECOS e este par.
+  const impressao = JSON.stringify(Object.entries(PRECOS).sort(([x], [y]) => x.localeCompare(y)))
+  expect([VERSAO_PRECOS, impressao]).toEqual([PAR_ESPERADO.versao, PAR_ESPERADO.impressao])
+})
+
+const PAR_ESPERADO = {
+  versao: '2026-12',
+  impressao: '[["claude-haiku-5-5",[0.1,0.5]],["claude-opus-5-5",[4,20]],["claude-sonnet-5-5",[2,10]]]',
+}
