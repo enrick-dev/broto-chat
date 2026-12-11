@@ -104,4 +104,23 @@ describe('resumo de volta (#293)', () => {
     await ana('POST', `/api/w/${ws}/resumo/visita`, { dispositivo: D1 })
     expect(Date.now() - (banco.visita(ws, pessoaId, D1)?.ultimaVisita ?? 0)).toBeLessThan(5000)
   })
+  test('sessão válida de outro workspace não lê nem grava o dispositivo alheio (#376)', async () => {
+    const eu = await bia('GET', '/api/conta')
+    const wsBia = eu.dados.workspaces?.[0]?.id as string | undefined
+    expect(wsBia).toBeTruthy()
+    expect(wsBia).not.toBe(ws)
+    await ana('POST', `/api/w/${ws}/resumo/visita`, { dispositivo: D1 })
+    const antes = banco.visita(ws, pessoaId, D1)
+    const eventosAntes = banco.eventos(ws, 100).length
+
+    for (const caminho of [`/api/w/${ws}/resumo/visita`, `/api/w/${ws}/resumo/dispensa`]) {
+      const r = await bia('POST', caminho, { dispositivo: D1 })
+      expect([401, 403, 404]).toContain(r.status)
+    }
+    const lido = await bia('GET', `/api/w/${ws}/resumo?dispositivo=${D1}`)
+    expect([401, 403, 404]).toContain(lido.status)
+
+    expect(banco.visita(ws, pessoaId, D1)).toEqual(antes)
+    expect(banco.eventos(ws, 100).length).toBe(eventosAntes)
+  })
 })
