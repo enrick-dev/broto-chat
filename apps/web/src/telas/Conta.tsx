@@ -444,7 +444,7 @@ function Sessoes() {
           <output className="token-novo">
             <p>Copie agora: este token não aparece de novo.</p>
             {urlInsegura && (
-              <div className="aviso-url" role="status">
+              <div className="aviso-url">
                 <strong>Este endereço não é seguro</strong>
                 <span>
                   O token viaja sem criptografia por HTTP. Use HTTPS (funnel ou um domínio) antes de usar o
