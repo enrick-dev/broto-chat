@@ -1,7 +1,8 @@
 import { z } from 'zod'
+import raiz from '../../../package.json'
 
-/** Versão do produto. Constante (não `npm_package_version`, que some no binário compilado); o build injeta a real depois. */
-export const VERSAO = '0.1.0'
+/** Versão do produto: vem do package.json da raiz, que o `bun build --compile` embute no binário (`npm_package_version` some lá). O desktop e a tag de release precisam bater com ela. */
+export const VERSAO: string = raiz.version
 
 /**
  * Todas as variáveis de ambiente do broto.chat, num lugar só. Nenhum outro pacote lê
