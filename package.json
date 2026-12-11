@@ -21,7 +21,8 @@
     "app:windows": "cd apps/desktop && PLATAFORMA=windows ARCH=x64 bun run scripts/empacota.ts",
     "app:linux": "cd apps/desktop && PLATAFORMA=linux ARCH=x64 bun run scripts/empacota.ts",
     "app:servidor": "cd apps/desktop && bun run scripts/empacota.ts --servidor",
-    "smoke:release": "bun scripts/smoke-release.ts"
+    "smoke:release": "bun scripts/smoke-release.ts",
+    "release:build": "bun scripts/build-release.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
