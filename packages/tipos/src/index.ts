@@ -823,7 +823,15 @@ export interface ContaIa {
  * O que iniciou a ação do rastro (#317). Só o servidor preenche; o modelo nunca define.
  * `nao_registrado` são os eventos de antes da coluna: nunca se afirma o que não se sabe.
  */
-export const INICIADORES = ['pessoa', 'rotina', 'passagem', 'meta', 'memoria', 'sistema', 'nao_registrado'] as const
+export const INICIADORES = [
+  'pessoa',
+  'rotina',
+  'passagem',
+  'meta',
+  'memoria',
+  'sistema',
+  'nao_registrado',
+] as const
 export type IniciadorEvento = (typeof INICIADORES)[number]
 
 /** Iniciadores em que ninguém estava olhando na hora ("o que rodou em meu nome enquanto eu estava fora"). */

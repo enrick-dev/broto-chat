@@ -25,7 +25,6 @@ import {
   type EstadoExecucao,
   type EstadoTarefa,
   type Evento,
-  type IniciadorEvento,
   type EventoEntrada,
   EXPIRA_CARTAO_MS,
   EXPIRA_GRAVACAO_MS,
@@ -35,6 +34,7 @@ import {
   type Habilidade,
   type Id,
   type Idioma,
+  type IniciadorEvento,
   type ItemCofre,
   type ItemGestao,
   type ItemPlano,
@@ -3343,9 +3343,10 @@ export class Banco {
    * Quem iniciou a ação, decidido aqui no servidor (nunca pelo que o modelo escreve):
    * pelo que foi dado, senão pela execução ligada ao evento, senão pelo ator.
    */
-  private iniciadorDe(
-    d: Pick<Evento, 'tipo' | 'atorTipo' | 'atorId' | 'dados'>,
-  ): { iniciador: IniciadorEvento; iniciadorId: Id | null } {
+  private iniciadorDe(d: Pick<Evento, 'tipo' | 'atorTipo' | 'atorId' | 'dados'>): {
+    iniciador: IniciadorEvento
+    iniciadorId: Id | null
+  } {
     if (d.atorTipo === 'pessoa') return { iniciador: 'pessoa', iniciadorId: d.atorId }
     if (d.tipo.startsWith('memoria.')) return { iniciador: 'memoria', iniciadorId: d.atorId }
     const x = typeof d.dados.execucaoId === 'string' ? this.execucao(d.dados.execucaoId) : null
@@ -3354,7 +3355,8 @@ export class Banco {
       if (x.rotinaId) return { iniciador: 'rotina', iniciadorId: x.rotinaId }
       if (x.pessoaId) return { iniciador: 'pessoa', iniciadorId: x.pessoaId }
     }
-    if (typeof d.dados.delegacaoId === 'string') return { iniciador: 'passagem', iniciadorId: d.dados.delegacaoId }
+    if (typeof d.dados.delegacaoId === 'string')
+      return { iniciador: 'passagem', iniciadorId: d.dados.delegacaoId }
     if (typeof d.dados.rotinaId === 'string') return { iniciador: 'rotina', iniciadorId: d.dados.rotinaId }
     if (d.atorTipo === 'sistema') return { iniciador: 'sistema', iniciadorId: null }
     return { iniciador: 'nao_registrado', iniciadorId: null }

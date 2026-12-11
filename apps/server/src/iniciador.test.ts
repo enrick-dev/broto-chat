@@ -45,12 +45,21 @@ afterAll(() => {
 
 describe('iniciador no rastro (#317)', () => {
   test('o servidor preenche: pessoa, sistema, rotina, passagem, memória', () => {
-    const rotina = banco.criaRotina({ workspaceId: ws, agenteId, nome: 'r', quando: 'todo dia', instrucao: 'x' })
+    const rotina = banco.criaRotina({
+      workspaceId: ws,
+      agenteId,
+      nome: 'r',
+      quando: 'todo dia',
+      instrucao: 'x',
+    })
     const xr = banco.criaExecucao({ workspaceId: ws, agenteId, pedido: 'x', rotinaId: rotina.id })
     const xp = banco.criaExecucao({ workspaceId: ws, agenteId, pedido: 'x', pessoaId })
     const xs = banco.criaExecucao({ workspaceId: ws, agenteId, pedido: 'x' })
 
-    expect(evento('a.pessoa', 'pessoa', pessoaId)).toMatchObject({ iniciador: 'pessoa', iniciadorId: pessoaId })
+    expect(evento('a.pessoa', 'pessoa', pessoaId)).toMatchObject({
+      iniciador: 'pessoa',
+      iniciadorId: pessoaId,
+    })
     expect(evento('a.sistema', 'sistema', null)).toMatchObject({ iniciador: 'sistema', iniciadorId: null })
     expect(evento('a.rotina', 'agente', agenteId, { execucaoId: xr.id })).toMatchObject({
       iniciador: 'rotina',
