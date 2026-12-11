@@ -219,7 +219,8 @@ export const api = {
   mudaSenha: (atual: string, nova: string) => pede('POST', '/conta/senha', { atual, nova }),
   sessoes: () => pede<Sessao[]>('GET', '/conta/sessoes'),
   fechaSessao: (id: string) => pede('DELETE', `/conta/sessoes/${id}`),
-  criaToken: (nome: string) => pede<{ token: string; urlInsegura?: boolean }>('POST', '/conta/tokens', { nome }),
+  criaToken: (nome: string) =>
+    pede<{ token: string; urlInsegura?: boolean }>('POST', '/conta/tokens', { nome }),
   iniciaDoisFatores: () => pede<{ segredo: string; link: string }>('POST', '/conta/dois-fatores/iniciar'),
   ligaDoisFatores: (segredo: string, codigo: string) =>
     pede<Pessoa>('POST', '/conta/dois-fatores/ligar', { segredo, codigo }),

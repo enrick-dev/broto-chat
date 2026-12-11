@@ -447,8 +447,8 @@ function Sessoes() {
               <div className="aviso-url" role="status">
                 <strong>Este endereço não é seguro</strong>
                 <span>
-                  O token viaja sem criptografia por HTTP. Use HTTPS (funnel ou um domínio) antes de usar o token
-                  fora desta rede.
+                  O token viaja sem criptografia por HTTP. Use HTTPS (funnel ou um domínio) antes de usar o
+                  token fora desta rede.
                 </span>
               </div>
             )}
