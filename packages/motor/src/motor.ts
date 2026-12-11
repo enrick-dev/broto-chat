@@ -401,7 +401,7 @@ export class Motor {
         return openai(base, k)
       }
       case 'ollama':
-        return openai(`${this.o.chave(ws, 'OLLAMA_URL') ?? this.o.ollamaUrl}/v1`)
+        return openai(`${this.o.chave(ws, 'OLLAMA_URL') ?? this.o.ollamaUrl}/v1`, undefined, { local: true })
       case 'claude-code':
         return claudeCode(this.o.claudeBin)
     }
