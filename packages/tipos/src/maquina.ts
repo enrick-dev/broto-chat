@@ -16,10 +16,11 @@ export type Ordem =
       segundos?: number
       maxSaidaKb?: number
     }
-  | { tipo: 'tela'; agente: Id }
+  | { tipo: 'tela'; agente: Id; conversa?: Id }
   | {
       tipo: 'mouse'
       agente: Id
+      conversa?: Id
       acao: 'clicar' | 'duplo' | 'direito' | 'mover' | 'rolar' | 'arrastar'
       x?: number
       y?: number
@@ -27,14 +28,16 @@ export type Ordem =
       direcao?: 'cima' | 'baixo' | 'esquerda' | 'direita'
       quantidade?: number
     }
-  | { tipo: 'teclado'; agente: Id; texto?: string; teclas?: string }
-  | { tipo: 'navegador'; agente: Id; url: string }
-  | ({ tipo: 'pagina'; agente: Id } & (
+  | { tipo: 'teclado'; agente: Id; conversa?: Id; texto?: string; teclas?: string }
+  | { tipo: 'navegador'; agente: Id; conversa?: Id; url: string }
+  | ({ tipo: 'pagina'; agente: Id; conversa?: Id } & (
       | { acao: 'ler' }
       | { acao: 'clicar'; alvo: string }
       | { acao: 'preencher'; alvo: string; texto: string; enviar?: boolean }
     ))
   | { tipo: 'desliga-tela'; agente: Id }
+  /** quem usou a tela do agente (último uso e usos dos últimos 120 s), só para aviso */
+  | { tipo: 'uso-tela'; agente: Id }
   /** como a máquina está agora: carga, memória e disco */
   | { tipo: 'saude' }
   /** fecha todas as telas e navegadores e reconecta (os agentes voltam limpos) */
