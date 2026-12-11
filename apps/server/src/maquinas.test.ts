@@ -184,17 +184,33 @@ describe('máquinas', () => {
     expect(JSON.stringify(r.dados)).not.toContain('segredo')
   })
 
-  test('assumir a tela deixa rastro na Atividade', () => {
-    // a assunção real exige o VNC: aqui confere só o tipo de evento gravado pelo servidor
-    banco.registra({
-      workspaceId: ws,
-      tipo: 'tela.assumida',
-      atorTipo: 'pessoa',
-      atorId: 'p',
-      resumo: 'Assumiu a tela de um agente',
-      dados: {},
-    })
-    expect(banco.eventos(ws, 5, { tipo: 'tela.' }).length).toBe(1)
+  test('assumir a tela pelo caminho da pessoa grava tela.assumida; só ver não grava', async () => {
+    const id = (await pede('GET', `/api/w/${ws}/maquinas`)).dados[0].id
+    const ag = banco.agentes(ws)[0]?.id ?? ''
+    const abre = async (modo: string) => {
+      const v = new WebSocket(
+        `${base.replace('http', 'ws')}/api/w/${ws}/maquinas/${id}/tela/${ag}?modo=${modo}`,
+        {
+          headers: { cookie },
+        } as never,
+      )
+      await new Promise<void>((ok, falha) => {
+        v.onopen = () => ok()
+        v.onerror = () => falha(new Error('ws'))
+      })
+      return v
+    }
+    const antes = banco.eventos(ws, 50, { tipo: 'tela.' }).length
+    const ver = await abre('ver')
+    await Bun.sleep(200)
+    ver.close()
+    expect(banco.eventos(ws, 50, { tipo: 'tela.' }).length).toBe(antes)
+    const assume = await abre('assumir')
+    expect(await ate(() => banco.eventos(ws, 50, { tipo: 'tela.' }).length === antes + 1)).toBe(true)
+    assume.close()
+    const e = banco.eventos(ws, 50, { tipo: 'tela.assumida' })[0]
+    expect(e?.atorTipo).toBe('pessoa')
+    expect(e?.dados).toMatchObject({ maquinaId: id, agenteId: ag })
   })
 
   test('o filtro de só ver deixa passar pedidos de tela e descarta teclado e mouse', () => {
