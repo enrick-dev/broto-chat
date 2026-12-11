@@ -42,6 +42,24 @@ function espreguica() {
   }
 }
 
+/** `espiadinha` em até 2 Brotos visíveis de outros agentes (alguém fez algo: entrega, tarefa feita). */
+export function espiadinha(origem: string) {
+  const vh = typeof innerHeight === 'number' ? innerHeight : 0
+  const vw = typeof innerWidth === 'number' ? innerWidth : 0
+  const porAgente = new Map<string, HTMLElement>()
+  for (const v of vivos) {
+    if (v.agenteId === origem || !v.el || !v.el.isConnected || porAgente.has(v.agenteId)) continue
+    const r = v.el.getBoundingClientRect()
+    if (r.width > 0 && r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw)
+      porAgente.set(v.agenteId, v.el)
+  }
+  const lista = [...porAgente]
+  for (let i = 0; i < 2 && lista.length; i++) {
+    const [id, el] = lista.splice(Math.floor(Math.random() * lista.length), 1)[0] as [string, HTMLElement]
+    reage(id, 'espiadinha', { prioridade: 'ocioso', so: el })
+  }
+}
+
 /**
  * Ocioso: sem ponteiro, teclado ou toque por 20s, os Brotos em repouso congelam numa pose.
  * Cada <broto-pet> tem seu laço de animação (~30 quadros por segundo) e o app aberto parado

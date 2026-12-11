@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
 import { casa, vai } from './rota'
-import { fechaWorkspace, muda, ouveAvisos, useEstado } from './store'
+import { fechaWorkspace, muda, useEstado } from './store'
 import { Agente } from './telas/Agente'
 import { Ajustes } from './telas/Ajustes'
 import { Atalhos } from './telas/Atalhos'
@@ -12,7 +12,7 @@ import { Conversa } from './telas/Conversa'
 import { Equipe } from './telas/Equipe'
 import { NovoAgente } from './telas/NovoAgente'
 import { Trabalho } from './telas/Trabalho'
-import { Broto, reage } from './ui/Broto'
+import { Broto } from './ui/Broto'
 import { iniciais } from './ui/base'
 import { Icone } from './ui/Icone'
 import { ListaLateral } from './ui/Lista'
@@ -106,17 +106,6 @@ export function Casca({ caminho }: { caminho: string }) {
   useEffect(() => {
     if (conversaAberta && !abas.includes(conversaAberta)) setAbas((a) => [...a, conversaAberta].slice(-8))
   }, [conversaAberta])
-
-  // os Brotos comemoram quando terminam um trabalho ou quando você deixa seguir
-  useEffect(
-    () =>
-      ouveAvisos((a) => {
-        if (a.tipo === 'execucao' && a.execucao.estado === 'pronta') reage(a.execucao.agenteId, 'heureux')
-        if (a.tipo === 'aprovacao' && a.aprovacao.estado === 'aprovada')
-          reage(a.aprovacao.agenteId, 'heureux')
-      }),
-    [],
-  )
 
   useEffect(() => {
     const atalho = (e: KeyboardEvent) => {
