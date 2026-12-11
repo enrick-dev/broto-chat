@@ -314,3 +314,71 @@ describe('contas de IA', () => {
     expect(JSON.stringify(eventos)).not.toContain('SEGREDO-DE-TESTE')
   })
 })
+
+describe('runtimes locais (#254)', () => {
+  const falso = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = String(url)
+    if (u.includes(':11434/v1/models'))
+      return Response.json({ data: [{ id: 'llama3.1:8b' }] })
+    if (u.endsWith('/chat/completions') && init?.method === 'POST')
+      return Response.json({
+        choices: [
+          {
+            message: {
+              tool_calls: [{ function: { name: 'dizer_ola', arguments: '{"nome":"teste"}' } }],
+            },
+          },
+        ],
+      })
+    throw new Error('sem rede')
+  }) as typeof fetch
+
+  const comFalso = async () => {
+    const dir2 = mkdtempSync(join(tmpdir(), 'broto-locais-'))
+    const a = criaApp({
+      config: config({ DATA_DIR: dir2, PUBLIC_URL: 'http://broto.test', CADASTRO_ABERTO: 'true' }),
+      db: new Banco(),
+      cifra: await criaCifra('s'.repeat(32)),
+      buscaLocal: falso,
+    })
+    return { a, dir2 }
+  }
+
+  test('lista o que achou e testa a capacidade, só em 127.0.0.1', async () => {
+    const { a, dir2 } = await comFalso()
+    let cookie = ''
+    const chama = async (m: string, p: string, corpo?: unknown) => {
+      const r = await a.app.request(p, {
+        method: m,
+        headers: { 'content-type': 'application/json', cookie },
+        ...(corpo ? { body: JSON.stringify(corpo) } : {}),
+      })
+      const sc = r.headers.get('set-cookie')
+      if (sc) cookie = sc.split(';')[0] ?? ''
+      return { status: r.status, dados: (await r.json().catch(() => null)) as Json }
+    }
+    const cad = await chama('POST', '/api/conta/cadastro', {
+      nome: 'Ana',
+      email: 'ana@locais.test',
+      senha: 'senha-bem-longa-1',
+    })
+    expect(cad.status).toBeLessThan(300)
+    const slug = cad.dados.workspaces[0].id
+    const l = await chama('GET', `/api/w/${slug}/contas-ia/locais`)
+    expect(l.status).toBe(200)
+    expect(l.dados.runtimes).toHaveLength(1)
+    expect(l.dados.runtimes[0].nome).toBe('Ollama')
+    const t = await chama('POST', `/api/w/${slug}/contas-ia/locais/testar`, {
+      base: 'http://127.0.0.1:11434/v1',
+      modelo: 'llama3.1:8b',
+    })
+    expect(t.dados.capacidade).toBe('bom_com_ferramentas')
+    const fora = await chama('POST', `/api/w/${slug}/contas-ia/locais/testar`, {
+      base: 'http://10.0.0.5:11434/v1',
+      modelo: 'x',
+    })
+    expect(fora.status).toBe(400)
+    a.motor.encerra()
+    rmSync(dir2, { recursive: true, force: true })
+  })
+})
