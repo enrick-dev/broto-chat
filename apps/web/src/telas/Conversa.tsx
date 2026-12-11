@@ -21,6 +21,7 @@ import {
 } from '../ui/Chat'
 import { Icone } from '../ui/Icone'
 import { sugestoesPara } from '../ui/sugestoes'
+import { CartaoComPonteiro } from './CartaoComPonteiro'
 import { meuContexto } from './equipe/comum'
 import { PainelAgente, PainelCanal } from './PainelAgente'
 
@@ -267,7 +268,7 @@ export function Conversa({
           }}
         >
           {semPedido && agente && (
-            <div className="vazio-agente">
+            <CartaoComPonteiro agente={agente} className="vazio-agente">
               <Broto
                 cor={agente.cor}
                 estado={agente.estado}
@@ -306,7 +307,7 @@ export function Conversa({
                     </button>
                   ))}
               </div>
-            </div>
+            </CartaoComPonteiro>
           )}
           {canal && mensagens.length === 0 && (
             <div className="vazio-agente">
