@@ -1,0 +1,88 @@
+{
+  "sobre": "Exemplos da ponte do notch, versão 1 (ADR 0039). O teste em TypeScript e o teste em Swift leem este arquivo: os dois lados aceitam as válidas e recusam as inválidas com o mesmo motivo.",
+  "versao": 1,
+  "entrada": {
+    "validas": [
+      "{\"v\":1,\"tipo\":\"estado\",\"time\":[{\"id\":\"ag_1\",\"nome\":\"Lia\",\"estado\":\"trabalhando\"},{\"id\":\"ag_2\",\"nome\":\"Tutu\",\"estado\":\"dormindo\"}],\"pedeVoce\":2}",
+      "{\"v\":1,\"tipo\":\"estado\",\"time\":[],\"pedeVoce\":0}",
+      "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"agente\":\"Lia\",\"texto\":\"Mandar o e-mail para a Ana?\",\"risco\":\"baixo\"},{\"id\":\"ok_2\",\"agente\":\"Max\",\"texto\":\"Apagar a pasta antiga\",\"risco\":\"alto\"}]}",
+      "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[]}",
+      "{\"v\":1,\"tipo\":\"execucoes\",\"lista\":[{\"id\":\"ex_1\",\"agente\":\"Lia\",\"passo\":\"Lendo a planilha\"}]}",
+      "{\"v\":1,\"tipo\":\"reacao\",\"agente\":\"Lia\",\"reacao\":\"entrega\",\"texto\":\"Relatório pronto\"}",
+      "{\"v\":1,\"tipo\":\"encerrar\"}",
+      "{\"tipo\":\"encerrar\",\"v\":1}"
+    ],
+    "invalidas": [
+      {
+        "linha": "{\"v\":2,\"tipo\":\"estado\",\"time\":[],\"pedeVoce\":0}",
+        "motivo": "versao_desconhecida",
+        "recebida": 2
+      },
+      { "linha": "{\"v\":0,\"tipo\":\"encerrar\"}", "motivo": "versao_desconhecida", "recebida": 0 },
+      { "linha": "{\"v\":2,\"tipo\":\"novidade\"}", "motivo": "versao_desconhecida", "recebida": 2 },
+      { "linha": "{\"v\":\"1\",\"tipo\":\"encerrar\"}", "motivo": "invalida" },
+      { "linha": "{\"v\":true,\"tipo\":\"encerrar\"}", "motivo": "invalida" },
+      { "linha": "{\"v\":1.5,\"tipo\":\"encerrar\"}", "motivo": "invalida" },
+      { "linha": "{\"tipo\":\"encerrar\"}", "motivo": "invalida" },
+      { "linha": "não é json", "motivo": "invalida" },
+      { "linha": "[1,2]", "motivo": "invalida" },
+      { "linha": "{\"v\":1}", "motivo": "invalida" },
+      { "linha": "{\"v\":1,\"tipo\":\"desconhecido\"}", "motivo": "invalida" },
+      { "linha": "{\"v\":1,\"tipo\":\"encerrar\",\"sessao\":\"abc\"}", "motivo": "invalida" },
+      { "linha": "{\"v\":1,\"tipo\":\"estado\",\"time\":[],\"pedeVoce\":-1}", "motivo": "invalida" },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"estado\",\"time\":[{\"id\":\"ag_1\",\"nome\":\"Lia\",\"estado\":\"voando\"}],\"pedeVoce\":0}",
+        "motivo": "invalida"
+      },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"estado\",\"time\":[{\"id\":\"ag 1\",\"nome\":\"Lia\",\"estado\":\"dormindo\"}],\"pedeVoce\":0}",
+        "motivo": "invalida"
+      },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"agente\":\"Lia\",\"texto\":\"Mandar\",\"risco\":\"enorme\"}]}",
+        "motivo": "invalida"
+      },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"agente\":\"Lia\",\"texto\":\"Mandar\",\"risco\":\"baixo\",\"token\":\"x\"}]}",
+        "motivo": "invalida"
+      },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"agente\":\"Lia\",\"texto\":\"duas\\nlinhas\",\"risco\":\"baixo\"}]}",
+        "motivo": "invalida"
+      },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"agente\":\"Lia\",\"texto\":\"\",\"risco\":\"baixo\"}]}",
+        "motivo": "invalida"
+      },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"reacao\",\"agente\":\"Lia\",\"reacao\":\"festa\",\"texto\":\"oi\"}",
+        "motivo": "invalida"
+      },
+      { "linha": "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\"}", "motivo": "invalida" }
+    ]
+  },
+  "saida": {
+    "validas": [
+      "{\"v\":1,\"tipo\":\"pronto\",\"versoes\":[1]}",
+      "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\"}",
+      "{\"v\":1,\"tipo\":\"recusar\",\"id\":\"ok_1\"}",
+      "{\"v\":1,\"tipo\":\"abrir\",\"id\":\"ok_2\"}",
+      "{\"v\":1,\"tipo\":\"abrir\",\"id\":null}",
+      "{\"v\":1,\"tipo\":\"erro\",\"motivo\":\"versao_desconhecida\",\"recebida\":2}",
+      "{\"v\":1,\"tipo\":\"erro\",\"motivo\":\"invalida\"}"
+    ],
+    "invalidas": [
+      {
+        "linha": "{\"v\":3,\"tipo\":\"permitir\",\"id\":\"ok_1\"}",
+        "motivo": "versao_desconhecida",
+        "recebida": 3
+      },
+      { "linha": "{\"v\":1,\"tipo\":\"permitir\"}", "motivo": "invalida" },
+      { "linha": "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"../x\"}", "motivo": "invalida" },
+      { "linha": "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\",\"onde\":\"app\"}", "motivo": "invalida" },
+      { "linha": "{\"v\":1,\"tipo\":\"pronto\",\"versoes\":[]}", "motivo": "invalida" },
+      { "linha": "{\"v\":1,\"tipo\":\"erro\",\"motivo\":\"qualquer\"}", "motivo": "invalida" },
+      { "linha": "{\"v\":1,\"tipo\":\"estado\",\"time\":[],\"pedeVoce\":0}", "motivo": "invalida" }
+    ]
+  }
+}
