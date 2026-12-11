@@ -24,7 +24,7 @@ export interface ItemMenu {
 
 /**
  * Menu de ações ("⋯"): um botão que abre um balão com itens. Setas andam, Enter escolhe,
- * Esc fecha e devolve o foco ao botão.
+ * Esc e Tab fecham e devolvem o foco ao botão.
  */
 export function Menu({
   itens,
@@ -65,7 +65,9 @@ export function Menu({
         onClick={(e) => {
           e.stopPropagation()
           setAberto((v) => !v)
-          requestAnimationFrame(() => balao.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus())
+          requestAnimationFrame(() =>
+            balao.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus(),
+          )
         }}
       >
         {gatilho ?? <Icone nome={icone} tamanho={16} />}
@@ -76,7 +78,9 @@ export function Menu({
           tabIndex={-1}
           onKeyDown={(e) => {
             if (e.key === 'Tab') {
+              // devolve o foco ao botão e deixa o Tab seguir dali (sem preventDefault)
               fecha()
+              botao.current?.focus()
               return
             }
             if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) foca(e.key)
