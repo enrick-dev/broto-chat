@@ -880,6 +880,46 @@ body {
 .msg-respostas:hover {
   background: color-mix(in srgb, var(--acento) 12%, transparent);
 }
+.cartao-aprovacao {
+  display: grid;
+  gap: 4px;
+  width: min(440px, 100%);
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--texto) 9%, transparent);
+  background: var(--superficie);
+}
+.cartao-aprovacao-topo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cartao-aprovacao-selo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--texto) 15%, transparent);
+  font-size: 12.5px;
+  color: var(--texto);
+}
+.cartao-aprovacao.aprovada .cartao-aprovacao-selo .icone {
+  color: var(--pronto);
+}
+.cartao-aprovacao-titulo {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.cartao-aprovacao-titulo:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.cartao-aprovacao-rastro {
+  margin: 0;
+}
+
 .marca-decisao {
   display: inline-flex;
   align-items: center;
