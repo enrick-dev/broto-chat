@@ -42,6 +42,7 @@ import {
   DELEGACAO_ABERTA,
   deMarkdown,
   deSkillMd,
+  descreveErro,
   destinoDoPedido,
   type Evento,
   EXPRESSOES_BROTO,
@@ -347,7 +348,7 @@ export function criaApp(d: Dependencias) {
       para: cv.email,
       assunto: `${nome} chamou você para o ${ws.nome} no broto.chat`,
       texto: `${nome} chamou você para o time ${ws.nome}, onde pessoas e agentes trabalham juntos.\n\nEntre por aqui:\n${cfg.PUBLIC_URL}/convite/${cv.token}`,
-    }).catch((e) => console.error('convite:', (e as Error).message))
+    }).catch((e) => console.error('convite:', descreveErro(e)))
   }
   ganchosGestao.conexaoMudou = (cx, ligar) => {
     void apps
@@ -357,7 +358,7 @@ export function criaApp(d: Dependencias) {
         const nova = await apps.testa(cx)
         avisa(cx.workspaceId, { tipo: 'conexao', conexao: nova })
       })
-      .catch((e) => console.error('app:', (e as Error).message))
+      .catch((e) => console.error('app:', descreveErro(e)))
   }
   ganchosGestao.conexaoApagada = (cx) => {
     void apps.fecha(cx.id).catch(() => {})
@@ -418,7 +419,7 @@ export function criaApp(d: Dependencias) {
       if (so && m.id !== so) continue
       if (para && !para.includes(m.id)) continue
       if (emSilencio(db.preferencias(wsId, m.id), ws.ajustes.fuso)) continue
-      enviador({ para: m.email, assunto, texto }).catch((e) => console.error('e-mail:', (e as Error).message))
+      enviador({ para: m.email, assunto, texto }).catch((e) => console.error('e-mail:', descreveErro(e)))
     }
   }
   const avisa = (ws: Id, a: Aviso) => {
@@ -445,7 +446,7 @@ export function criaApp(d: Dependencias) {
 
   app.onError((erro, c) => {
     if (erro instanceof ErroPedido) return c.json({ erro: erro.message }, erro.status)
-    console.error(erro)
+    console.error(descreveErro(erro))
     return c.json({ erro: 'Algo deu errado do nosso lado.' }, 500)
   })
 
@@ -1249,7 +1250,7 @@ export function criaApp(d: Dependencias) {
         .then(() => {
           enviado = true
         })
-        .catch((e) => console.error('convite:', (e as Error).message))
+        .catch((e) => console.error('convite:', descreveErro(e)))
     }
     db.registra({
       workspaceId: ws.id,

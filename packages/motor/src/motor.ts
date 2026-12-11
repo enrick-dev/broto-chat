@@ -11,6 +11,7 @@ import {
   DELEGACAO_ABERTA,
   type Delegacao,
   decide,
+  descreveErro,
   type EventoEntrada,
   type Execucao,
   type Id,
@@ -322,7 +323,7 @@ export class Motor {
       this.avisa(e.workspaceId, { tipo: 'execucao', execucao: rodando })
       this.marcaDelegacao(rodando, 'trabalhando')
       this.roda(rodando, ctrl.signal)
-        .catch((erro) => console.error('[motor]', erro))
+        .catch((erro) => console.error('[motor]', descreveErro(erro)))
         .finally(() => {
           this.emCurso.delete(e.id)
           this.fechaEventos(e.id)
@@ -1267,7 +1268,7 @@ export class Motor {
         gasta(r.uso)
         v = leVerificacao(r.texto)
       } catch (erro) {
-        console.error('[motor] verificador', erro)
+        console.error('[motor] verificador', descreveErro(erro))
       }
     }
     this.ultimaVerificacao = v
@@ -1304,7 +1305,7 @@ export class Motor {
     if (!calado) this.posta(e, agente, texto.replaceAll(SILENCIO, '').trim(), comPassos)
     this.estado(e.workspaceId, agente.id, 'respondeu')
     this.fechaDelegacao(e, 'concluida', texto)
-    this.talvezResuma(e, agente).catch((erro) => console.error('[motor] resumo', erro))
+    this.talvezResuma(e, agente).catch((erro) => console.error('[motor] resumo', descreveErro(erro)))
     if (e.tarefaId) this.segueTarefa(e, agente, texto)
     if (e.rotinaId) {
       const r = this.db.atualizaRotina(e.rotinaId, { ultimoEstado: 'pronta' })
@@ -1324,7 +1325,7 @@ export class Motor {
     // plano todo feito: antes da pessoa, um avaliador separado confere
     if (!abertos.length && t.plano.length >= 2) {
       this.avaliaTarefa(e, agente, resposta).catch((erro) => {
-        console.error('[motor] avaliação', erro)
+        console.error('[motor] avaliação', descreveErro(erro))
         this.paraRevisao(e.workspaceId, t.id)
       })
       return
@@ -1487,7 +1488,7 @@ export class Motor {
           }
         }
       } catch (erro) {
-        console.error('[motor] curadoria', erro)
+        console.error('[motor] curadoria', descreveErro(erro))
       }
     }
     if (juntadas || removidas)
@@ -1625,7 +1626,7 @@ export class Motor {
       this.verificaPrazos()
       // acorda quem esperava uma nova tentativa e as mensagens que juntavam
       this.enfileira()
-      this.curaMemorias().catch((erro) => console.error('[motor] curadoria', erro))
+      this.curaMemorias().catch((erro) => console.error('[motor] curadoria', descreveErro(erro)))
     }, intervaloMs)
     this.verificaRotinas()
     this.verificaPrazos()
