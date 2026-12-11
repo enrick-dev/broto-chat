@@ -96,6 +96,38 @@ describe('escopo de visão', () => {
     expect((await dona('GET', `/api/w/${ws}/tarefas`)).dados).toHaveLength(2)
   })
 
+  test('lista de aprovações respeita o escopo: restrito só vê as de agente visível', async () => {
+    const lista = (await dona('GET', `/api/w/${ws}/agentes`)).dados as Json[]
+    const pede = (nome: string) => {
+      const a = lista.find((x) => x.nome === nome)
+      const e = banco.criaExecucao({ workspaceId: ws, agenteId: a.id, pedido: 'x' })
+      banco.criaAprovacao({
+        workspaceId: ws,
+        execucaoId: e.id,
+        agenteId: a.id,
+        conversaId: null,
+        ferramenta: 'rodar_comando',
+        argumentos: { comando: 'ls' },
+        chamadaId: `c-${nome}`,
+        titulo: `Pedido de ${nome}`,
+        resumo: '',
+        risco: 'medio',
+        motivo: 'teste',
+        liberavel: true,
+      })
+    }
+    pede('Max')
+    pede('Rui')
+    const doCaio = (await caio('GET', `/api/w/${ws}/aprovacoes?estado=pendente`)).dados.map(
+      (a: Json) => a.titulo,
+    )
+    expect(doCaio).toEqual(['Pedido de Max'])
+    const todas = (await dona('GET', `/api/w/${ws}/aprovacoes?estado=pendente`)).dados.map(
+      (a: Json) => a.titulo,
+    )
+    expect(todas.sort()).toEqual(['Pedido de Max', 'Pedido de Rui'])
+  })
+
   test('auditoria no escopo: o que a pessoa fez e o que envolve agente que ela vê', async () => {
     // dá ao Caio a permissão de ver auditoria por um cargo do time
     const cargo = await dona('POST', `/api/w/${ws}/cargos`, {
