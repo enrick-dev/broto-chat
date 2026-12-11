@@ -3729,10 +3729,10 @@ button.painel-linha {
 }
 
 /* entrar: tudo numa coluna central, a marca e o formulário lado a lado */
+/* largura total para o fundo; a coluna de 1080px sai do padding lateral */
 .entrar {
-  max-width: 1080px;
-  margin: 0 auto;
   gap: 64px;
+  padding-inline: max(24px, 8vw, calc((100% - 1080px) / 2));
 }
 .entrar-pontos {
   list-style: none;
@@ -3755,6 +3755,58 @@ button.painel-linha {
 }
 .entrar-form {
   box-shadow: 0 24px 60px rgb(0 0 0 / 0.25);
+}
+/* fundo com profundidade: brilho do broto atrás da marca, azul no canto, pontos que somem nas bordas */
+.entrar {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(
+      ellipse 50% 60% at 25% 45%,
+      color-mix(in srgb, var(--broto) 14%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 45% 55% at 85% 90%,
+      color-mix(in srgb, var(--acento) 12%, transparent),
+      transparent 70%
+    ),
+    var(--fundo);
+}
+.entrar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: radial-gradient(color-mix(in srgb, var(--texto) 14%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, #000 20%, transparent 80%);
+  pointer-events: none;
+}
+.entrar-form {
+  background: color-mix(in srgb, var(--superficie) 88%, transparent);
+  backdrop-filter: blur(10px);
+  border-color: color-mix(in srgb, var(--texto) 12%, var(--linha));
+}
+.entrar-marca h1 {
+  letter-spacing: -0.035em;
+}
+.entrar-pontos li {
+  padding: 8px 12px;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-cartao);
+  background: color-mix(in srgb, var(--superficie) 70%, transparent);
+}
+@media (max-width: 64rem) {
+  .entrar {
+    background:
+      radial-gradient(
+        ellipse 90% 40% at 50% 12%,
+        color-mix(in srgb, var(--broto) 14%, transparent),
+        transparent 70%
+      ),
+      var(--fundo);
+  }
 }
 /* configurações: a mesma largura em todas as seções */
 .ajustes-conteudo > * {
