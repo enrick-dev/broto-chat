@@ -24,6 +24,7 @@ import {
   MAX_VOLTAS_TAREFA,
   type Memoria,
   mesmaLembranca,
+  NOME_CAMPO,
   type Ordem,
   type Parte,
   type Passo,
@@ -86,6 +87,7 @@ import {
   type Resultado,
   type Turno,
 } from './historico'
+import { comLimite } from './limite'
 import {
   DOBRA_A_PARTIR,
   depoisDo,
@@ -112,6 +114,10 @@ export interface OpcoesMotor {
   ollamaUrl: string
   claudeBin: string
   openaiBase?: string | undefined
+  /** quanto uma chamada ao provedor pode levar (padrão 30 min; o Claude Code trabalha longo) */
+  tempoProvedorMs?: number
+  /** quanto uma ferramenta pode levar (padrão 10 min) */
+  tempoFerramentaMs?: number
   /** troca o provedor (testes) */
   provedorDe?: (agente: Agente) => Provedor
   /** conexões com apps (MCP); sem elas, só as ferramentas do broto */
@@ -846,7 +852,12 @@ export class Motor {
           : null
       try {
         ctx.chamadaId = c.id
-        const r = await f.executa(ctx, c.argumentos)
+        const r = await comLimite(
+          `A ferramenta ${c.nome}`,
+          this.o.tempoFerramentaMs ?? 10 * 60_000,
+          sinal,
+          (s) => f.executa({ ...ctx, sinal: s }, c.argumentos),
+        )
         if (typeof r !== 'string' && r.aguarda) {
           marcaUltimo('esperando')
           return { chamadaId: c.id, nome: c.nome, conteudo: '', aguarda: r.aguarda }
@@ -1048,16 +1059,18 @@ export class Motor {
       for (let volta = 0; volta < (this.o.maxVoltas ?? 12); volta++) {
         if (sinal?.aborted) return
         const pedido = () =>
-          provedor.responde({
-            sistema: this.sistema(agente, ws),
-            turnos: aliviaImagens(historico),
-            ferramentas,
-            modelo: cerebro.modelo,
-            esforco: agente.esforco,
-            pasta,
-            ...(ponte ? { ponte } : {}),
-            ...(sinal ? { sinal } : {}),
-          })
+          comLimite('A resposta do provedor', this.o.tempoProvedorMs ?? 30 * 60_000, sinal, (s) =>
+            provedor.responde({
+              sistema: this.sistema(agente, ws),
+              turnos: aliviaImagens(historico),
+              ferramentas,
+              modelo: cerebro.modelo,
+              esforco: agente.esforco,
+              pasta,
+              ...(ponte ? { ponte } : {}),
+              sinal: s,
+            }),
+          )
         let r: Awaited<ReturnType<Provedor['responde']>>
         try {
           r = await pedido()
@@ -1805,13 +1818,33 @@ export class Motor {
   }
 }
 
-function resumoDe(c: Chamada) {
+/** Um valor em texto para o cartão de aprovação: objetos e listas viram frases, nunca [object Object]. */
+function valorDoResumo(v: unknown, nivel = 0): string {
+  if (v === null || v === undefined || v === '') return '—'
+  if (typeof v === 'boolean') return v ? 'sim' : 'não'
+  if (typeof v === 'string') return v.length > 120 ? `${v.slice(0, 120)}…` : v
+  if (typeof v === 'number') return String(v)
+  if (Array.isArray(v)) return v.length ? v.map((x) => valorDoResumo(x, nivel + 1)).join(', ') : '—'
+  if (typeof v === 'object') {
+    const campos = Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined)
+    if (!campos.length) return '—'
+    const texto = campos.map(([k, x]) => `${NOME_CAMPO[k] ?? k}: ${valorDoResumo(x, nivel + 1)}`).join('; ')
+    return nivel > 0 ? `(${texto})` : texto
+  }
+  return String(v)
+}
+
+export function resumoDe(c: Chamada) {
   const a = c.argumentos
   if (c.nome === 'rodar_comando') return `Comando: ${String(a.comando ?? '')}`
   if (c.nome === 'chamar_api')
-    return `${String(a.metodo ?? 'POST')} ${String(a.url ?? '')}${a.corpo ? ` · corpo: ${String(a.corpo).slice(0, 200)}` : ''}`
+    return `${String(a.metodo ?? 'POST')} ${String(a.url ?? '')}${a.corpo ? ` · corpo: ${valorDoResumo(a.corpo)}` : ''}`
   return Object.entries(a)
-    .map(([k, v]) => `${k}: ${String(v).slice(0, 120)}`)
+    .map(([k, v]) =>
+      k === 'dados' && v && typeof v === 'object' && !Array.isArray(v)
+        ? valorDoResumo(v)
+        : `${NOME_CAMPO[k] ?? k}: ${valorDoResumo(v)}`,
+    )
     .join(' · ')
 }
 

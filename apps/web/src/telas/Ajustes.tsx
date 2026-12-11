@@ -23,6 +23,7 @@ import { AutonomiaSecao } from './AutonomiaSecao'
 import { ClaudeSecao } from './ClaudeSecao'
 import { ComputadorSecao, ponteDoApp } from './Computador'
 import { AvatarPessoa, ContaSecao, Linha, NotificacoesSecao, PessoasSecao, WorkspaceSecao } from './Conta'
+import { ContasIaSecao } from './ContasIaSecao'
 import { CargosSecao } from './equipe/Cargos'
 import { HistoricoSecao } from './HistoricoSecao'
 import { MaquinasSecao } from './Maquinas'
@@ -44,6 +45,7 @@ const GRUPOS: { titulo?: string; itens: [string, string, string][] }[] = [
       ['geral', 'Geral', 'ajustes'],
       ['autonomia', 'Autonomia', 'escudo'],
       ['provedores', 'Provedores de IA', 'ia'],
+      ['contas', 'Contas de IA', 'usuario'],
       ['apps', 'Apps conectados', 'tomada'],
       ['maquinas', 'Máquinas', 'computador'],
       ['cofre', 'Cofre', 'cadeado'],
@@ -77,7 +79,11 @@ export const temaSalvo = (): Tema => {
 }
 
 /** Seções que pedem uma permissão para aparecer. */
-const PRECISA: Record<string, Permissao> = { uso: 'custos.ver', auditoria: 'auditoria.ver' }
+const PRECISA: Record<string, Permissao> = {
+  uso: 'custos.ver',
+  auditoria: 'auditoria.ver',
+  contas: 'chaves.ia',
+}
 
 export function Ajustes({ secao, raiz = false }: { secao: string; raiz?: boolean }) {
   const ws = useEstado((e) => e.ws) as string
@@ -113,6 +119,7 @@ export function Ajustes({ secao, raiz = false }: { secao: string; raiz?: boolean
         {secao === 'geral' && <Geral />}
         {secao === 'autonomia' && <AutonomiaSecao />}
         {secao === 'provedores' && <ProvedoresSecao />}
+        {secao === 'contas' && pode('contas') && <ContasIaSecao />}
         {secao === 'apps' && <AppsSecao />}
         {secao === 'maquinas' && <MaquinasSecao />}
         {secao === 'cofre' && <CofreSecao />}

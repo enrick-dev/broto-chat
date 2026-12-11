@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import type { Config } from '@broto/config'
+import { type Config, VERSAO } from '@broto/config'
 import type { Banco } from '@broto/db'
 import {
   Apps,
@@ -96,12 +96,14 @@ import {
 import type { Cifra } from './cifra'
 import { criaEnviador } from './email'
 import { Central } from './eventos'
+import { BloqueioTotp, ipDoPedido, Limitador, limitaPorIp, recusaComEspera } from './limite'
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
 import { catalogoDaPessoa, respondeMcp } from './mcp'
 import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
 import { rotasSso, SEGREDO_SSO, workspacesDoDominio } from './rotasSso'
 import { hashTokenScim, novoTokenScim, rotasScim } from './scim'
 import { descobre } from './sso'
+import { urlInsegura } from './urlSegura'
 
 type Vars = { pessoa: Pessoa; workspace: Workspace; cargo: string }
 
@@ -424,6 +426,20 @@ export function criaApp(d: Dependencias) {
 
   const app = new Hono<{ Variables: Vars }>()
 
+  // ---- limite de tentativas (issue #36)
+  const janelaMs = cfg.LIMITE_JANELA_S * 1000
+  const porIp = new Limitador(cfg.LIMITE_TENTATIVAS, janelaMs)
+  const porConta = new Limitador(cfg.LIMITE_TENTATIVAS, janelaMs)
+  const porTokenIp = new Limitador(cfg.LIMITE_TENTATIVAS * 3, janelaMs)
+  const porCadastro = new Limitador(cfg.LIMITE_TENTATIVAS, janelaMs)
+  const totp = new BloqueioTotp(5)
+  const ipDe = (c: Context) => ipDoPedido(c, cfg.TRUST_PROXY)
+  for (const caminho of ['/scim/*', '/api/gatilho/*', '/api/mcp/*', '/api/convite/*'])
+    app.use(caminho, limitaPorIp(porTokenIp, ipDe))
+  app.use('/api/conta/cadastro', async (c, next) =>
+    c.req.method === 'POST' ? limitaPorIp(porCadastro, ipDe, true)(c, next) : next(),
+  )
+
   app.onError((erro, c) => {
     if (erro instanceof ErroPedido) return c.json({ erro: erro.message }, erro.status)
     console.error(erro)
@@ -434,7 +450,7 @@ export function criaApp(d: Dependencias) {
     c.json({
       ok: true,
       app: 'broto.chat',
-      versao: process.env.npm_package_version ?? 'dev',
+      versao: VERSAO,
       publico: cfg.PUBLIC_URL,
     }),
   )
@@ -622,16 +638,28 @@ export function criaApp(d: Dependencias) {
     )
     if (workspacesDoDominio(db, b.email).some((w) => w.ajustes.sso.exigir))
       throw new ErroPedido(403, 'Este e-mail entra pelo login da empresa. Use “Entrar com SSO”.')
+    const chaveIp = ipDe(c)
+    const chaveEmail = b.email.trim().toLowerCase()
+    const espera = Math.max(porIp.espera(chaveIp), porConta.espera(chaveEmail), totp.espera(chaveEmail))
+    if (espera) return recusaComEspera(c, espera)
     const p = db.pessoaPorEmail(b.email)
-    if (!p || !(await confereSenha(b.senha, p.senhaHash)))
+    if (!p || !(await confereSenha(b.senha, p.senhaHash))) {
+      porIp.falhou(chaveIp)
+      porConta.falhou(chaveEmail)
       throw new ErroPedido(401, 'E-mail ou senha não conferem.')
+    }
     if (p.totp) {
       if (!b.codigo)
         return c.json({ erro: 'Digite o código do seu app autenticador.', precisaCodigo: true }, 401)
       const segredo = await cifra.decifra(p.totp).catch(() => '')
-      if (!confereTotp(segredo, b.codigo))
+      if (!confereTotp(segredo, b.codigo)) {
+        totp.falhou(chaveEmail)
+        porIp.falhou(chaveIp)
         return c.json({ erro: 'Esse código não confere. Use o mais recente.', precisaCodigo: true }, 401)
+      }
+      totp.acertou(chaveEmail)
     }
+    porConta.acertou(chaveEmail)
     const { senhaHash: _, totp: __, ...pessoa } = p
     abreSessao(c, db, pessoa, seguro)
     return c.json({ pessoa, workspaces: db.workspacesDe(p.id) })
@@ -700,7 +728,8 @@ export function criaApp(d: Dependencias) {
     const token = novoTokenPessoal()
     // tokens não vencem sozinhos: valem até a pessoa apagar
     db.criaSessao(hashDoToken(token), p.id, 100 * 365 * 86_400_000, 'token', b.nome)
-    return c.json({ token }, 201)
+    // em HTTP fora da máquina e da tailnet o token trafega em claro: a tela avisa e pede HTTPS
+    return c.json({ token, urlInsegura: urlInsegura(cfg.PUBLIC_URL) }, 201)
   })
 
   app.post('/api/conta/dois-fatores/iniciar', (c) => {
@@ -3217,6 +3246,164 @@ export function criaApp(d: Dependencias) {
     return c.json({ ok: true })
   })
 
+  // ---- contas de IA (ADR 0028): várias por pessoa; a credencial vai para o cofre de segredos e nunca volta
+
+  const PROVEDORES_CONTA = ['anthropic', 'openai', 'ollama', 'claude-code'] as const
+  const nomeSegredoConta = (id: Id) => `conta-ia:${id}`
+  /** quanto tempo uma conta removida pode voltar antes de a credencial ser apagada de vez */
+  const VOLTA_CONTA_MS = 10 * 60_000
+  const purgaContas = () => {
+    for (const velha of db.purgaContasIaRemovidas(Date.now() - VOLTA_CONTA_MS))
+      db.apagaSegredo(velha.workspaceId, nomeSegredoConta(velha.id))
+  }
+  // a credencial de uma conta removida não pode esperar alguém abrir a lista: o servidor limpa sozinho
+  setInterval(purgaContas, 60_000).unref()
+  /** só mostra os 4 últimos caracteres quando a chave é longa o bastante para não vazar demais */
+  const ultimos4De = (credencial?: string) =>
+    credencial && credencial.length >= 12 ? credencial.slice(-4) : ''
+  const exigeVagaConta = (workspaceId: Id) => {
+    if (db.contasIa(workspaceId).length >= cfg.MAX_CONTAS_IA)
+      throw new ErroPedido(
+        409,
+        `Cada espaço pode ter até ${cfg.MAX_CONTAS_IA} contas de IA. Remova alguma antes de adicionar outra.`,
+      )
+  }
+  const eventoConta = (c: Context<{ Variables: Vars }>, tipo: string, resumo: string, contaId: Id) =>
+    db.registra({
+      workspaceId: c.get('workspace').id,
+      tipo,
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo,
+      dados: { contaId },
+    })
+  const esquemaConta = z.object({
+    provedor: z.enum(PROVEDORES_CONTA),
+    apelido: z.string().trim().min(1).max(80),
+    email: z.string().trim().max(200).default(''),
+    plano: z.string().trim().max(80).default(''),
+    credencial: z.string().trim().min(1).max(20_000).optional(),
+  })
+
+  w.get('/contas-ia', (c) => {
+    exige(c, 'chaves.ia')
+    purgaContas()
+    return c.json(db.contasIa(c.get('workspace').id))
+  })
+
+  w.post('/contas-ia', async (c) => {
+    exige(c, 'chaves.ia')
+    const ws = c.get('workspace')
+    const b = await corpo(c, esquemaConta)
+    if ((b.provedor === 'anthropic' || b.provedor === 'openai') && !b.credencial)
+      throw new ErroPedido(400, 'Falta a chave da conta.')
+    if (db.contasIa(ws.id).some((x) => x.apelido.toLowerCase() === b.apelido.toLowerCase()))
+      throw new ErroPedido(409, `Já existe uma conta chamada ${b.apelido}.`)
+    exigeVagaConta(ws.id)
+    const { credencial, ...resto } = b
+    const conta = db.criaContaIa({
+      workspaceId: ws.id,
+      ...resto,
+      ultimos4: ultimos4De(credencial),
+      criadoPor: c.get('pessoa').id,
+    })
+    if (credencial) db.guardaSegredo(ws.id, nomeSegredoConta(conta.id), await cifra.cifra(credencial))
+    eventoConta(c, 'conta_ia.criada', `Adicionou a conta de IA ${conta.apelido}`, conta.id)
+    avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
+    return c.json(conta, 201)
+  })
+
+  w.patch('/contas-ia/reordenar', async (c) => {
+    exige(c, 'chaves.ia')
+    const ws = c.get('workspace')
+    const b = await corpo(c, z.object({ ids: z.array(z.string()).max(200) }))
+    if (!db.reordenaContasIa(ws.id, b.ids))
+      throw new ErroPedido(400, 'A nova ordem tem de trazer todas as contas, uma vez cada.')
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'conta_ia.reordenada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: 'Mudou a ordem de uso das contas de IA',
+      dados: { ids: b.ids },
+    })
+    avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
+    return c.json(db.contasIa(ws.id))
+  })
+
+  w.patch('/contas-ia/:id', async (c) => {
+    exige(c, 'chaves.ia')
+    const ws = c.get('workspace')
+    const conta = doWs(db.contaIa(c.req.param('id')), ws)
+    if (conta.removidaEm) throw new ErroPedido(404, 'Não encontrado.')
+    const b = await corpo(
+      c,
+      z.object({
+        apelido: esquemaConta.shape.apelido.optional(),
+        email: esquemaConta.shape.email.optional(),
+        plano: esquemaConta.shape.plano.optional(),
+        estado: z.enum(['ativa', 'desativada']).optional(),
+      }),
+    )
+    if (
+      b.apelido &&
+      db
+        .contasIa(ws.id)
+        .some((x) => x.id !== conta.id && x.apelido.toLowerCase() === b.apelido?.toLowerCase())
+    )
+      throw new ErroPedido(409, `Já existe uma conta chamada ${b.apelido}.`)
+    if (b.estado === 'ativa' && conta.estado === 'invalida')
+      throw new ErroPedido(409, 'A credencial desta conta não vale mais. Troque a credencial para reativar.')
+    const nova = db.atualizaContaIa(conta.id, b)
+    eventoConta(c, 'conta_ia.alterada', `Mudou a conta de IA ${conta.apelido}`, conta.id)
+    avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
+    return c.json(nova)
+  })
+
+  w.put('/contas-ia/:id/credencial', async (c) => {
+    exige(c, 'chaves.ia')
+    const ws = c.get('workspace')
+    const conta = doWs(db.contaIa(c.req.param('id')), ws)
+    if (conta.removidaEm) throw new ErroPedido(404, 'Não encontrado.')
+    if (conta.provedor === 'ollama' || conta.provedor === 'claude-code')
+      throw new ErroPedido(400, 'Esta conta não usa chave.')
+    const b = await corpo(c, z.object({ credencial: esquemaConta.shape.credencial.unwrap() }))
+    db.guardaSegredo(ws.id, nomeSegredoConta(conta.id), await cifra.cifra(b.credencial))
+    const nova = db.trocaCredencialContaIa(conta.id, ultimos4De(b.credencial))
+    eventoConta(
+      c,
+      'conta_ia.credencial_trocada',
+      `Trocou a credencial da conta de IA ${conta.apelido}`,
+      conta.id,
+    )
+    avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
+    return c.json(nova)
+  })
+
+  w.delete('/contas-ia/:id', (c) => {
+    exige(c, 'chaves.ia')
+    const ws = c.get('workspace')
+    const conta = doWs(db.contaIa(c.req.param('id')), ws)
+    if (conta.removidaEm) throw new ErroPedido(404, 'Não encontrado.')
+    db.removeContaIa(conta.id)
+    eventoConta(c, 'conta_ia.removida', `Tirou a conta de IA ${conta.apelido}`, conta.id)
+    avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
+    return c.json({ ok: true, voltaAte: Date.now() + VOLTA_CONTA_MS })
+  })
+
+  w.post('/contas-ia/:id/restaurar', (c) => {
+    exige(c, 'chaves.ia')
+    const ws = c.get('workspace')
+    const conta = doWs(db.contaIa(c.req.param('id')), ws)
+    if (!conta.removidaEm || conta.removidaEm < Date.now() - VOLTA_CONTA_MS)
+      throw new ErroPedido(404, 'Não encontrado.')
+    exigeVagaConta(ws.id)
+    const volta = db.restauraContaIa(conta.id)
+    eventoConta(c, 'conta_ia.restaurada', `Trouxe de volta a conta de IA ${conta.apelido}`, conta.id)
+    avisa(ws.id, { tipo: 'contas_ia', workspaceId: ws.id })
+    return c.json(volta)
+  })
+
   // ---- entregas
 
   w.get('/entregas', (c) => c.json(doEscopo(c, db.entregas(c.get('workspace').id, 100), (e) => e.agenteId)))
@@ -3474,8 +3661,18 @@ export function criaApp(d: Dependencias) {
   w.delete('/segredos/:nome', async (c) => {
     exige(c, 'chaves.ia')
     const ws = c.get('workspace')
-    db.apagaSegredo(ws.id, c.req.param('nome'))
+    const n = c.req.param('nome')
+    if (!SEGREDOS.includes(n as (typeof SEGREDOS)[number])) throw new ErroPedido(400, 'Segredo desconhecido.')
+    db.apagaSegredo(ws.id, n)
     await carregaChaves(ws.id)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'segredo.apagado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Apagou ${n}`,
+      dados: {},
+    })
     return c.json({ ok: true })
   })
 
@@ -3990,6 +4187,9 @@ export function criaApp(d: Dependencias) {
 
   // o conector MCP é sem OAuth (a chave vai no endereço): quem procura OAuth recebe 404, não a página
   app.all('/.well-known/*', (c) => c.json({ erro: 'Não encontrado.' }, 404))
+
+  // /api inexistente é 404 em JSON, nunca o HTML do app
+  app.all('/api/*', (c) => c.json({ erro: 'Não encontrado.' }, 404))
 
   if (cfg.WEB_DIR) {
     app.use('/*', serveStatic({ root: cfg.WEB_DIR }))

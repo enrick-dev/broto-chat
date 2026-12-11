@@ -4391,3 +4391,113 @@ kbd {
   align-items: center;
   gap: 5px;
 }
+
+/* ---- carregando e erro de carga (Esqueleto, Falha) */
+.esqueleto {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+}
+.esqueleto-linha {
+  height: 14px;
+  border-radius: 6px;
+  background: var(--elevada);
+  animation: esqueleto-pulso 1.4s ease-in-out infinite;
+}
+.esqueleto-linha:nth-child(2) {
+  width: 80%;
+}
+.esqueleto-linha:nth-child(3) {
+  width: 55%;
+}
+@keyframes esqueleto-pulso {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .esqueleto-linha {
+    animation: none;
+  }
+}
+.falha {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 40px 20px;
+  color: var(--texto-suave);
+}
+.falha-titulo {
+  color: var(--texto);
+  font-size: 16px;
+  font-weight: 600;
+}
+.falha-texto {
+  max-width: 360px;
+  margin-bottom: 8px;
+}
+
+/* Contas de IA (Configurações › Contas de IA) */
+.contas-ia {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.conta-ia {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-cartao);
+  background: var(--superficie);
+}
+.conta-ia-parada .item-nome {
+  color: var(--texto-suave);
+}
+.conta-ia .item-textos {
+  flex: 1;
+  min-width: 0;
+}
+.conta-ia .item-sub {
+  white-space: normal;
+}
+.conta-ia-ordem {
+  width: 24px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--texto-suave);
+}
+.conta-ia-edita {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.vazio-contas {
+  padding: 24px 18px;
+  text-align: center;
+}
+@media (max-width: 64rem) {
+  .conta-ia {
+    flex-wrap: wrap;
+  }
+  .conta-ia .item-textos {
+    flex-basis: calc(100% - 6rem);
+  }
+  .conta-ia-selo {
+    order: 3;
+    flex-basis: 100%;
+    padding-left: 2.25rem;
+  }
+  .conta-ia button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

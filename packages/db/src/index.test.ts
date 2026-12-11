@@ -178,8 +178,24 @@ test('migração 25 renomeia a principal Lia para Seiva e deixa as outras', () =
   const principal = mk('Lia')
   const outra = mk('Lia 2')
   b.atualizaWorkspace(w.id, { ajustes: { principalId: principal.id } })
-  const sql = MIGRACOES[MIGRACOES.length - 1] as string
+  const sql = MIGRACOES[MIGRACOES.length - 2] as string
   b.sql.exec(sql)
   expect(b.agente(principal.id)?.nome).toBe('Seiva')
   expect(b.agente(outra.id)?.nome).toBe('Lia 2')
+})
+
+describe('permissão do arquivo do banco (#137)', () => {
+  test('banco em disco fica só do dono (0600)', async () => {
+    const { mkdtempSync, statSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const dir = mkdtempSync(join(tmpdir(), 'broto-perm-'))
+    try {
+      const b = new Banco(join(dir, 'broto.db'))
+      expect(statSync(join(dir, 'broto.db')).mode & 0o777).toBe(0o600)
+      b.sql.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

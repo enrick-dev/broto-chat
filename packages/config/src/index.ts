@@ -1,4 +1,8 @@
 import { z } from 'zod'
+import raiz from '../../../package.json'
+
+/** Versão do produto: vem do package.json da raiz, que o `bun build --compile` embute no binário (`npm_package_version` some lá). O desktop e a tag de release precisam bater com ela. */
+export const VERSAO: string = raiz.version
 
 /**
  * Todas as variáveis de ambiente do broto.chat, num lugar só. Nenhum outro pacote lê
@@ -44,11 +48,54 @@ export const esquema = z.object({
     .optional(),
   /** remetente dos e-mails */
   SMTP_DE: z.string().default('broto.chat <naoresponda@broto.chat>'),
+  /**
+   * o servidor está atrás de um proxy de confiança (tailscale funnel, nginx): só então o IP vem
+   * de X-Forwarded-For. Sem isso o cabeçalho é ignorado, para ninguém forjar o IP e fugir do limite.
+   */
+  TRUST_PROXY: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  /** falhas por IP (ou por e-mail) na janela antes de responder 429 */
+  LIMITE_TENTATIVAS: z.coerce.number().int().positive().default(10),
+  /** janela do limite de tentativas, em segundos */
+  LIMITE_JANELA_S: z.coerce.number().int().positive().default(900),
+  /** teto de contas de IA em uso por workspace */
+  MAX_CONTAS_IA: z.coerce.number().int().positive().default(50),
+  /** busca por embeddings na memória: desligada por padrão, só por escolha da pessoa */
+  MEMORIA_EMBEDDINGS: z.enum(['ligado', 'desligado']).default('desligado'),
   /** intervalo do agendador de rotinas, em ms */
   AGENDADOR_MS: z.coerce.number().int().positive().default(30_000),
 })
 
 export type Config = z.infer<typeof esquema>
+
+function mensagem(i: z.core.$ZodIssue): string {
+  switch (i.code) {
+    case 'invalid_type':
+      return `valor inválido, esperava ${tipoPt(i.expected)}`
+    case 'too_small':
+      return i.origin === 'string'
+        ? `precisa de pelo menos ${i.minimum} caracteres`
+        : `precisa ser maior ou igual a ${i.minimum}`
+    case 'invalid_format':
+      if (i.format === 'url') return 'precisa ser um endereço completo (ex.: https://exemplo.com)'
+      return i.format === 'regex' ? i.message : 'formato inválido'
+    case 'invalid_value':
+      return `use um destes valores: ${i.values.map(String).join(', ')}`
+    default:
+      return i.message
+  }
+}
+
+function tipoPt(t: string): string {
+  return t === 'number' ? 'um número' : t === 'int' ? 'um número inteiro' : 'texto'
+}
+
+/** Uma linha por variável, em português, sem repetir o valor (pode ser senha). */
+export function descreveErros(erro: z.ZodError): string {
+  return erro.issues.map((i) => `- ${i.path.join('.') || 'config'}: ${mensagem(i)}`).join('\n')
+}
 
 let cache: Config | undefined
 
@@ -56,7 +103,7 @@ export function config(env: Record<string, string | undefined> = process.env): C
   if (cache && env === process.env) return cache
   const lido = esquema.safeParse(env)
   if (!lido.success) {
-    throw new Error(`Configuração inválida:\n${z.prettifyError(lido.error)}`)
+    throw new Error(`Configuração inválida:\n${descreveErros(lido.error)}`)
   }
   if (env === process.env) cache = lido.data
   return lido.data

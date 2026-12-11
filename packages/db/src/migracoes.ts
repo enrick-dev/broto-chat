@@ -529,4 +529,24 @@ export const MIGRACOES: string[] = [
     WHERE tipo = 'direta' AND nome = 'Lia'
       AND agente_id IN (SELECT id FROM agentes WHERE nome = 'Seiva');
   `,
+  // contas de IA (#140, ADR 0028); a credencial fica em `segredos` (nome conta-ia:<id>), aqui só o rastro
+  `
+  CREATE TABLE contas_ia (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    provedor TEXT NOT NULL,
+    apelido TEXT NOT NULL,
+    email TEXT NOT NULL DEFAULT '',
+    plano TEXT NOT NULL DEFAULT '',
+    ordem INTEGER NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'ativa',
+    limite_ate INTEGER,
+    ultimos4 TEXT NOT NULL DEFAULT '',
+    criado_por TEXT,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL,
+    removida_em INTEGER
+  );
+  CREATE INDEX contas_ia_ws ON contas_ia(workspace_id, ordem);
+  `,
 ]

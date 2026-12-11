@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { config } from '@broto/config'
+import { config, VERSAO } from '@broto/config'
 import { Banco } from '@broto/db'
 import { criaApp } from './app'
 import { criaCifra } from './cifra'
@@ -43,7 +43,9 @@ const pede = async (
 
 describe('api', () => {
   test('health', async () => {
-    expect((await pede('GET', '/api/health')).status).toBe(200)
+    const r = await pede('GET', '/api/health')
+    expect(r.status).toBe(200)
+    expect(r.dados.versao).toBe(VERSAO)
   })
 
   test('cadastro cria workspace, #geral e a Seiva', async () => {
@@ -211,6 +213,12 @@ describe('api', () => {
     const l = await pede('GET', `/api/w/${ws}/agentes/${seiva.id}/memorias`)
     expect(l.dados.map((x: { texto: string }) => x.texto)).toContain('Prefere respostas bem curtas')
     expect((await pede('DELETE', `/api/w/${ws}/memorias/${m.dados.id}`)).status).toBe(200)
+  })
+
+  test('/api inexistente é 404 em JSON', async () => {
+    const r = await app.app.request('/api/nao-existe')
+    expect(r.status).toBe(404)
+    expect(((await r.json()) as { erro: string }).erro).toBe('Não encontrado.')
   })
 
   test('rotina por webhook dispara com o segredo do endereço', async () => {

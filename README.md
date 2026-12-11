@@ -51,6 +51,7 @@ O comando `broto` liga tudo num passo só (é o núcleo do futuro app de computa
 
 ```bash
 bun run broto verificar      # o que este computador tem: tela, navegador, Docker
+bun run broto doctor         # diagnostica: dados, servidor no ar, /api/health e ponte MCP
 bun run broto preparar       # instala a tela e o navegador dos agentes (Linux com apt)
 bun run broto iniciar        # liga em http://localhost:3000 e abre no navegador
 bun run broto servico instalar   # liga sozinho com o computador (Linux, systemd)

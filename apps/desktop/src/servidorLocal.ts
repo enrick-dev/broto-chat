@@ -11,6 +11,7 @@ import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { app, safeStorage } from 'electron'
 import { config } from './config'
+import { confiaNoProxy } from './proxy'
 
 export const PORTA_PREFERIDA = 47821
 
@@ -122,6 +123,7 @@ export async function ligaServidor(aoCair: (erro: string) => void): Promise<stri
     PORT: String(porta),
     HOST: config().alcance.tipo === 'endereco' ? '0.0.0.0' : '127.0.0.1',
     PUBLIC_URL: enderecoPublico(),
+    ...(confiaNoProxy(config().alcance.tipo) ? { TRUST_PROXY: 'true' } : {}),
     ENDERECO_INTERNO: endereco(),
     DATA_DIR: dados,
     APP_TOKEN: tokenDoApp,

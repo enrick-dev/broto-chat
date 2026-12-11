@@ -1,6 +1,6 @@
 import { statfs } from 'node:fs/promises'
 import { cpus, freemem, hostname, loadavg, platform, release, totalmem, uptime } from 'node:os'
-import { type DaMaquina, type DoServidor, type Ordem, VERSAO_PROTOCOLO } from '@broto/tipos'
+import { ambienteSeguro, type DaMaquina, type DoServidor, type Ordem, VERSAO_PROTOCOLO } from '@broto/tipos'
 import { spawn } from 'bun'
 import { Computador, recursosDoComputador } from './computador'
 import { filtroSomenteVer, recursos, Telas } from './tela'
@@ -40,7 +40,7 @@ async function exec(
   const p = spawn(cmd, {
     cwd: pasta,
     env: {
-      ...process.env,
+      ...ambienteSeguro(process.env),
       // no computador da pessoa o HOME continua o dela (os logins do git, do Claude Code…)
       ...(computador ? {} : { HOME: pasta }),
       ...(display !== null ? { DISPLAY: `:${display}` } : {}),
