@@ -16,6 +16,7 @@ Resumo das decisões de produto tiradas das referências (agentes.chat, Gerencia
 4. **Local primeiro.** Um comando sobe tudo; os dados ficam numa pasta; funciona sem chave
    (modo demonstração) e com Ollama sem nuvem.
 5. **Minimalismo com cor de papel.** A cor diz o estado; o resto é neutro (grafite).
+6. **Nunca afirmar o que não se sabe.** No rastro, se o servidor não sabe quem iniciou a ação, ela fica `nao_registrado`; nunca vira "pessoa". O iniciador "meta" ainda não é preenchido, porque nenhum evento de meta registra o rastro hoje.
 
 ## Como os agentes trabalham sozinhos
 
