@@ -128,6 +128,31 @@ describe('motor', () => {
     expect(db.execucao(e.id)?.passos.some((x) => x.estado === 'falhou')).toBe(true)
   })
 
+  test('aprovação esquecida expira, sem pessoa, e guarda onde foi decidida', async () => {
+    const { db, motor, pede, p, w } = prepara()
+    const ws = db.workspace(w.id)
+    if (ws)
+      db.atualizaWorkspace(w.id, {
+        ajustes: { ...ws.ajustes, autonomia: { ...ws.ajustes.autonomia, expiraEm: 10 } },
+      })
+    const e = pede('rode `echo um`')
+    await motor.ocioso()
+    const [ap] = db.aprovacoes(w.id, 'pendente')
+    motor.verificaPrazos((ap?.criadoEm ?? 0) + 11 * 60_000)
+    const exp = db.aprovacao(ap?.id ?? '')
+    expect(exp?.estado).toBe('expirada')
+    expect(exp?.decididaPor).toBeNull()
+    expect(exp?.expiradaEm).toBe((ap?.criadoEm ?? 0) + 11 * 60_000)
+    expect(motor.decide(ap?.id ?? '', 'aprovada', p.id)).toBeNull()
+    await motor.ocioso()
+    expect(db.execucao(e.id)?.estado).toBe('pronta')
+
+    pede('rode `echo dois`')
+    await motor.ocioso()
+    const [ap2] = db.aprovacoes(w.id, 'pendente')
+    expect(motor.decide(ap2?.id ?? '', 'aprovada', p.id, 'celular')?.decididaOnde).toBe('celular')
+  })
+
   test('o demo olha só o pedido, não a conversa anterior', async () => {
     const { db, motor, pede, w, p, conversa } = prepara()
     db.criaMensagem({ conversaId: conversa.id, autorTipo: 'pessoa', autorId: p.id, texto: 'rode `ls`' })

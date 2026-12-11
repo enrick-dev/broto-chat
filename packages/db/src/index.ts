@@ -33,6 +33,7 @@ import {
   type ItemGestao,
   type ItemPlano,
   LIMITES_PADRAO,
+  type LugarDecisao,
   type Maquina,
   type MembroEquipe,
   type Memoria,
@@ -279,6 +280,8 @@ const paraAprovacao = (l: Linha): Aprovacao & { chamadaId: string } => ({
   estado: s(l.estado) as Aprovacao['estado'],
   decididaPor: ou(l.decidida_por),
   decididaEm: ou(l.decidida_em),
+  decididaOnde: l.decidida_onde ? (s(l.decidida_onde) as LugarDecisao) : null,
+  expiradaEm: l.estado === 'expirada' && l.decidida_em != null ? n(l.decidida_em) : null,
   criadoEm: n(l.criado_em),
 })
 
@@ -2170,12 +2173,23 @@ export class Banco {
     )
   }
 
-  decide(id: Id, estado: 'aprovada' | 'recusada', pessoaId: Id) {
+  decide(id: Id, estado: 'aprovada' | 'recusada', pessoaId: Id, onde?: LugarDecisao) {
     const r = this.roda(
-      `UPDATE aprovacoes SET estado = ?, decidida_por = ?, decidida_em = ? WHERE id = ? AND estado = 'pendente'`,
+      `UPDATE aprovacoes SET estado = ?, decidida_por = ?, decidida_em = ?, decidida_onde = ? WHERE id = ? AND estado = 'pendente'`,
       estado,
       pessoaId,
       Date.now(),
+      onde ?? null,
+      id,
+    )
+    return r.changes > 0 ? this.aprovacao(id) : null
+  }
+
+  /** Ninguém decidiu a tempo: sem pessoa, com a hora em que expirou. */
+  expiraAprovacao(id: Id, t = Date.now()) {
+    const r = this.roda(
+      `UPDATE aprovacoes SET estado = 'expirada', decidida_por = NULL, decidida_em = ? WHERE id = ? AND estado = 'pendente'`,
+      t,
       id,
     )
     return r.changes > 0 ? this.aprovacao(id) : null
