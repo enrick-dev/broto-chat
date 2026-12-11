@@ -22,7 +22,7 @@ export function separar(id: string): [string, string] {
 }
 
 export function purl(nome: string, versao: string): string {
-  return `pkg:npm/${nome.replace('@', '%40')}@${encodeURIComponent(versao)}`
+  return `pkg:npm/${nome.replaceAll('@', '%40')}@${encodeURIComponent(versao)}`
 }
 
 export function componentes(lock: Lock): Componente[] {

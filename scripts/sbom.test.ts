@@ -14,6 +14,8 @@ test('separa nome com escopo e versão', () => {
   expect(separar('@babel/core@7.29.0')).toEqual(['@babel/core', '7.29.0'])
   expect(separar('zod@4.1.0')).toEqual(['zod', '4.1.0'])
   expect(purl('@babel/core', '7.29.0')).toBe('pkg:npm/%40babel/core@7.29.0')
+  // Todo @ do nome vira %40, não só o primeiro (CodeQL js/incomplete-sanitization).
+  expect(purl('@a/b@c', '1.0.0')).toBe('pkg:npm/%40a/b%40c@1.0.0')
 })
 
 test('SBOM CycloneDX sem pacotes do próprio repositório, sem repetidos e com hash em hex', () => {
