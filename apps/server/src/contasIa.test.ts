@@ -69,7 +69,13 @@ describe('segredos do workspace', () => {
     banco.guardaSegredo(id, 'conta-ia:abc', 'cifrado')
     expect((await u('DELETE', `/api/w/${id}/segredos/conta-ia:abc`)).status).toBe(400)
     expect(banco.segredo(id, 'conta-ia:abc')).toBe('cifrado')
+    expect(banco.eventos(id, 50, { tipo: 'segredo.apagado' })).toHaveLength(0)
+    banco.guardaSegredo(id, 'OPENAI_API_KEY', 'valor-secreto-xyz')
     expect((await u('DELETE', `/api/w/${id}/segredos/OPENAI_API_KEY`)).status).toBe(200)
+    const apagados = banco.eventos(id, 50, { tipo: 'segredo.apagado' })
+    expect(apagados).toHaveLength(1)
+    expect(apagados[0]?.resumo).toBe('Apagou OPENAI_API_KEY')
+    expect(JSON.stringify(apagados)).not.toContain('valor-secreto-xyz')
     const outro = pessoa()
     const idOutro = (
       await outro('POST', '/api/conta/cadastro', {
