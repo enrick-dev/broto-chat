@@ -538,7 +538,7 @@ button.avatar-pessoa {
 }
 @keyframes pulso {
   50% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--ao-vivo) 18%, transparent);
+    opacity: 0.6;
   }
 }
 .trilho-conta {
