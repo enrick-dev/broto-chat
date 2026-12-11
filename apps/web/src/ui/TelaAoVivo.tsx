@@ -66,10 +66,10 @@ export function TelaAoVivo({
     <div className={`tela-ao-vivo ${assumir ? 'assumida' : ''}`}>
       {DEMO ? <TelaDemo /> : <div ref={caixa} className="tela-vnc" />}
       {estado !== 'ao-vivo' && (
-        <div className="tela-aviso">
+        <div className="tela-aviso" role="status" aria-live="polite">
           {estado === 'ligando' ? (
             <>
-              <span className="girando" /> Ligando a tela…
+              <span className="girando" aria-hidden="true" /> Ligando a tela…
             </>
           ) : (
             'A tela não está disponível agora.'
