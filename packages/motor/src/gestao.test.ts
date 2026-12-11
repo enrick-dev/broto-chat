@@ -178,6 +178,31 @@ describe('braço direito', () => {
     expect(db.propostas(w.id)).toHaveLength(1)
   })
 
+  test('agente somente local não troca para a nuvem pela gestão', () => {
+    const { db, w, dona } = cena(roteiro([fala('ok')]))
+    const ws = db.workspace(w.id) as NonNullable<ReturnType<typeof db.workspace>>
+    const a = db.criaAgente(w.id, {
+      nome: 'Loc',
+      funcao: '',
+      cor: 'ouro',
+      instrucoes: '',
+      provedor: 'ollama',
+      modelo: 'llama3',
+    })
+    db.atualizaAgente(a.id, { somenteLocal: true })
+    const autor = { tipo: 'pessoa' as const, id: dona.id, emNomeDe: dona.id }
+    expect(() =>
+      aplicaItem(
+        db,
+        ws,
+        { tipo: 'alterar_agente', agenteId: a.id, dados: { provedor: 'anthropic' } },
+        autor,
+        () => {},
+      ),
+    ).toThrow('somente local')
+    expect(db.agente(a.id)?.provedor).toBe('ollama')
+  })
+
   test('propor_time monta setor e agentes numa proposta só; aplicar põe cada um no setor novo', async () => {
     const prov = roteiro([chama('propor_time', { modelo: 'marketing' }), fala('ok')])
     const { db, w, dona, pede, motor } = cena(prov)

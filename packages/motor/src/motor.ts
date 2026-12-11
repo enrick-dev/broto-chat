@@ -1073,7 +1073,8 @@ export class Motor {
         if (trocou || !agente.reserva) throw erro
         // ADR 0028: quem roda no local nunca cai para a nuvem, nem por erro nem por limite.
         // claude-code também conta como nuvem: o programa é local, mas fala com a nuvem
-        if (agente.provedor === 'ollama' && agente.reserva.provedor !== 'ollama') {
+        const local = (p: string) => p === 'ollama' || p === 'demo'
+        if ((agente.provedor === 'ollama' || agente.somenteLocal) && !local(agente.reserva.provedor)) {
           trocou = true
           passo(
             `Bloqueei a troca para a nuvem (${agente.reserva.provedor}): este agente só usa modelo local.`,
