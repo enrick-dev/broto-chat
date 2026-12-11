@@ -1,6 +1,9 @@
 import { ESTADO_BROTO, type EstadoAgente, EXPRESSOES_BROTO, NOME_EXPRESSAO } from '@broto/tipos'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { BrotoPetElement } from '../broto.d'
+import { criarAgendador } from './agendador'
+import { criarReator, type OpcoesReage } from './reator'
+import { temperamento } from './temperamento'
 
 /** A cor de cada Broto em hexadecimal, para o nome do autor e outros detalhes de texto. */
 export const COR_HEX: Record<string, string> = {
@@ -15,13 +18,28 @@ export const COR_HEX: Record<string, string> = {
 }
 
 /**
- * Reações de um agente que todos os Brotos dele mostram ao mesmo tempo (lista, conversa,
- * galeria): aprovou, aprendeu algo, terminou uma tarefa.
+ * Ponto único das reações de um agente (lista, conversa, galeria): prioridade, intervalo
+ * mínimo e troca pelo temperamento. Eventos vão para todos os Brotos do agente; `so` toca
+ * num só (ponteiro em cima de um card). Expressões antigas (`heureux`, `swirl`) passam direto.
  */
-const ouvintes = new Map<string, Set<(r: string) => void>>()
+const reator = criarReator()
+const agendador = criarAgendador()
 
-export function reage(agenteId: string, reacao: string) {
-  for (const f of ouvintes.get(agenteId) ?? []) f(reacao)
+export function reage(agenteId: string, reacao: string, opcoes?: OpcoesReage) {
+  return reator.reage(agenteId, reacao, opcoes)
+}
+
+/** Brotos vivos no agendador (para o espreguiçar na volta). */
+const vivos = new Set<{ agenteId: string; el: HTMLElement | null }>()
+const VOLTA_LONGA_MS = 30 * 60 * 1000
+let ociosoDesde = 0
+
+function espreguica() {
+  const lista = [...vivos].filter((v) => v.el)
+  for (let i = 0; i < 2 && lista.length; i++) {
+    const v = lista.splice(Math.floor(Math.random() * lista.length), 1)[0]
+    if (v) reage(v.agenteId, 'espreguica', { prioridade: 'ocioso', so: v.el })
+  }
 }
 
 /**
@@ -37,6 +55,8 @@ const assinantes = new Set<() => void>()
 function muda(v: boolean) {
   if (ocioso === v) return
   ocioso = v
+  if (v) ociosoDesde = Date.now()
+  else if (ociosoDesde && Date.now() - ociosoDesde > VOLTA_LONGA_MS) setTimeout(espreguica, 400)
   for (const f of assinantes) f()
 }
 
@@ -100,20 +120,78 @@ export function Broto({
   reacao?: string | undefined
 }) {
   const ref = useRef<BrotoPetElement>(null)
+  const caixa = useRef<HTMLSpanElement>(null)
   const congela = useOcioso() && estado === 'parado' && !interativo
+  const foraDaTela = useRef(false)
+  const dados = useRef({ estado, tamanho, congela, expressao })
+  dados.current = { estado, tamanho, congela, expressao }
+  // reações do agente (eventos, ponteiro, gestos ociosos)
   useEffect(() => {
     if (!agenteId) return
-    const f = (r: string) => ref.current?.reage?.(r)
-    let l = ouvintes.get(agenteId)
-    if (!l) {
-      l = new Set()
-      ouvintes.set(agenteId, l)
-    }
-    l.add(f)
-    return () => {
-      l?.delete(f)
-    }
+    return reator.registra(agenteId, {
+      el: caixa.current,
+      toca: (r) => ref.current?.reage?.(r),
+      temperamento: () => temperamento(agenteId, dados.current.expressao),
+    })
   }, [agenteId])
+  // fora da tela não gasta gesto
+  useEffect(() => {
+    const el = caixa.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const o = new IntersectionObserver((es) => {
+      for (const e of es) foraDaTela.current = !e.isIntersecting
+    })
+    o.observe(el)
+    return () => o.disconnect()
+  }, [])
+  // gestos ociosos: só Broto de agente, 24 px ou mais e acordado
+  useEffect(() => {
+    if (!agenteId || tamanho < 24 || congela) return
+    const v = { agenteId, el: caixa.current }
+    vivos.add(v)
+    const tira = agendador.registra({
+      temperamento: () => temperamento(agenteId, dados.current.expressao),
+      estado: () => ({
+        congelado: dados.current.congela,
+        foraDaTela: foraDaTela.current,
+        tamanho: dados.current.tamanho,
+        ocupado: dados.current.estado === 'pensando' || dados.current.estado === 'trabalhando',
+        dormindo: dados.current.estado === 'dormindo',
+        reacaoEventoEm: reator.ultimoEvento(agenteId),
+      }),
+      gesto: (id) => {
+        const e = dados.current.estado
+        if (
+          e === 'parado' ||
+          e === 'esperando' ||
+          e === 'pensando' ||
+          e === 'trabalhando' ||
+          e === 'dormindo'
+        )
+          reage(agenteId, id, { prioridade: 'ocioso', so: caixa.current })
+      },
+    })
+    return () => {
+      vivos.delete(v)
+      tira()
+    }
+  }, [agenteId, tamanho, congela])
+  // cliques rápidos (3 em 1 s) no Broto deixam o agente bravo
+  useEffect(() => {
+    const el = ref.current
+    if (!agenteId || !interativo || !el) return
+    let toques: number[] = []
+    const f = () => {
+      const t = Date.now()
+      toques = [...toques.filter((x) => t - x < 1000), t]
+      if (toques.length >= 3) {
+        toques = []
+        reage(agenteId, 'bravo', { so: caixa.current })
+      }
+    }
+    el.addEventListener('broto-toque', f)
+    return () => el.removeEventListener('broto-toque', f)
+  }, [agenteId, interativo])
   useEffect(() => {
     if (!reacao) return
     // o elemento termina de montar no próximo quadro
@@ -122,6 +200,7 @@ export function Broto({
   }, [reacao])
   return (
     <span
+      ref={caixa}
       className={`broto ${interativo ? 'broto-interativo' : ''}`}
       style={{ width: tamanho, height: tamanho }}
       aria-hidden="true"
