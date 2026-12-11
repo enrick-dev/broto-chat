@@ -3729,10 +3729,10 @@ button.painel-linha {
 }
 
 /* entrar: tudo numa coluna central, a marca e o formulário lado a lado */
+/* largura total para o fundo; a coluna de 1080px sai do padding lateral */
 .entrar {
-  max-width: 1080px;
-  margin: 0 auto;
   gap: 64px;
+  padding-inline: max(24px, 8vw, calc((100% - 1080px) / 2));
 }
 .entrar-pontos {
   list-style: none;
