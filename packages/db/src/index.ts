@@ -1539,7 +1539,7 @@ export class Banco {
     d: Partial<
       Pick<
         Execucao,
-        'estado' | 'passos' | 'titulo' | 'erro' | 'delegacaoId' | 'tentativas' | 'tentarEm' | 'contaId'
+        'estado' | 'passos' | 'titulo' | 'erro' | 'delegacaoId' | 'tentativas' | 'tentarEm' | 'contaId' | 'provedor' | 'modelo'
       >
     > & {
       historico?: unknown[]
@@ -1550,7 +1550,7 @@ export class Banco {
     if (!e) return null
     this.roda(
       `UPDATE execucoes SET estado = ?, passos = ?, titulo = ?, erro = ?, delegacao_id = ?, tentativas = ?, tentar_em = ?,
-        conta_id = ?, historico = coalesce(?, historico),
+        conta_id = ?, provedor = ?, modelo = ?, historico = coalesce(?, historico),
         tokens_entrada = tokens_entrada + ?, tokens_saida = tokens_saida + ?, atualizado_em = ? WHERE id = ?`,
       d.estado ?? e.estado,
       JSON.stringify(d.passos ?? e.passos),
@@ -1560,6 +1560,8 @@ export class Banco {
       d.tentativas ?? e.tentativas,
       d.tentarEm === undefined ? e.tentarEm : d.tentarEm,
       d.contaId === undefined ? e.contaId : d.contaId,
+      d.provedor === undefined ? e.provedor : d.provedor,
+      d.modelo === undefined ? e.modelo : d.modelo,
       d.historico ? JSON.stringify(d.historico) : null,
       d.tokens?.entrada ?? 0,
       d.tokens?.saida ?? 0,
