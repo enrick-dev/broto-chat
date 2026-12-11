@@ -177,7 +177,22 @@ describe('SSO (OIDC)', () => {
       }
       const v = await app.app.request(`/api/sso/${ws}/volta?code=abc&state=${ida.searchParams.get('state')}`)
       expect(v.headers.get('location')).toContain('/entrar?erro=')
+      expect(decodeURIComponent(v.headers.get('location') ?? '')).toContain('e-mail não verificado')
     }
+  })
+
+  test("email_verified 'true' (texto) é aceito, como o Cognito manda", async () => {
+    const ini = await app.app.request(`/api/sso/${ws}/inicio`)
+    const ida = new URL(ini.headers.get('location') ?? '')
+    desafio = ida.searchParams.get('code_challenge') ?? ''
+    proximo = {
+      sub: 'u-txt',
+      email: 'txt@acme.com',
+      email_verified: 'true',
+      nonce: ida.searchParams.get('nonce'),
+    }
+    const v = await app.app.request(`/api/sso/${ws}/volta?code=abc&state=${ida.searchParams.get('state')}`)
+    expect(v.headers.get('location')).toContain(`/w/${ws}`)
   })
 
   test('nonce trocado ou domínio de fora não entram', async () => {
