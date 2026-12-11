@@ -35,7 +35,7 @@ versão** (`{"v":1,"tipo":...}`). Mensagem de versão desconhecida é ignorada e
 - O ajudante **não fala com o servidor e não guarda sessão nem segredo**. Quem tem a sessão é o
   Electron, que manda ao ajudante só o que mostrar (estado do broto, texto curto, botões).
 - Aprovar no notch devolve o evento ao Electron, que chama o servidor como qualquer aprovação,
-  com `onde: 'notch'` no rastro (ADR 0003: tudo deixa rastro).
+  com `onde: 'notch'` no rastro (tudo deixa rastro).
 - **Ações de risco alto não se aprovam no notch:** o botão vira "abrir o app".
 - Se o ajudante cair, o Electron o religa, até 3 vezes seguidas; depois desiste e deixa o app
   funcionando sem notch.
