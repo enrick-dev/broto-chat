@@ -552,4 +552,10 @@ export const MIGRACOES: string[] = [
   `
   ALTER TABLE agentes ADD COLUMN limite_execucoes INTEGER;
   `,
+  // conta de IA local (#262): endereço do runtime, rótulo e modelo padrão
+  `
+  ALTER TABLE contas_ia ADD COLUMN runtime TEXT NOT NULL DEFAULT '';
+  ALTER TABLE contas_ia ADD COLUMN endereco_base TEXT NOT NULL DEFAULT '';
+  ALTER TABLE contas_ia ADD COLUMN modelo TEXT NOT NULL DEFAULT '';
+  `,
 ]

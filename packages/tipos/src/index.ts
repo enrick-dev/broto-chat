@@ -748,6 +748,9 @@ export interface ItemCofre {
   expiraEm: number | null
 }
 
+/** Runtime local de uma conta de IA (ADR 0028). */
+export type RuntimeLocal = 'ollama' | 'lmstudio' | 'outro'
+
 /** Estado de uma conta de IA (ADR 0028). */
 export type EstadoContaIa = 'ativa' | 'limite' | 'invalida' | 'desativada'
 
@@ -772,6 +775,12 @@ export interface ContaIa {
   limiteAte: number | null
   /** 4 últimos caracteres da credencial, para a pessoa reconhecer */
   ultimos4: string
+  /** conta local (Ollama, LM Studio): rótulo do runtime para a tela */
+  runtime?: RuntimeLocal | ''
+  /** conta local: endereço compatível com OpenAI, ex. http://localhost:11434/v1 */
+  enderecoBase?: string
+  /** conta local: modelo padrão já baixado */
+  modelo?: string
   criadoPor: Id | null
   criadoEm: number
   atualizadoEm: number
