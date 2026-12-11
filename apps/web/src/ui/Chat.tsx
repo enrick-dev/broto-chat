@@ -1,16 +1,17 @@
 import type { Agente, Aprovacao, Execucao, Mensagem as Msg, Parte, Passo } from '@broto/tipos'
-import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useEstado } from '../store'
 import { aprovo, cuidaDe } from '../telas/equipe/comum'
 import { BotaoAprovar, type ComoAprovou } from './BotaoAprovar'
-import { Broto, COR_HEX } from './Broto'
+import { Broto, COR_HEX, reage } from './Broto'
 import { hora, iniciais } from './base'
 import { CartaoAprovacao, lembraPendente } from './CartaoAprovacao'
 import { CartaoDelegacao } from './Delegacao'
 import { CartaoProposta } from './Gestao'
 import { Icone } from './Icone'
 import { CartaoMemoria, CartaoMudanca, CartaoPagina, FormSegredo, nomeDoAutor } from './pecas'
+import { criarDigitacao, reacaoDoEnvio } from './reacoesChat'
 import { Texto } from './Texto'
 
 /** Data do separador: "hoje, 20:47", "ontem, 09:10" ou "qua, 9 de dez, 20:47". */
@@ -172,6 +173,7 @@ export function Bolha({
   comoFizAberto,
   abreThread,
   edita,
+  aoEditar,
   refaz,
 }: {
   m: Msg
@@ -182,6 +184,8 @@ export function Bolha({
   abreThread?: ((id: string) => void) | undefined
   /** editar uma mensagem sua */
   edita?: ((id: string, texto: string) => Promise<unknown>) | undefined
+  /** a pessoa começou a editar (o Broto do agente inclina a cabeça) */
+  aoEditar?: (() => void) | undefined
   /** pedir de novo ao agente (na última resposta dele) */
   refaz?: (() => void) | undefined
 }) {
@@ -333,7 +337,15 @@ export function Bolha({
           </button>
         )}
         {minha && edita && editando === null && (
-          <button type="button" aria-label="Editar" title="Editar" onClick={() => setEditando(m.texto)}>
+          <button
+            type="button"
+            aria-label="Editar"
+            title="Editar"
+            onClick={() => {
+              setEditando(m.texto)
+              aoEditar?.()
+            }}
+          >
             <Icone nome="lapis" tamanho={14} />
           </button>
         )}
@@ -547,6 +559,19 @@ export function CampoMensagem({
   const [erro, setErro] = useState('')
   const [mais, setMais] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
+  // o Broto do agente acompanha o campo (#420); o texto só é lido aqui, nada vai para log
+  const agenteId = agente?.id
+  const expressao = agente?.expressao
+  const digitacao = useMemo(
+    () =>
+      criarDigitacao({
+        reage: (r) => {
+          if (agenteId) reage(agenteId, r)
+        },
+      }),
+    [agenteId],
+  )
+  useEffect(() => digitacao.para, [digitacao])
   const mencao = texto.match(/@([\p{L}\d_-]*)$/u)?.[1]
   const sugestoes =
     mencao !== undefined
@@ -592,6 +617,8 @@ export function CampoMensagem({
     try {
       await envia(t)
       setTexto('')
+      digitacao.para()
+      if (agenteId) reage(agenteId, reacaoDoEnvio(t, expressao))
     } catch (e) {
       setErro((e as Error).message)
     } finally {
@@ -702,7 +729,14 @@ export function CampoMensagem({
           ref={ref}
           rows={1}
           value={texto}
-          onChange={(e) => setTexto(e.target.value)}
+          onChange={(e) => {
+            setTexto(e.target.value)
+            if (e.target.value.trim()) digitacao.tecla()
+            else digitacao.para()
+          }}
+          onFocus={() => {
+            if (agenteId) reage(agenteId, 'olha-baixo')
+          }}
           onKeyDown={tecla}
           placeholder={placeholder ?? `Mensagem para ${para}`}
           aria-label={`Mensagem para ${para}`}
