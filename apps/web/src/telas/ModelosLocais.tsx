@@ -9,7 +9,7 @@ export type CapacidadeLocal = 'bom_com_ferramentas' | 'so_conversa' | 'nao_testa
 export interface ModeloLocal {
   id: string
   capacidade?: CapacidadeLocal
-  /** Há aviso de memória para este modelo (vem de `avisoDeHardware`). */
+  /** Aviso de memória já em texto, vindo do servidor (`avisoDeHardware`). */
   aviso?: string
 }
 
@@ -21,8 +21,6 @@ export interface RuntimeEncontrado {
 
 export interface ResultadoModelosLocais {
   runtimes: RuntimeEncontrado[]
-  /** RAM total da máquina em GB, se o servidor souber. */
-  ramGb?: number
 }
 
 /** Onde os dados vêm: a rota real do servidor liga aqui sem mudar a tela. */
@@ -40,10 +38,6 @@ type Busca =
 /** "http://127.0.0.1:11434/v1" vira "127.0.0.1:11434". */
 export function enderecoCurto(base: string): string {
   return base.replace(/^https?:\/\//, '').replace(/\/.*$/, '')
-}
-
-export function textoAviso(ramGb?: number): string {
-  return `Este modelo é pesado para a sua memória${ramGb ? ` (${ramGb} GB)` : ''}. Pode ficar lento.`
 }
 
 const SELO: Record<CapacidadeLocal, { papel: string; icone: string; texto: string; dica: string }> = {
@@ -94,11 +88,9 @@ export function SeloCapacidade({
 
 function LinhaModelo({
   modelo,
-  ramGb,
   aoTestar,
 }: {
   modelo: ModeloLocal
-  ramGb?: number
   aoTestar: () => Promise<CapacidadeLocal>
 }) {
   const [capacidade, setCapacidade] = useState<CapacidadeLocal>(modelo.capacidade ?? 'nao_testado')
@@ -151,7 +143,7 @@ function LinhaModelo({
       {modelo.aviso && (
         <p className="modelo-local-aviso pequeno">
           <Icone nome="aviso" tamanho={14} />
-          {textoAviso(ramGb)}
+          {modelo.aviso}
         </p>
       )}
     </li>
@@ -214,7 +206,6 @@ export function CorpoModelosLocais({
               <LinhaModelo
                 key={m.id}
                 modelo={m}
-                ramGb={busca.dados.ramGb}
                 aoTestar={() => fonte.testa(r.base, m.id)}
               />
             ))}

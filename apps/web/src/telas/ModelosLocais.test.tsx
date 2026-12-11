@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { CorpoModelosLocais, enderecoCurto, SeloCapacidade, textoAviso } from './ModelosLocais'
+import { CorpoModelosLocais, enderecoCurto, SeloCapacidade } from './ModelosLocais'
 
 const fonte = { procura: async () => ({ runtimes: [] }), testa: async () => 'so_conversa' as const }
 const corpo = (busca: Parameters<typeof CorpoModelosLocais>[0]['busca']) =>
@@ -28,9 +28,7 @@ describe('modelos neste computador', () => {
   test('encontrado: grupos, selos, Testar só no não testado e aviso de RAM', () => {
     const h = corpo({
       estado: 'ok',
-      ramGb: 16,
       dados: {
-        ramGb: 16,
         runtimes: [
           {
             nome: 'Ollama',
@@ -43,7 +41,7 @@ describe('modelos neste computador', () => {
           {
             nome: 'LM Studio',
             base: 'http://127.0.0.1:1234/v1',
-            modelos: [{ id: 'gemma-2-9b', aviso: 'x' }],
+            modelos: [{ id: 'gemma-2-9b', aviso: 'Este modelo precisa de uns 6.4 GB e a máquina tem 8 GB. Pode ficar lento ou travar.' }],
           },
         ],
       },
@@ -53,10 +51,9 @@ describe('modelos neste computador', () => {
     expect(h).toContain('Só conversa')
     expect(h).toContain('Não testado')
     expect(h.match(/>Testar</g)?.length).toBe(1)
-    expect(h).toContain('pesado para a sua memória (16 GB)')
+    expect(h).toContain('a máquina tem 8 GB')
   })
-  test('aviso sem RAM omite os parênteses; endereço curto; testando', () => {
-    expect(textoAviso()).toBe('Este modelo é pesado para a sua memória. Pode ficar lento.')
+  test('endereço curto; testando', () => {
     expect(enderecoCurto('http://127.0.0.1:1234/v1')).toBe('127.0.0.1:1234')
     expect(renderToStaticMarkup(<SeloCapacidade capacidade="nao_testado" testando />)).toContain('Testando…')
   })
