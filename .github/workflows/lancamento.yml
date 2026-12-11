@@ -18,7 +18,8 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - name: a tag bate com a versão do app
+      - if: startsWith(github.ref, 'refs/tags/v')
+        name: a tag bate com a versão do app
         run: |
           test "v$(jq -r .version apps/desktop/package.json)" = "${GITHUB_REF_NAME}"
           test "$(jq -r .version package.json)" = "$(jq -r .version apps/desktop/package.json)"
