@@ -921,6 +921,9 @@ export const ferramenta = (nome: string) => FERRAMENTAS.find((f) => f.nome === n
 /** Ferramentas que o agente pode usar, pelo acesso de cada grupo. */
 // ---- computador: a tela, o mouse, o teclado e o navegador da máquina do agente
 
+/** A conversa que manda a ação de tela, para a máquina anotar quem usou (só aviso). */
+const conv = (ctx: Contexto) => (ctx.execucao.conversaId ? { conversa: ctx.execucao.conversaId } : {})
+
 /** A máquina do agente, ligada e livre (ninguém assumiu a tela). */
 function maquinaLivre(ctx: Contexto) {
   const m = ctx.maquina
@@ -938,7 +941,11 @@ function maquinaLivre(ctx: Contexto) {
 async function foto(ctx: Contexto, texto: string): Promise<Saida> {
   const m = maquinaLivre(ctx)
   await Bun.sleep(400)
-  const t = await m.central.pede<RespostaTela>(m.id, { tipo: 'tela', agente: ctx.agente.id }, 30_000)
+  const t = await m.central.pede<RespostaTela>(
+    m.id,
+    { tipo: 'tela', agente: ctx.agente.id, ...conv(ctx) },
+    30_000,
+  )
   return { texto: `${texto} Tela de ${t.largura}×${t.altura}.`, imagem: t.png }
 }
 
@@ -993,6 +1000,7 @@ FERRAMENTAS.push(
       await m.central.pede(m.id, {
         tipo: 'mouse',
         agente: ctx.agente.id,
+        ...conv(ctx),
         acao,
         x: Number(a.x),
         y: Number(a.y),
@@ -1010,7 +1018,12 @@ FERRAMENTAS.push(
     titulo: (a) => `Digitar "${texto(a.texto).slice(0, 40)}"`,
     async executa(ctx, a) {
       const m = maquinaLivre(ctx)
-      await m.central.pede(m.id, { tipo: 'teclado', agente: ctx.agente.id, texto: texto(a.texto) })
+      await m.central.pede(m.id, {
+        tipo: 'teclado',
+        agente: ctx.agente.id,
+        ...conv(ctx),
+        texto: texto(a.texto),
+      })
       return foto(ctx, 'Digitei.')
     },
   },
@@ -1025,7 +1038,12 @@ FERRAMENTAS.push(
     titulo: (a) => `Apertar ${texto(a.teclas)}`,
     async executa(ctx, a) {
       const m = maquinaLivre(ctx)
-      await m.central.pede(m.id, { tipo: 'teclado', agente: ctx.agente.id, teclas: texto(a.teclas) })
+      await m.central.pede(m.id, {
+        tipo: 'teclado',
+        agente: ctx.agente.id,
+        ...conv(ctx),
+        teclas: texto(a.teclas),
+      })
       return foto(ctx, 'Apertei.')
     },
   },
@@ -1050,6 +1068,7 @@ FERRAMENTAS.push(
       await m.central.pede(m.id, {
         tipo: 'mouse',
         agente: ctx.agente.id,
+        ...conv(ctx),
         acao: 'rolar',
         direcao: a.direcao === 'cima' ? 'cima' : 'baixo',
         quantidade: Number(a.quantidade ?? 5),
@@ -1075,7 +1094,7 @@ FERRAMENTAS.push(
       const url = texto(a.url)
       if (!/^https?:\/\//.test(url)) throw new Error('o endereço precisa começar com http:// ou https://')
       confereSite(ctx, url)
-      await m.central.pede(m.id, { tipo: 'navegador', agente: ctx.agente.id, url }, 60_000)
+      await m.central.pede(m.id, { tipo: 'navegador', agente: ctx.agente.id, ...conv(ctx), url }, 60_000)
       return foto(ctx, `Abri ${url}.`)
     },
   },
@@ -1142,7 +1161,11 @@ type AcaoPagina =
 
 async function naPagina(ctx: Contexto, a: AcaoPagina) {
   const m = maquinaLivre(ctx)
-  return m.central.pede<RespostaPagina>(m.id, { tipo: 'pagina', agente: ctx.agente.id, ...a }, 30_000)
+  return m.central.pede<RespostaPagina>(
+    m.id,
+    { tipo: 'pagina', agente: ctx.agente.id, ...conv(ctx), ...a },
+    30_000,
+  )
 }
 
 /** A página em texto para o modelo: o essencial primeiro, o texto cortado no limite. */
@@ -1280,7 +1303,7 @@ FERRAMENTAS.push(
       const m = maquinaLivre(ctx)
       const it = itemDoCofre(ctx, texto(a.nome))
       const valor = a.campo === 'usuario' && it.tipo === 'login' ? it.usuario : await valorDoCofre(ctx, it.id)
-      await m.central.pede(m.id, { tipo: 'teclado', agente: ctx.agente.id, texto: valor })
+      await m.central.pede(m.id, { tipo: 'teclado', agente: ctx.agente.id, ...conv(ctx), texto: valor })
       return foto(ctx, `Digitei ${a.campo === 'usuario' ? 'o usuário' : 'a senha'} de "${it.nome}".`)
     },
   },
