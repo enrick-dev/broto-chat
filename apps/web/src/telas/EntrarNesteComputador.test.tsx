@@ -9,7 +9,9 @@ describe('entrar neste computador', () => {
     expect(h).not.toContain('role="alert"')
   })
   test('ocupado desabilita e erro é anunciado', () => {
-    const h = renderToStaticMarkup(<BotaoEntrarNesteComputador ocupado erro="Bilhete inválido ou vencido." aoClicar={() => {}} />)
+    const h = renderToStaticMarkup(
+      <BotaoEntrarNesteComputador ocupado erro="Bilhete inválido ou vencido." aoClicar={() => {}} />,
+    )
     expect(h).toContain('Entrando…')
     expect(h).toContain('disabled')
     expect(h).toContain('role="alert"')

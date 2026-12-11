@@ -217,7 +217,8 @@ export const api = {
   sair: () => pede('POST', '/conta/sair'),
   /** #356: entrada sem senha no próprio computador; desligada por padrão no servidor */
   entradaLocalDisponivel: () => pede<{ disponivel: boolean }>('GET', '/conta/entrar-neste-computador'),
-  entraNesteComputador: (bilhete: string) => pede<Conta>('POST', '/conta/entrar-neste-computador', { bilhete }),
+  entraNesteComputador: (bilhete: string) =>
+    pede<Conta>('POST', '/conta/entrar-neste-computador', { bilhete }),
   mudaConta: (d: { nome?: string; foto?: string | null; idioma?: Pessoa['idioma'] }) =>
     pede<Pessoa>('PATCH', '/conta', d),
   mudaSenha: (atual: string, nova: string) => pede('POST', '/conta/senha', { atual, nova }),
