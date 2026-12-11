@@ -2398,7 +2398,8 @@ export function criaApp(d: Dependencias) {
 
   w.get('/aprovacoes', (c) => {
     const estado = c.req.query('estado') as Aprovacao['estado'] | undefined
-    return c.json(db.aprovacoes(c.get('workspace').id, estado))
+    const v = visao(c)
+    return c.json(db.aprovacoes(c.get('workspace').id, estado).filter((a) => v.ve(a.agenteId)))
   })
 
   w.post('/aprovacoes/:id', async (c) => {
