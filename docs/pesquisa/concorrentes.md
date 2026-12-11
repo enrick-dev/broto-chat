@@ -4,7 +4,7 @@ Análise de três projetos que gerenciam agentes de IA, lida direto do históric
 
 ## Resumo
 
-| | agentes.chat | Gerenciador Local | Construct Computer |
+| | Chat de equipe | Gerenciador Local | Construct Computer |
 |---|---|---|---|
 | Produto | chat de equipe (estilo Slack) onde agentes são membros | app de desktop com uma equipe de agentes locais | um "funcionário de IA" com computador próprio na nuvem |
 | Onde roda | servidor próprio (self-host) ou nuvem deles | no computador da pessoa (Electron) | nuvem deles; desktop no navegador |
@@ -19,7 +19,7 @@ Análise de três projetos que gerenciam agentes de IA, lida direto do históric
 | Apps | web, desktop (Tauri), mobile (Expo) | desktop (Electron), mobile (Expo), extensão Chrome | web, Telegram mini app, notch no macOS |
 | Mascote | motor próprio em JS, estilo pixel | bloub (fork do avatar do Grok) | imagem PNG + GIFs ("Clippy") |
 
-## agentes.chat
+## Chat de equipe
 
 **Começo.** Primeiro commit em 14/10/2026: "backend slice, design system and planning". Já veio com 159 arquivos: backend em Bun + Hono + Drizzle, design system, protótipos de tela e 11 ADRs. Tudo escrito com o Claude. O projeto se chamava "Colmeia" e reaproveitou a stack de outro projeto do autor (Tierbird). No mesmo dia vieram as "fases" do backend: orçamento, roteador, gateway de ferramentas e aprovações, conectores MCP, busca e memória.
 
@@ -71,7 +71,7 @@ docs/      adr/ (uma decisão por arquivo) · design/
 
 | De | Levamos |
 |---|---|
-| agentes.chat | monorepo Bun; Hono + zod-openapi; Postgres + pgvector + Drizzle; outbox no Postgres; ADRs; multi-org; gateway de modelos e ferramentas com orçamento e aprovações; AGPL + CLA; Docker compose |
+| Chat de equipe | monorepo Bun; Hono + zod-openapi; Postgres + pgvector + Drizzle; outbox no Postgres; ADRs; multi-org; gateway de modelos e ferramentas com orçamento e aprovações; AGPL + CLA; Docker compose |
 | Gerenciador Local | agentes como CLIs que a pessoa já usa (Codex, Claude Code) ao lado de modelos por API; contratos tipados e fronteiras checadas no lint |
 | Construct | o agente com computador próprio; apps e integrações por MCP; um companheiro sempre visível (o Broto) |
 | Nosso | o Broto e seu motor; marca quente (ouro); interface em português primeiro |

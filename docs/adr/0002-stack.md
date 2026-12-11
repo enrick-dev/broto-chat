@@ -9,7 +9,7 @@
 |---|---|
 | Runtime e pacotes | Bun, com workspaces (`apps/*`, `packages/*`) |
 | API | Hono; tempo real com o WebSocket nativo do Bun |
-| Front | Vite + React (como agentes.chat e Construct) |
+| Front | Vite + React (como as referências de chat de equipe e Construct) |
 | Banco | SQLite local (ver 0004); Postgres como adaptador futuro |
 | Filas | outbox no próprio Postgres, sem Redis no começo |
 | Lint e formato | Biome |

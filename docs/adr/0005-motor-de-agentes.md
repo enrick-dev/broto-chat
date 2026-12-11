@@ -5,7 +5,7 @@
 
 ## Contexto
 
-O produto é um gerenciador de agentes (referências: agentes.chat, Gerenciador Local, Construct). Precisamos
+O produto é um gerenciador de agentes (referências: chat de equipe, Gerenciador Local, Construct). Precisamos
 de um motor que rode na máquina de quem usa, troque de modelo sem reescrever nada, peça licença
 antes de ações perigosas e trabalhe sozinho em horários marcados.
 

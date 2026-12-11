@@ -6,7 +6,7 @@
 ## Contexto
 
 O broto.chat roda primeiro na máquina de quem usa, como o Gerenciador Local: um processo, uma pasta de
-dados, sem Docker nem serviço externo. O agentes.chat exige Postgres com pgvector, o que torna o
+dados, sem Docker nem serviço externo. Uma das referências exige Postgres com pgvector, o que torna o
 primeiro uso pesado.
 
 ## Decisão
