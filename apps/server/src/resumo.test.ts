@@ -100,6 +100,14 @@ describe('resumo de volta (#293)', () => {
     expect(banco.eventos(ws, 20).some((e) => e.tipo === 'resumo.dispensado')).toBe(true)
   })
 
+  test('dispensar de novo em menos de 1 min não repete o rastro (#377)', async () => {
+    const conta = () => banco.eventos(ws, 200).filter((e) => e.tipo === 'resumo.dispensado').length
+    await ana('POST', `/api/w/${ws}/resumo/dispensa`, { dispositivo: D1 })
+    const antes = conta()
+    for (let i = 0; i < 5; i++) await ana('POST', `/api/w/${ws}/resumo/dispensa`, { dispositivo: D1 })
+    expect(conta()).toBe(antes)
+  })
+
   test('registrar visita atualiza a última visita', async () => {
     await ana('POST', `/api/w/${ws}/resumo/visita`, { dispositivo: D1 })
     expect(Date.now() - (banco.visita(ws, pessoaId, D1)?.ultimaVisita ?? 0)).toBeLessThan(5000)
