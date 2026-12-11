@@ -609,4 +609,9 @@ export const MIGRACOES: string[] = [
     PRIMARY KEY (cartao_id, acao_id)
   );
   `,
+  // canais: arquivar de verdade e como cada agente responde (#196)
+  `
+  ALTER TABLE conversas ADD COLUMN arquivada INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE conversas ADD COLUMN respostas TEXT NOT NULL DEFAULT '{}';
+  `,
 ]
