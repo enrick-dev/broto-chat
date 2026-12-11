@@ -6,7 +6,10 @@ import { Banco } from '@broto/db'
 import { Motor } from './motor'
 
 const pastas: string[] = []
-afterEach(() => {
+const motores: Motor[] = []
+afterEach(async () => {
+  // espera qualquer execução em segundo plano antes de apagar o banco (evita "disk I/O error" solto)
+  await Promise.all(motores.splice(0).map((m) => m.ocioso()))
   for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
 })
 
@@ -26,6 +29,7 @@ function processo(arquivo: string, workerId: string) {
     leaseMs: 1000,
     juntaMs: 0,
   })
+  motores.push(motor)
   return { db, motor }
 }
 
