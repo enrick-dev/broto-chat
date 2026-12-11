@@ -21,6 +21,10 @@ export function Modal({
   largura?: 'estreito' | 'medio' | 'largo'
 }) {
   const caixa = useRef<HTMLDialogElement>(null)
+  // `fecha` costuma chegar como função nova a cada render; guardada em ref, o efeito roda só ao abrir
+  // e o foco não volta ao primeiro campo enquanto a pessoa digita.
+  const fechaRef = useRef(fecha)
+  fechaRef.current = fecha
   useEffect(() => {
     const antes = document.activeElement as HTMLElement | null
     const primeiro = caixa.current?.querySelector<HTMLElement>(
@@ -30,7 +34,7 @@ export function Modal({
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || document.querySelector('.balao')) return
       e.stopPropagation()
-      fecha()
+      fechaRef.current()
     }
     // Tab fica dentro da janela: do último volta ao primeiro e vice-versa.
     const prende = (e: KeyboardEvent) => {
@@ -60,7 +64,7 @@ export function Modal({
       window.removeEventListener('keydown', prende)
       antes?.focus?.()
     }
-  }, [fecha])
+  }, [])
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: clicar fora fecha; o teclado fecha com Esc
     <div className="fundo-modal" onMouseDown={(e) => e.target === e.currentTarget && fecha()}>
