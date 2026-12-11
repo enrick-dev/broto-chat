@@ -715,7 +715,7 @@ FERRAMENTAS.push(
     async executa(ctx, a) {
       const nome = nomeDeHabilidade(texto(a.nome))
       if (!nome) throw new Error('nome inválido')
-      const existe = ctx.db.habilidadePorNome(ctx.agente.workspaceId, nome)
+      const existe = ctx.db.habilidadePorNome(ctx.agente.workspaceId, nome, true)
       const h = existe
         ? ctx.db.atualizaHabilidade(existe.id, { titulo: texto(a.titulo), instrucao: texto(a.instrucao) })
         : ctx.db.criaHabilidade({

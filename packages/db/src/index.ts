@@ -24,8 +24,10 @@ import {
   type EstadoTarefa,
   type Evento,
   type EventoEntrada,
+  EXPIRA_GRAVACAO_MS,
   type ExcecaoCanal,
   type Execucao,
+  type Gravacao,
   type Habilidade,
   type Id,
   type Idioma,
@@ -43,6 +45,7 @@ import {
   type Parte,
   type Participante,
   type Passo,
+  type PassoGravado,
   type Permissao,
   type Pessoa,
   PREFERENCIAS_PADRAO,
@@ -419,6 +422,8 @@ const paraHabilidade = (l: Linha): Habilidade => ({
   titulo: s(l.titulo),
   descricao: s(l.descricao),
   instrucao: s(l.instrucao),
+  estado: s(l.estado) === 'proposta' ? 'proposta' : 'ativa',
+  versao: n(l.versao) || 1,
   usos: n(l.usos),
   criadoEm: n(l.criado_em),
   atualizadoEm: n(l.atualizado_em),
@@ -2581,16 +2586,90 @@ export class Banco {
     return l ? paraHabilidade(l) : null
   }
 
-  habilidadePorNome(workspaceId: Id, nome: string): Habilidade | null {
+  /** Por padrão só habilidade ativa: proposta não é usada por agente nenhum (ADR 0031). */
+  habilidadePorNome(workspaceId: Id, nome: string, incluiPropostas = false): Habilidade | null {
     const l = this.um('SELECT * FROM habilidades WHERE workspace_id = ? AND nome = ?', workspaceId, nome)
-    return l ? paraHabilidade(l) : null
+    const h = l ? paraHabilidade(l) : null
+    return h && (incluiPropostas || h.estado !== 'proposta') ? h : null
   }
 
-  habilidades(workspaceId: Id): Habilidade[] {
+  habilidades(workspaceId: Id, incluiPropostas = false): Habilidade[] {
     return this.todos(
       'SELECT * FROM habilidades WHERE workspace_id = ? ORDER BY usos DESC, titulo',
       workspaceId,
-    ).map(paraHabilidade)
+    )
+      .map(paraHabilidade)
+      .filter((h) => incluiPropostas || h.estado !== 'proposta')
+  }
+
+  // ---- gravações (ADR 0031): o bruto existe só até aprovar, descartar ou expirar em 24 horas
+
+  criaGravacao(d: { workspaceId: Id; pessoaId: Id; titulo: string; passos: PassoGravado[] }): Gravacao {
+    const id = novoId()
+    const agora = Date.now()
+    this.roda(
+      'INSERT INTO gravacoes (id, workspace_id, pessoa_id, titulo, passos, criado_em, expira_em) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      id,
+      d.workspaceId,
+      d.pessoaId,
+      d.titulo,
+      JSON.stringify(d.passos),
+      agora,
+      agora + EXPIRA_GRAVACAO_MS,
+    )
+    return this.gravacao(id) as Gravacao
+  }
+
+  /** Apaga as vencidas e devolve quantas foram. Roda antes de toda leitura. */
+  expiraGravacoes(agora = Date.now()): { id: Id; workspaceId: Id }[] {
+    const venceu = this.todos('SELECT id, workspace_id FROM gravacoes WHERE expira_em <= ?', agora).map(
+      (l) => ({
+        id: s(l.id),
+        workspaceId: s(l.workspace_id),
+      }),
+    )
+    if (venceu.length) this.roda('DELETE FROM gravacoes WHERE expira_em <= ?', agora)
+    return venceu
+  }
+
+  gravacao(id: Id): Gravacao | null {
+    this.expiraGravacoes()
+    const l = this.um('SELECT * FROM gravacoes WHERE id = ?', id)
+    if (!l) return null
+    return {
+      id: s(l.id),
+      workspaceId: s(l.workspace_id),
+      pessoaId: s(l.pessoa_id),
+      titulo: s(l.titulo),
+      passos: JSON.parse(s(l.passos)) as PassoGravado[],
+      criadoEm: n(l.criado_em),
+      expiraEm: n(l.expira_em),
+    }
+  }
+
+  apagaGravacao(id: Id) {
+    this.roda('DELETE FROM gravacoes WHERE id = ?', id)
+  }
+
+  /** Aprova: guarda só a habilidade (proposta ou nova versão) e apaga o bruto, na mesma transação. */
+  aprovaGravacao(id: Id, d: { nome: string; titulo: string; descricao: string; instrucao: string }) {
+    const g = this.gravacao(id)
+    if (!g) return null
+    let h: Habilidade | null = null
+    this.sql.transaction(() => {
+      h = this.criaHabilidade({ workspaceId: g.workspaceId, ...d })
+      this.roda("UPDATE habilidades SET estado = 'proposta' WHERE id = ?", h.id)
+      this.roda(
+        'INSERT INTO habilidade_versoes (habilidade_id, versao, titulo, descricao, instrucao, criado_em) VALUES (?, 1, ?, ?, ?, ?)',
+        h.id,
+        d.titulo,
+        d.descricao,
+        d.instrucao,
+        Date.now(),
+      )
+      this.apagaGravacao(id)
+    })()
+    return h ? this.habilidade((h as Habilidade).id) : null
   }
 
   atualizaHabilidade(
@@ -2611,6 +2690,11 @@ export class Banco {
       Date.now(),
       id,
     )
+    return this.habilidade(id)
+  }
+
+  ativaHabilidade(id: Id) {
+    this.roda("UPDATE habilidades SET estado = 'ativa', atualizado_em = ? WHERE id = ?", Date.now(), id)
     return this.habilidade(id)
   }
 

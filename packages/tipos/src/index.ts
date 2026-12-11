@@ -640,6 +640,9 @@ export interface Habilidade {
   titulo: string
   descricao: string
   instrucao: string
+  /** proposta (nasce de uma gravação) não é usada por agente nenhum até a pessoa aprovar */
+  estado?: 'proposta' | 'ativa'
+  versao?: number
   usos: number
   criadoEm: number
   atualizadoEm: number
@@ -1179,6 +1182,7 @@ export * from './cerebro'
 export * from './computador'
 export * from './equipe'
 export * from './gestao'
+export * from './gravacao'
 export * from './logSeguro'
 export * from './maquina'
 export * from './skill'
