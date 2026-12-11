@@ -40,3 +40,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0032](0032-cartao-nativo-na-conversa.md) | Cartão nativo na Conversa: catálogo fechado, esquema no servidor e ação idempotente |
 | [0033](0033-memoria-com-busca-por-similaridade-local.md) | Memória com busca por similaridade local |
 | [0035](0035-entrar-neste-computador-sem-senha.md) | Entrar neste computador, sem senha: loopback, bilhete do app, 2FA pulado e uma pessoa só |
+| [0037](0037-github-app-do-servidor-fluxo-manifest.md) | GitHub App do servidor: fluxo manifest, permissões mínimas, segredos no cofre e URL pública |
