@@ -3,7 +3,7 @@ import { config } from '@broto/config'
 import { Banco } from '@broto/db'
 import { criaApp } from './app'
 import { criaCifra } from './cifra'
-import { criaLog } from './observabilidade'
+import { caminhoSeguro, criaLog } from './observabilidade'
 
 const TOKEN_PESSOAL = `brt_${'A1b2C3d4'.repeat(5)}`
 const METRICAS = 'm'.repeat(40)
@@ -86,4 +86,21 @@ test('nível mínimo filtra o que não importa', () => {
   log.warn('b', { k: 1 })
   expect(l).toHaveLength(1)
   expect(l[0]).toContain('WARN b k=1')
+})
+
+test('caminhoSeguro esconde token de conector da pessoa, mesmo sem prefixo brt_', () => {
+  expect(caminhoSeguro('/api/mcp/pessoa/abc123semprefixo')).toBe('/api/mcp/pessoa/[oculto]')
+  expect(caminhoSeguro('/api/mcp/outroToken')).toBe('/api/mcp/[oculto]')
+  expect(caminhoSeguro('/api/gatilho/xyz789')).toBe('/api/gatilho/[oculto]')
+  expect(caminhoSeguro('/api/convite/xyz789')).toBe('/api/convite/[oculto]')
+  expect(caminhoSeguro('/api/mcp/pessoa')).toBe('/api/mcp/pessoa')
+})
+
+test('log em texto escapa quebra de linha', () => {
+  const l: string[] = []
+  const log = criaLog('info', 'texto', (x) => l.push(x))
+  log.info('a\nWARN forjada', { k: 'x\r\ny' })
+  expect(l).toHaveLength(1)
+  expect(l[0]).not.toMatch(/[\r\n]/)
+  expect(l[0]).toContain('a\\nWARN forjada k=x\\r\\ny')
 })

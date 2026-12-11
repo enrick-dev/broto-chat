@@ -43,9 +43,9 @@ export function criaLog(
       return
     }
     const extra = Object.entries(limpos)
-      .map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)
+      .map(([k, v]) => `${umaLinha(k)}=${umaLinha(typeof v === 'string' ? v : JSON.stringify(v))}`)
       .join(' ')
-    saida(`${new Date().toISOString()} ${n.toUpperCase()} ${m}${extra ? ` ${extra}` : ''}`)
+    saida(`${new Date().toISOString()} ${n.toUpperCase()} ${umaLinha(m)}${extra ? ` ${extra}` : ''}`)
   }
   return {
     debug: (m, c) => grava('debug', m, c),
@@ -97,10 +97,20 @@ export class Metricas {
   }
 }
 
-const SEGREDO_NO_CAMINHO = /\/(gatilho|convite|mcp)\/[^/]+/g
+// gatilho e convite: /x/<token>; conector: /mcp/<token> e /mcp/pessoa/<token> (a rota /mcp/pessoa sozinha não é segredo)
+const SEGREDO_NO_CAMINHO = /\/(gatilho|convite)\/[^/]+|\/mcp\/pessoa\/[^/]+|\/mcp\/(?!pessoa(?:\/|$))[^/]+/g
 
 /** Caminho sem o que é segredo (tokens de gatilho, convite e conector). Nunca inclui a query. */
-export const caminhoSeguro = (caminho: string) => redige(caminho.replace(SEGREDO_NO_CAMINHO, '/$1/[oculto]'))
+export const caminhoSeguro = (caminho: string) =>
+  redige(
+    caminho.replace(SEGREDO_NO_CAMINHO, (trecho) => {
+      const partes = trecho.split('/')
+      return `/${partes.slice(1, -1).join('/')}/[oculto]`
+    }),
+  )
+
+/** Quebra de linha vira \\n, para um valor não forjar outra linha no log em texto. */
+const umaLinha = (s: string) => s.replace(/\r/g, '\\r').replace(/\n/g, '\\n')
 
 const METODOS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
 
