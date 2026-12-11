@@ -1231,6 +1231,18 @@ body {
   border-top: 1px solid color-mix(in srgb, var(--texto) 6%, transparent);
   padding-top: 12px;
 }
+.pedido-erro {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 16px 12px;
+  color: var(--texto);
+}
+.pedido-erro .icone {
+  color: var(--erro);
+  flex: none;
+}
 .pedido-aberto-titulo {
   font-weight: 600;
   font-size: 14.5px;
@@ -1283,6 +1295,22 @@ body {
 }
 .pedido-aberto-acoes .botao-fantasma {
   border-radius: 999px;
+}
+/* celular: Aprovar e Recusar ocupam a largura toda, empilhados, com alvo de 44px */
+@media (max-width: 64rem) {
+  .pedido-aberto-acoes {
+    flex-wrap: wrap;
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .pedido-aberto-acoes .espaco {
+    display: none;
+  }
+  .pedido-aberto-acoes .botao,
+  .pedido-aberto-acoes .link-botao {
+    min-height: 44px;
+    justify-content: center;
+  }
 }
 
 .campo-mensagem {
