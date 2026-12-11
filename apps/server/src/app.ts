@@ -383,6 +383,11 @@ export function criaApp(d: Dependencias) {
         undefined,
       ollamaUrl: cfg.OLLAMA_URL,
       claudeBin: cfg.CLAUDE_BIN,
+      repeticao: {
+        repeticoes: cfg.PROVEDOR_REPETICOES,
+        recuoMs: cfg.PROVEDOR_RECUO_MS,
+        recuoMaxMs: cfg.PROVEDOR_RECUO_MAX_MS,
+      },
       openaiBase: cfg.OPENAI_BASE_URL,
       maquinas,
       cofre: async (id) => {
