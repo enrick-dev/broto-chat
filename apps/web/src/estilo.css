@@ -4759,7 +4759,7 @@ kbd {
   gap: 6px;
 }
 .painel-servidor .estado::before {
-  content: '';
+  content: "";
   width: 8px;
   height: 8px;
   border-radius: 50%;
