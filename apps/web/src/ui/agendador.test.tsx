@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { type AlvoAgendado, criarAgendador, type EstadoBroto, type Relogio } from './agendador'
+import { type AlvoAgendado, comHora, criarAgendador, type EstadoBroto, type Relogio } from './agendador'
 import { aleatorioDe, temperamento } from './temperamento'
 
 function relogioFalso() {
@@ -88,11 +88,31 @@ describe('agendador', () => {
     ['congelado', { ...LIVRE, congelado: true }],
     ['fora da tela', { ...LIVRE, foraDaTela: true }],
     ['pequeno', { ...LIVRE, tamanho: 20 }],
-    ['ocupado', { ...LIVRE, ocupado: true }],
   ])('não reage %s', (_n, e) => {
     const m = monta(12, () => e)
     m.c.avanca(60000)
     expect(m.gestos.length).toBe(0)
+  })
+
+  test('ocupado: só confere-lista ou carregando, a cada 20 a 40 s', () => {
+    const m = monta(1, () => ({ ...LIVRE, ocupado: true }))
+    m.c.avanca(130000)
+    expect(m.gestos.length).toBeGreaterThan(0)
+    expect(m.gestos.length).toBeLessThanOrEqual(5)
+    for (const g of m.gestos) expect(['confere-lista', 'carregando']).toContain(g.id)
+  })
+
+  test('dormindo: só cochila, raramente', () => {
+    const m = monta(1, () => ({ ...LIVRE, dormindo: true }))
+    m.c.avanca(300000)
+    expect(m.gestos.length).toBeLessThanOrEqual(5)
+    for (const g of m.gestos) expect(g.id).toBe('cochila')
+  })
+
+  test('hora: de madrugada boceja e cochila ganham peso', () => {
+    const t = temperamento('h', 'curieux')
+    expect(comHora(t, 3).ociosas.cochila).toBeGreaterThan(0)
+    expect(comHora(t, 14).ociosas.cochila).toBeUndefined()
   })
 
   test('não reage com movimento reduzido nem com a aba escondida', () => {

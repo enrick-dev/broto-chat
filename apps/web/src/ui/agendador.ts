@@ -1,12 +1,14 @@
-import { sorteia, type Temperamento } from './temperamento'
+import { duracaoReacao, intervaloMs, sorteia, type Temperamento } from './temperamento'
 
 /** O que o agendador pergunta a cada Broto antes de mandar um gesto. */
 export interface EstadoBroto {
   congelado: boolean
   foraDaTela: boolean
   tamanho: number
-  /** em estado ocupado (trabalhando, falando…) */
+  /** pensando ou trabalhando: o motor já anima a ação */
   ocupado: boolean
+  /** dormindo: nada, ou `cochila` raramente */
+  dormindo?: boolean
   /** quando (ms) o Broto reagiu a um evento pela última vez */
   reacaoEventoEm: number
 }
@@ -46,17 +48,27 @@ const RELOGIO_REAL: Relogio = {
   clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 }
 
-/** Gestos que combinam com cada hora: de noite, mais sono; de dia, nada muda. */
-const SONO = new Set(['boceja', 'cochila', 'espreguica', 'suspira'])
+/** Gestos de sono: de madrugada (0h a 6h, hora local) ganham peso para todos. */
+const SONO = new Set(['boceja', 'cochila'])
 export function fatorHora(hora: number, id: string): number {
-  const noite = hora >= 22 || hora < 6
-  return noite && SONO.has(id) ? 2 : 1
+  return hora >= 0 && hora < 6 && SONO.has(id) ? 2.5 : 1
 }
 
 /** Aplica a hora do dia aos pesos, sem mexer no temperamento original. */
 export function comHora(t: Temperamento, hora: number): Temperamento {
-  return { ...t, ociosas: t.ociosas.map((o) => ({ ...o, peso: o.peso * fatorHora(hora, o.id) })) }
+  const ociosas: Record<string, number> = { ...t.ociosas }
+  for (const id of Object.keys(ociosas)) ociosas[id] = (ociosas[id] ?? 0) * fatorHora(hora, id)
+  // de madrugada todos podem bocejar ou cochilar, mesmo sem ter esses gestos de rotina
+  if (hora >= 0 && hora < 6) for (const id of SONO) ociosas[id] ??= 0.5
+  return { ...t, ociosas }
 }
+
+/** Gestos de quem está ocupado: raros, a cada 20 a 40 s. */
+export const GESTOS_OCUPADO = ['confere-lista', 'carregando']
+export const OCUPADO_MIN_MS = 20000
+export const OCUPADO_MAX_MS = 40000
+/** Quem dorme só cochila, e de longe em longe. */
+export const DORMINDO_MS = 60000
 
 /** Por que o Broto não deve reagir agora (ou null, se pode). */
 export function motivoNaoReagir(
@@ -69,7 +81,6 @@ export function motivoNaoReagir(
   if (e.congelado) return 'congelado'
   if (e.foraDaTela) return 'fora-da-tela'
   if (e.tamanho < TAMANHO_MIN) return 'pequeno'
-  if (e.ocupado) return 'ocupado'
   if (agora - e.reacaoEventoEm < JANELA_EVENTO_MS) return 'reacao-recente'
   return null
 }
@@ -98,7 +109,10 @@ export function criarAgendador(op: OpcoesAgendador = {}) {
   }
 
   function intervalo(alvo: AlvoAgendado) {
-    return Math.max(1000, alvo.temperamento().intervaloMs * (0.7 + aleatorio() * 0.6))
+    const e = alvo.estado()
+    if (e.ocupado) return OCUPADO_MIN_MS + aleatorio() * (OCUPADO_MAX_MS - OCUPADO_MIN_MS)
+    if (e.dormindo) return DORMINDO_MS * (1 + aleatorio())
+    return Math.max(1000, intervaloMs(alvo.temperamento(), aleatorio))
   }
 
   function dispara(chave: symbol, alvo: AlvoAgendado) {
@@ -109,11 +123,17 @@ export function criarAgendador(op: OpcoesAgendador = {}) {
       abaVisivel: abaVisivel(),
     })
     if (motivo) return agenda(chave, alvo, TENTA_DE_NOVO_MS + aleatorio() * 1000)
-    if (emGesto.size >= max) return agenda(chave, alvo, TENTA_DE_NOVO_MS + aleatorio() * 1000)
+    // passou do limite: espera de 1 a 3 s
+    if (emGesto.size >= max) return agenda(chave, alvo, 1000 + aleatorio() * 2000)
+    const e = alvo.estado()
     const t = comHora(alvo.temperamento(), hora())
-    const id = sorteia(t, r.ultimas, aleatorio)
+    const id = e.dormindo
+      ? 'cochila'
+      : e.ocupado
+        ? (GESTOS_OCUPADO[Math.floor(aleatorio() * GESTOS_OCUPADO.length)] as string)
+        : sorteia(t, r.ultimas, aleatorio)
     r.ultimas = [...r.ultimas, id].slice(-2)
-    const dur = t.ociosas.find((o) => o.id === id)?.duracaoMs ?? 2500
+    const dur = duracaoReacao(id)
     emGesto.add(chave)
     alvo.gesto(id)
     r.fim = relogio.set(() => emGesto.delete(chave), dur)
