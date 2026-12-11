@@ -164,6 +164,22 @@ describe('SSO (OIDC)', () => {
     expect(senha.status).toBe(403)
   })
 
+  test('email_verified ausente, falso ou estranho não entra', async () => {
+    for (const ev of [undefined, false, 'false', 'sim', 1]) {
+      const ini = await app.app.request(`/api/sso/${ws}/inicio`)
+      const ida = new URL(ini.headers.get('location') ?? '')
+      desafio = ida.searchParams.get('code_challenge') ?? ''
+      proximo = {
+        sub: 'u-nv',
+        email: 'nv@acme.com',
+        email_verified: ev,
+        nonce: ida.searchParams.get('nonce'),
+      }
+      const v = await app.app.request(`/api/sso/${ws}/volta?code=abc&state=${ida.searchParams.get('state')}`)
+      expect(v.headers.get('location')).toContain('/entrar?erro=')
+    }
+  })
+
   test('nonce trocado ou domínio de fora não entram', async () => {
     const ini = await app.app.request(`/api/sso/${ws}/inicio`)
     const ida = new URL(ini.headers.get('location') ?? '')
@@ -175,7 +191,7 @@ describe('SSO (OIDC)', () => {
     const ini2 = await app.app.request(`/api/sso/${ws}/inicio`)
     const ida2 = new URL(ini2.headers.get('location') ?? '')
     desafio = ida2.searchParams.get('code_challenge') ?? ''
-    proximo = { sub: 'u-y', email: 'y@fora.com', nonce: ida2.searchParams.get('nonce') }
+    proximo = { sub: 'u-y', email: 'y@fora.com', email_verified: true, nonce: ida2.searchParams.get('nonce') }
     const v2 = await app.app.request(`/api/sso/${ws}/volta?code=abc&state=${ida2.searchParams.get('state')}`)
     expect(decodeURIComponent(v2.headers.get('location') ?? '')).toContain('não é de um domínio')
   })
