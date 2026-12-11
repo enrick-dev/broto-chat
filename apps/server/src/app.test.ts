@@ -215,6 +215,12 @@ describe('api', () => {
     expect((await pede('DELETE', `/api/w/${ws}/memorias/${m.dados.id}`)).status).toBe(200)
   })
 
+  test('/api inexistente é 404 em JSON', async () => {
+    const r = await app.app.request('/api/nao-existe')
+    expect(r.status).toBe(404)
+    expect(((await r.json()) as { erro: string }).erro).toBe('Não encontrado.')
+  })
+
   test('rotina por webhook dispara com o segredo do endereço', async () => {
     const painel = await pede('GET', `/api/w/${ws}`)
     const seiva = painel.dados.agentes[0]
