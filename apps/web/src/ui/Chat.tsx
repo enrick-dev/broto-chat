@@ -644,7 +644,7 @@ export function CampoMensagem({
             <Fragment key={h.id}>
               <button
                 type="button"
-                id={`sugestao-${i}`}
+                id={`sugestao-${sugestoes.length + i}`}
                 role="option"
                 aria-selected={sel === i}
                 className={sel === i ? 'sel' : ''}
@@ -707,7 +707,7 @@ export function CampoMensagem({
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={sugestoes.length > 0 || skills.length > 0}
-          aria-controls="sugestoes-campo"
+          aria-controls={sugestoes.length > 0 || skills.length > 0 ? 'sugestoes-campo' : undefined}
           aria-activedescendant={sugestoes.length > 0 || skills.length > 0 ? `sugestao-${sel}` : undefined}
         />
         {trabalhando && !texto.trim() && parar ? (
