@@ -9,10 +9,11 @@
 #   --porta N          porta do servidor (padrão 47821)
 #   --versao V         uma versão específica (padrão: a mais nova)
 #   --sem-tela         não instala a tela e o navegador dos agentes (só terminal e arquivos)
+#   --inseguro         abre http://IP:porta para a internet, sem HTTPS (só para teste; senha e sessão passam abertas)
 #   --atualizar        só troca o programa pela versão nova, mantendo os dados
 #
-# Sem --tailscale nem --dominio, abre em http://IP:47821 (sem HTTPS: bom para testar, não para o time).
-# No fim aparece o endereço. Abra-o no app do broto.chat, em "Num servidor", ou no navegador.
+# Sem --tailscale nem --dominio, o servidor escuta só em 127.0.0.1 (nenhuma porta pública). No fim o
+# instalador mostra o túnel SSH para o primeiro acesso. Para o time, use --dominio ou --tailscale.
 set -eu
 
 REPO="enrick-dev/broto-chat"
@@ -22,6 +23,7 @@ DOMINIO=""
 TAILSCALE=0
 SO_ATUALIZA=0
 TELA=1
+INSEGURO=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --tailscale) TAILSCALE=1; shift ;;
@@ -30,6 +32,7 @@ while [ $# -gt 0 ]; do
     --versao) VERSAO="$2"; shift 2 ;;
     --atualizar) SO_ATUALIZA=1; shift ;;
     --sem-tela) TELA=0; shift ;;
+    --inseguro) INSEGURO=1; shift ;;
     *) echo "opção desconhecida: $1" >&2; exit 1 ;;
   esac
 done
@@ -139,10 +142,17 @@ elif [ -n "$DOMINIO" ]; then
   $SUDO systemctl enable --now caddy >/dev/null 2>&1 || true
   $SUDO systemctl reload caddy
   PUBLICO="https://$DOMINIO"
-else
+elif [ "$INSEGURO" = 1 ]; then
   HOST=0.0.0.0
+  printf '\033[1;31m!\033[0m --inseguro: a porta %s fica aberta na internet, sem HTTPS. Senha e sessão passam sem proteção.\n' "$PORTA" >&2
   IP="$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | cut -d' ' -f1)"
   PUBLICO="http://$IP:$PORTA"
+else
+  # padrão seguro: só esta máquina enxerga; o acesso vem por túnel SSH
+  PUBLICO="http://127.0.0.1:$PORTA"
+  if [ -f "$AMBIENTE" ] && $SUDO grep -q '^HOST=0.0.0.0' "$AMBIENTE"; then
+    diz "atenção: este servidor estava aberto na internet e agora passa a escutar só em 127.0.0.1. Para manter aberto, rode com --inseguro; para o time, use --dominio ou --tailscale."
+  fi
 fi
 
 # ---- ambiente e serviço (o segredo-mestre nasce uma vez e fica)
@@ -198,7 +208,17 @@ until curl -fsS "http://127.0.0.1:$PORTA/api/health" >/dev/null 2>&1; do
 done
 
 printf '\n\033[1;32m✓ broto.chat pronto em\033[0m  %s\n\n' "$PUBLICO"
-echo "  Abra esse endereço no app do broto.chat (em \"Num servidor\") ou no navegador."
+if [ "$HOST" = 127.0.0.1 ] && [ -z "$DOMINIO" ] && [ "$TAILSCALE" = 0 ]; then
+  SSH_HOST="$(hostname -I 2>/dev/null | cut -d' ' -f1)"
+  echo "  Nenhuma porta foi aberta. Para o primeiro acesso, no SEU computador, rode:"
+  echo ""
+  echo "    ssh -L $PORTA:127.0.0.1:$PORTA seu-usuario@${SSH_HOST:-IP-DO-SERVIDOR}"
+  echo ""
+  echo "  e abra http://127.0.0.1:$PORTA no navegador (ou no app, em \"Num servidor\")."
+  echo "  Para o time acessar sem túnel, rode de novo com --dominio seu.dominio.com ou --tailscale."
+else
+  echo "  Abra esse endereço no app do broto.chat (em \"Num servidor\") ou no navegador."
+fi
 echo "  Os dados ficam em $DADOS. Para atualizar: rode de novo com --atualizar."
-[ "$HOST" = 0.0.0.0 ] && echo "  Sem HTTPS. Para o time, use --dominio seu.dominio.com ou --tailscale."
+[ "$HOST" = 0.0.0.0 ] && echo "  Sem HTTPS (--inseguro). Para o time, use --dominio seu.dominio.com ou --tailscale."
 exit 0
