@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { indiceMenu } from './Menu'
+import { ariaAtalho, indiceMenu } from './Menu'
 
 describe('indiceMenu', () => {
   test('setas dão a volta', () => {
@@ -13,5 +13,12 @@ describe('indiceMenu', () => {
   test('sem itens ou outra tecla não anda', () => {
     expect(indiceMenu('End', 0, 0)).toBeNull()
     expect(indiceMenu('a', 0, 3)).toBeNull()
+  })
+})
+
+describe('ariaAtalho', () => {
+  test('símbolos viram nomes de tecla', () => {
+    expect(ariaAtalho('⇧⌘N')).toBe('Shift+Meta+N')
+    expect(ariaAtalho('⌘ k')).toBe('Meta+K')
   })
 })

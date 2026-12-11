@@ -12,6 +12,13 @@ export function indiceMenu(tecla: string, atual: number, total: number): number 
   return null
 }
 
+const TECLAS: Record<string, string> = { '⌘': 'Meta', '⇧': 'Shift', '⌥': 'Alt', '⌃': 'Control' }
+
+/** "⇧⌘N" vira "Shift+Meta+N", o formato de aria-keyshortcuts. */
+export function ariaAtalho(atalho: string): string {
+  return [...atalho.replace(/\s+/g, '')].map((c) => TECLAS[c] ?? c.toUpperCase()).join('+')
+}
+
 export interface ItemMenu {
   rotulo: string
   icone?: string
@@ -19,6 +26,8 @@ export interface ItemMenu {
   desativado?: boolean
   /** linha antes deste item */
   separa?: boolean
+  /** tecla que faz o mesmo fora do menu (ex.: ⇧⌘N), só para mostrar */
+  atalho?: string
   faz: () => void
 }
 
@@ -114,6 +123,7 @@ export function Menu({
               <button
                 type="button"
                 role="menuitem"
+                aria-keyshortcuts={i.atalho ? ariaAtalho(i.atalho) : undefined}
                 className={`menu-item ${i.perigo ? 'perigo' : ''}`}
                 disabled={i.desativado}
                 onClick={(e) => {
@@ -124,6 +134,7 @@ export function Menu({
               >
                 {i.icone && <Icone nome={i.icone} tamanho={15} />}
                 {i.rotulo}
+                {i.atalho && <kbd className="menu-kbd">{i.atalho}</kbd>}
               </button>
             </div>
           ))}

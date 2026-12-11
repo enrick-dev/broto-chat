@@ -339,7 +339,7 @@ export function ListaLateral({
               icone="mais"
               classeBase="botao-redondo"
               itens={[
-                { rotulo: 'Novo agente', icone: 'bot', faz: novoAgente },
+                { rotulo: 'Novo agente', icone: 'bot', atalho: '⇧⌘N', faz: novoAgente },
                 { rotulo: 'Novo canal', icone: 'hash', faz: () => setCriaCanal(true) },
               ]}
             />
