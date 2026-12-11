@@ -359,6 +359,7 @@ function Sessoes() {
   const [lista, setLista] = useState<Sessao[] | null>(null)
   const [nomeToken, setNomeToken] = useState('')
   const [token, setToken] = useState<string | null>(null)
+  const [urlInsegura, setUrlInsegura] = useState(false)
   const [copiado, setCopiado] = useState(false)
   const carrega = () =>
     api
@@ -422,6 +423,7 @@ function Sessoes() {
               if (!nomeToken.trim()) return
               const r = await api.criaToken(nomeToken.trim())
               setToken(r.token)
+              setUrlInsegura(Boolean(r.urlInsegura))
               setNomeToken('')
               carrega()
             }}
@@ -441,6 +443,15 @@ function Sessoes() {
         {token && (
           <output className="token-novo">
             <p>Copie agora: este token não aparece de novo.</p>
+            {urlInsegura && (
+              <div className="aviso-url" role="status">
+                <strong>Este endereço não é seguro</strong>
+                <span>
+                  O token viaja sem criptografia por HTTP. Use HTTPS (funnel ou um domínio) antes de usar o token
+                  fora desta rede.
+                </span>
+              </div>
+            )}
             <code>{token}</code>
             <Botao
               pequeno
