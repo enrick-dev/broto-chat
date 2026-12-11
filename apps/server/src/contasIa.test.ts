@@ -18,6 +18,7 @@ const cfg = config({
   DATA_DIR: dir,
   OLLAMA_URL: 'http://127.0.0.1:1',
   PUBLIC_URL: 'http://broto.test',
+  CADASTRO_ABERTO: 'true',
   LIMITE_TENTATIVAS: '1000',
   MAX_CONTAS_IA: '5',
 })

@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { type Config, VERSAO, cadastroAberto } from '@broto/config'
+import { type Config, cadastroAberto, VERSAO } from '@broto/config'
 import type { Banco } from '@broto/db'
 import {
   Apps,
