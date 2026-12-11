@@ -1,0 +1,39 @@
+name: Bug
+description: Algo não funciona como deveria
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Não cole segredos, chaves, tokens ou conteúdo de .env aqui. Para vulnerabilidades, veja a política de segurança.
+  - type: textarea
+    id: o-que
+    attributes:
+      label: O que aconteceu
+      description: O que você viu e o que esperava ver.
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como reproduzir
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão
+      description: Campo versao de /api/health, ou o commit.
+  - type: dropdown
+    id: ambiente
+    attributes:
+      label: Ambiente
+      options: [Mac (app), Linux (servidor), Windows, VPS, Docker, Outro]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs ou capturas de tela
+      description: 'Revise antes de colar: nada de segredos.'
