@@ -478,6 +478,23 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
                   </p>
                 )}
                 <div className="linha pedido-aberto-acoes">
+                  <button
+                    type="button"
+                    className="botao botao-claro botao-p"
+                    disabled={ocupado === ap.id}
+                    onClick={() => decide(ap, 'aprovada')}
+                  >
+                    Aprovar
+                  </button>
+                  <button
+                    type="button"
+                    className="botao botao-fantasma botao-p"
+                    disabled={ocupado === ap.id}
+                    onClick={() => decide(ap, 'recusada')}
+                  >
+                    Recusar
+                  </button>
+                  <span className="espaco" />
                   {ap.liberavel && (
                     <button
                       type="button"
@@ -489,23 +506,6 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
                       Sempre permitir
                     </button>
                   )}
-                  <span className="espaco" />
-                  <button
-                    type="button"
-                    className="botao botao-fantasma botao-p"
-                    disabled={ocupado === ap.id}
-                    onClick={() => decide(ap, 'recusada')}
-                  >
-                    Recusar
-                  </button>
-                  <button
-                    type="button"
-                    className="botao botao-claro botao-p"
-                    disabled={ocupado === ap.id}
-                    onClick={() => decide(ap, 'aprovada')}
-                  >
-                    Aprovar
-                  </button>
                 </div>
               </>
             )}
