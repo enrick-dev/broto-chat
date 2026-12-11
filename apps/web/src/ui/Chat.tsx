@@ -1,5 +1,5 @@
 import type { Agente, Aprovacao, Execucao, Mensagem as Msg, Parte, Passo } from '@broto/tipos'
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useEstado } from '../store'
 import { aprovo, cuidaDe } from '../telas/equipe/comum'
