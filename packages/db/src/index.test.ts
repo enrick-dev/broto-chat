@@ -178,7 +178,7 @@ test('migração 25 renomeia a principal Lia para Seiva e deixa as outras', () =
   const principal = mk('Lia')
   const outra = mk('Lia 2')
   b.atualizaWorkspace(w.id, { ajustes: { principalId: principal.id } })
-  const sql = MIGRACOES[MIGRACOES.length - 2] as string
+  const sql = MIGRACOES.find((m) => m.includes("'Seiva'")) as string
   b.sql.exec(sql)
   expect(b.agente(principal.id)?.nome).toBe('Seiva')
   expect(b.agente(outra.id)?.nome).toBe('Lia 2')

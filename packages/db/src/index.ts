@@ -152,6 +152,8 @@ const paraAgente = (l: Linha): Agente => ({
   maquinaId: ou(l.maquina_id),
   pausado: Boolean(l.pausado),
   limiteMensal: l.limite_mensal === null || l.limite_mensal === undefined ? null : Number(l.limite_mensal),
+  limiteExecucoes:
+    l.limite_execucoes === null || l.limite_execucoes === undefined ? null : Number(l.limite_execucoes),
   sitesLiberados: json<string[] | null>(l.sites_liberados, null),
   arquivado: Boolean(l.arquivado),
   criadoEm: n(l.criado_em),
@@ -1023,12 +1025,13 @@ export class Banco {
   /** Execuções do mês com quem pediu, para somar o uso por pessoa. */
   execucoesDesde(workspaceId: Id, desde: number) {
     return this.todos(
-      'SELECT agente_id, pessoa_id, tokens_entrada, tokens_saida FROM execucoes WHERE workspace_id = ? AND criado_em >= ?',
+      'SELECT agente_id, pessoa_id, estado, tokens_entrada, tokens_saida FROM execucoes WHERE workspace_id = ? AND criado_em >= ?',
       workspaceId,
       desde,
     ).map((l) => ({
       agenteId: s(l.agente_id),
       pessoaId: ou<Id>(l.pessoa_id),
+      estado: s(l.estado) as EstadoExecucao,
       tokensEntrada: n(l.tokens_entrada),
       tokensSaida: n(l.tokens_saida),
     }))
@@ -1168,6 +1171,7 @@ export class Banco {
       maquinaId: 'maquina_id',
       pausado: 'pausado',
       limiteMensal: 'limite_mensal',
+      limiteExecucoes: 'limite_execucoes',
       sitesLiberados: 'sites_liberados',
       arquivado: 'arquivado',
     }

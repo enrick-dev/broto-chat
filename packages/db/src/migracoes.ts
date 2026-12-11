@@ -549,4 +549,7 @@ export const MIGRACOES: string[] = [
   );
   CREATE INDEX contas_ia_ws ON contas_ia(workspace_id, ordem);
   `,
+  `
+  ALTER TABLE agentes ADD COLUMN limite_execucoes INTEGER;
+  `,
 ]
