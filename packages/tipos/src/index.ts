@@ -757,6 +757,26 @@ export interface EstadoTela {
   assistindo: number
 }
 
+/** Um uso da tela de um agente (vindo da máquina), com o título só se a pessoa pode ver a conversa. */
+export interface UsoDaTelaVisto {
+  conversaId: Id | null
+  /** omitido quando a pessoa não participa da conversa */
+  conversaTitulo?: string
+  agenteId: Id
+  em: number
+  acoes: number
+}
+
+/** Quem está usando a tela de um agente: o uso atual (dentro da janela) e os recentes. */
+export interface UsosDaTelaVistos {
+  /** hora do servidor, em ms: a tela calcula "há quanto tempo" com ela, não com o relógio local */
+  agora: number
+  janelaMs: number
+  atual: UsoDaTelaVisto | null
+  ultimo: UsoDaTelaVisto | null
+  recentes: UsoDaTelaVisto[]
+}
+
 /** Um item do cofre: um login de site ou uma chave. O valor nunca sai do servidor para a tela. */
 export interface ItemCofre {
   id: Id
@@ -1049,6 +1069,8 @@ export type Aviso =
   | { tipo: 'pagina'; pagina: PaginaWiki; removida?: boolean }
   | { tipo: 'maquina'; maquina: Maquina; removida?: boolean }
   | { tipo: 'tela'; tela: EstadoTela }
+  /** o uso da tela de um agente mudou (a tela relê o uso; o aviso não leva título) */
+  | { tipo: 'tela_uso'; maquinaId: Id; agenteId: Id; em: number }
   | { tipo: 'cofre'; item: ItemCofre; removido?: boolean }
   | { tipo: 'contas_ia'; workspaceId: Id }
   | { tipo: 'setor'; setor: Setor; removido?: boolean }

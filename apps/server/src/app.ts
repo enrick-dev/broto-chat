@@ -3514,6 +3514,42 @@ export function criaApp(d: Dependencias) {
     return c.json(maquinas.estadoTela(m.id, c.req.param('agente')))
   })
 
+  /** Quem está usando a tela do agente. O título da conversa só vai para quem participa dela. */
+  w.get('/maquinas/:id/tela/:agente/uso', async (c) => {
+    const ws = c.get('workspace')
+    const eu = c.get('pessoa')
+    const m = doWs(db.maquina(c.req.param('id')), ws)
+    const a = doWs(db.agente(c.req.param('agente')), ws)
+    const JANELA = 120_000
+    const vazio = { agora: Date.now(), janelaMs: JANELA, atual: null, ultimo: null, recentes: [] }
+    if (!maquinas.ligada(m.id)) return c.json(vazio)
+    const uso = await maquinas.usoDaTela(m.id, a.id).catch(() => null)
+    if (!uso) return c.json(vazio)
+    const agora = Date.now()
+    const visto = (u: { conversaId: string | null; agenteId: string; em: number; acoes: number }) => {
+      const conv = u.conversaId ? db.conversa(u.conversaId) : null
+      const pode =
+        conv &&
+        conv.workspaceId === ws.id &&
+        db.participantes(conv.id).some((x) => x.tipo === 'pessoa' && x.id === eu.id)
+      return {
+        conversaId: pode ? u.conversaId : null,
+        ...(pode && conv ? { conversaTitulo: conv.nome } : {}),
+        agenteId: u.agenteId,
+        em: u.em,
+        acoes: u.acoes,
+      }
+    }
+    const recentes = uso.recentes.filter((u) => agora - u.em <= JANELA).map(visto)
+    return c.json({
+      agora,
+      janelaMs: JANELA,
+      atual: recentes[0] ?? null,
+      ultimo: uso.ultimo ? visto(uso.ultimo) : null,
+      recentes,
+    })
+  })
+
   // ---- cofre: logins e chaves que os agentes usam sem ver
 
   const esquemaCofre = z.object({

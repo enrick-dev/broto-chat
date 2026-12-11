@@ -87,6 +87,12 @@ export interface OpcoesMaquinas {
  * A central das máquinas: guarda quem está ligado, manda ordens e espera a resposta, e liga quem
  * assiste uma tela ao VNC da máquina (as duas pontas falam com o servidor, nunca entre si).
  */
+/** O que a máquina devolve para a ordem uso-tela. */
+export interface UsosMaquina {
+  ultimo: { conversaId: string | null; agenteId: string; em: number; acoes: number } | null
+  recentes: { conversaId: string | null; agenteId: string; em: number; acoes: number }[]
+}
+
 export class CentralMaquinas {
   private ligadas = new Map<Id, Ligada>()
   private sessoes = new Map<string, Sessao>()
@@ -134,6 +140,7 @@ export class CentralMaquinas {
         ms: Date.now() - inicio,
       })
     }
+    this.avisaUso(maquinaId, ordem)
     return new Promise<T>((ok, falha) => {
       const relogio = setTimeout(() => {
         l.pendentes.delete(id)
@@ -154,6 +161,27 @@ export class CentralMaquinas {
       const m: DoServidor = { t: 'pede', id, ordem }
       l.ws.send(JSON.stringify(m))
     })
+  }
+
+  /** Quem usou a tela do agente: o último uso e os da janela de 120 s (dados da máquina). */
+  usoDaTela(maquinaId: Id, agente: Id) {
+    return this.pede<UsosMaquina>(maquinaId, { tipo: 'uso-tela', agente }, 10_000)
+  }
+
+  /** conversa do último uso avisado, por tela: o aviso sai quando muda a conversa ou o agente */
+  private usoAvisado = new Map<string, { conversa: string | null; em: number }>()
+
+  private avisaUso(maquinaId: Id, o: Ordem) {
+    if (!('agente' in o) || !['tela', 'mouse', 'teclado', 'navegador', 'pagina'].includes(o.tipo)) return
+    const conversa = 'conversa' in o ? (o.conversa ?? null) : null
+    const chave = `${maquinaId}:${o.agente}`
+    const agora = Date.now()
+    const ant = this.usoAvisado.get(chave)
+    // a foto da tela é leitura frequente: só avisa se mudou a conversa ou passou a janela
+    if (ant && ant.conversa === conversa && agora - ant.em < 120_000) return
+    this.usoAvisado.set(chave, { conversa, em: agora })
+    const m = this.o.db.maquina(maquinaId)
+    if (m) this.o.avisa(m.workspaceId, { tipo: 'tela_uso', maquinaId, agenteId: o.agente, em: agora })
   }
 
   exec(maquinaId: Id, o: Omit<Extract<Ordem, { tipo: 'exec' }>, 'tipo'>) {
@@ -249,7 +277,23 @@ export class CentralMaquinas {
       if (!s) return ws.close()
       if (d.tipo === 'tela-pessoa') {
         s.pessoa = ws
-        if (!s.somenteVer) this.assumidas.set(`${s.maquinaId}:${s.agenteId}`, s.pessoaId)
+        if (!s.somenteVer) {
+          this.assumidas.set(`${s.maquinaId}:${s.agenteId}`, s.pessoaId)
+          this.o.db.registra({
+            workspaceId: s.workspaceId,
+            tipo: 'tela.assumida',
+            atorTipo: 'pessoa',
+            atorId: s.pessoaId,
+            resumo: 'Assumiu a tela de um agente',
+            dados: { maquinaId: s.maquinaId, agenteId: s.agenteId },
+          })
+          this.o.avisa(s.workspaceId, {
+            tipo: 'tela_uso',
+            maquinaId: s.maquinaId,
+            agenteId: s.agenteId,
+            em: Date.now(),
+          })
+        }
         const l = this.ligadas.get(s.maquinaId)
         const m: DoServidor = {
           t: 'abre-tela',
