@@ -1940,9 +1940,38 @@ export function criaApp(d: Dependencias) {
           )
           .max(200)
           .optional(),
+        arquivada: z.boolean().optional(),
+        respostas: z.record(z.string(), z.enum(['chamado', 'sempre', 'nunca'])).optional(),
       }),
     )
     exigeNoCanal(c, conv, 'gerenciar')
+    if ((b.arquivada !== undefined || b.respostas) && conv.tipo !== 'canal')
+      throw new ErroPedido(400, 'Só canais podem ser arquivados ou ter modo de resposta.')
+    if (b.respostas) {
+      for (const id of Object.keys(b.respostas))
+        if (db.agente(id)?.workspaceId !== conv.workspaceId)
+          throw new ErroPedido(400, 'Agente que não é desta equipe.')
+      // só guarda o que foge do padrão
+      b.respostas = Object.fromEntries(Object.entries(b.respostas).filter(([, m]) => m !== 'chamado'))
+      db.registra({
+        workspaceId: conv.workspaceId,
+        tipo: 'conversa.respostas',
+        atorTipo: 'pessoa',
+        atorId: c.get('pessoa').id,
+        resumo: `Mudou como os agentes respondem em #${conv.nome}`,
+        dados: { conversaId: conv.id, antes: conv.respostas ?? {} },
+      })
+    }
+    if (b.arquivada !== undefined && b.arquivada !== Boolean(conv.arquivada)) {
+      db.registra({
+        workspaceId: conv.workspaceId,
+        tipo: b.arquivada ? 'conversa.arquivada' : 'conversa.desarquivada',
+        atorTipo: 'pessoa',
+        atorId: c.get('pessoa').id,
+        resumo: `${b.arquivada ? 'Arquivou' : 'Desarquivou'} o canal #${conv.nome}`,
+        dados: { conversaId: conv.id },
+      })
+    }
     if (b.permissoes) {
       // ninguém mexe em quem está acima: só o dono muda exceções de admins e donos
       if (c.get('cargo') !== 'dono') {
@@ -2081,6 +2110,7 @@ export function criaApp(d: Dependencias) {
     )
     if (b.threadId && db.mensagem(b.threadId)?.conversaId !== conv.id)
       throw new ErroPedido(400, 'Thread de outra conversa.')
+    if (conv.arquivada) throw new ErroPedido(409, 'Este canal está arquivado. Desarquive para escrever.')
     exigeNoCanal(c, conv, 'enviar')
     // quem vai responder: confere antes de gravar a mensagem
     const chamados = [...b.texto.matchAll(/@([\p{L}\d_-]+)/gu)]
@@ -2113,7 +2143,8 @@ export function criaApp(d: Dependencias) {
       }
     }
 
-    // quem responde: na conversa direta, o agente; no canal, quem foi chamado com @
+    // quem responde: na conversa direta, o agente; no canal, quem foi chamado com @,
+    // ajustado pelo modo de cada agente ('sempre' responde a tudo, 'nunca' não responde)
     const alvos = new Map<Id, Agente>()
     if (conv.tipo === 'direta' && conv.agenteId) {
       const a = db.agente(conv.agenteId)
@@ -2124,6 +2155,16 @@ export function criaApp(d: Dependencias) {
       if (a) {
         alvos.set(a.id, a)
         db.adicionaParticipante(conv.id, { tipo: 'agente', id: a.id })
+      }
+    }
+    if (conv.tipo === 'canal') {
+      const modos = conv.respostas ?? {}
+      for (const [id, modo] of Object.entries(modos)) {
+        if (modo === 'nunca') alvos.delete(id)
+        else if (modo === 'sempre' && !alvos.has(id)) {
+          const a = db.agente(id)
+          if (a && !a.arquivado && a.workspaceId === ws.id) alvos.set(a.id, a)
+        }
       }
     }
     // cada agente recebe na caixa de entrada: mensagens seguidas viram uma execução só
