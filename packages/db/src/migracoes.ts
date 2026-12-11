@@ -622,4 +622,11 @@ export const MIGRACOES: string[] = [
   ALTER TABLE agentes ADD COLUMN modelo_reserva TEXT;
   ALTER TABLE agentes ADD COLUMN politica_troca TEXT NOT NULL DEFAULT 'perguntar';
   `,
+  // uso por modelo e conta (#288): o cérebro de cada execução, guardado na hora, e a versão da tabela de preço
+  `
+  ALTER TABLE execucoes ADD COLUMN provedor TEXT;
+  ALTER TABLE execucoes ADD COLUMN modelo TEXT;
+  ALTER TABLE execucoes ADD COLUMN conta_id TEXT;
+  CREATE INDEX execucoes_uso ON execucoes(workspace_id, criado_em);
+  `,
 ]
