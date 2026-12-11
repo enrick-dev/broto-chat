@@ -4,6 +4,7 @@
  */
 
 import { POLITICA_WORKSPACE_PADRAO, type PoliticaAutonomia, type PoliticaWorkspace } from './autonomia'
+import type { Cartao } from './cartao'
 import { REGRAS_CEREBRO_PADRAO, type RegrasCerebro } from './cerebro'
 import {
   type CargoTime,
@@ -339,6 +340,7 @@ export type Parte =
       acao?: 'criar' | 'alterar' | 'apagar'
     }
   | { tipo: 'proposta'; propostaId: Id }
+  | { tipo: 'cartao'; cartaoId: Id; cartao: Cartao }
   | { tipo: 'erro'; texto: string }
   | { tipo: 'memoria'; memoriaId: Id; texto: string }
   | { tipo: 'pagina'; paginaId: Id; titulo: string; nova: boolean }
@@ -1178,6 +1180,7 @@ export const HABILIDADES_PRONTAS: Pick<Habilidade, 'nome' | 'titulo' | 'descrica
 export * from './ambiente'
 export * from './autonomia'
 export * from './caixa'
+export * from './cartao'
 export * from './cerebro'
 export * from './computador'
 export * from './equipe'
