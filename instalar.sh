@@ -53,6 +53,12 @@ PASTA=/opt/broto-chat
 DADOS=/var/lib/broto-chat
 AMBIENTE=/etc/broto-chat.env
 
+# Aviso do segredo-mestre. Nunca imprime o valor. O mesmo texto aparece na Saúde do servidor.
+aviso_segredo() {
+  echo "  Guarde o BROTO_SECRET fora do servidor. Ele está em $AMBIENTE."
+  echo "  Cofre, tokens e chaves só abrem com ele: uma cópia do banco sem ele não restaura o cofre."
+}
+
 if [ -n "$VERSAO" ]; then
   URL="https://github.com/$REPO/releases/download/v$VERSAO/broto-servidor-linux-$ARQ.tar.gz"
 else
@@ -200,5 +206,6 @@ done
 printf '\n\033[1;32m✓ broto.chat pronto em\033[0m  %s\n\n' "$PUBLICO"
 echo "  Abra esse endereço no app do broto.chat (em \"Num servidor\") ou no navegador."
 echo "  Os dados ficam em $DADOS. Para atualizar: rode de novo com --atualizar."
+aviso_segredo
 [ "$HOST" = 0.0.0.0 ] && echo "  Sem HTTPS. Para o time, use --dominio seu.dominio.com ou --tailscale."
 exit 0
