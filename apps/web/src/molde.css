@@ -5697,3 +5697,23 @@ html[data-app="mac"] .app-topo :is(button, a, input, nav, [role="button"], .topo
   display: grid;
   gap: 10px;
 }
+.uso-tela {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.uso-tela-etiqueta,
+.uso-tela-aviso {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.uso-tela-etiqueta {
+  color: var(--texto-suave);
+}
+.uso-tela-etiqueta > span,
+.uso-tela-aviso > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -7,6 +7,7 @@ import { Botao } from '../../ui/base'
 import { Escolha } from '../../ui/Escolha'
 import { Icone } from '../../ui/Icone'
 import { TelaAoVivo } from '../../ui/TelaAoVivo'
+import { UsoDaTela } from '../../ui/UsoDaTela'
 import { EstadoMaquina } from './comum'
 
 export function ComputadorDoAgente({ agente }: { agente: Agente }) {
@@ -61,6 +62,7 @@ export function ComputadorDoAgente({ agente }: { agente: Agente }) {
           </div>
           {m.estado === 'ligada' && m.sistema?.tela ? (
             <>
+              <UsoDaTela maquinaId={m.id} agenteId={agente.id} />
               {modo !== 'nada' && !(outraPessoa && modo === 'assumir') ? (
                 <TelaAoVivo
                   key={modo}
