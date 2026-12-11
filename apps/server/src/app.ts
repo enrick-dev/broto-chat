@@ -51,7 +51,6 @@ import {
   EXPRESSOES_BROTO,
   escopoDe,
   filtraPassos,
-  redige,
   GRUPOS_FERRAMENTAS,
   gerenciaAgente,
   HABILIDADES_PRONTAS,
@@ -75,6 +74,7 @@ import {
   podeFalar,
   podeNoCanal,
   type RespostaSaude,
+  redige,
   type Setor,
   SSO_PADRAO,
   saudeDo,
@@ -2765,7 +2765,12 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const b = await corpo(c, esquemaGravacao)
     const passos = filtraPassos(b.passos)
-    const g = db.criaGravacao({ workspaceId: ws.id, pessoaId: c.get('pessoa').id, titulo: redige(b.titulo), passos })
+    const g = db.criaGravacao({
+      workspaceId: ws.id,
+      pessoaId: c.get('pessoa').id,
+      titulo: redige(b.titulo),
+      passos,
+    })
     db.registra({
       workspaceId: ws.id,
       tipo: 'gravacao.criada',
