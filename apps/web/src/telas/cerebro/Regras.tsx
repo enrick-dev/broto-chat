@@ -349,7 +349,6 @@ export function Regras({
           type="file"
           multiple
           hidden
-          // @ts-expect-error: atributo do navegador para escolher uma pasta inteira
           webkitdirectory=""
           onChange={(e) => importa(e.target.files)}
         />
