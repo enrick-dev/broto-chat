@@ -75,6 +75,12 @@ export const esquema = z.object({
   COMANDO_TIMEOUT_S: z.coerce.number().int().min(1).max(600).default(60),
   /** saída máxima de um comando do agente, em KB; passou disso, o comando é encerrado (padrão 256) */
   COMANDO_MAX_SAIDA_KB: z.coerce.number().int().min(1).max(10_240).default(256),
+  /** repetições de uma chamada ao provedor em erro transitório (429, 5xx, rede); 0 desliga (padrão 2) */
+  PROVEDOR_REPETICOES: z.coerce.number().int().min(0).max(10).default(2),
+  /** espera antes da primeira repetição, em ms; dobra a cada uma (padrão 1000) */
+  PROVEDOR_RECUO_MS: z.coerce.number().int().min(0).max(600_000).default(1000),
+  /** teto da espera entre repetições, em ms (padrão 30000) */
+  PROVEDOR_RECUO_MAX_MS: z.coerce.number().int().min(0).max(600_000).default(30_000),
   /** intervalo do agendador de rotinas, em ms */
   AGENDADOR_MS: z.coerce.number().int().positive().default(30_000),
 })

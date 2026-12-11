@@ -105,6 +105,7 @@ import { anthropic } from './provedores/anthropic'
 import { claudeCode } from './provedores/claudeCode'
 import { demo } from './provedores/demo'
 import { openai } from './provedores/openai'
+import { comRepeticao, POLITICA_PADRAO, type PoliticaRepete } from './repete'
 import { lerContextoLocal, orcamentoDeContexto } from './runtimesLocais'
 
 export interface OpcoesMotor {
@@ -119,6 +120,10 @@ export interface OpcoesMotor {
   openaiBase?: string | undefined
   /** quanto uma chamada ao provedor pode levar (padrão 30 min; o Claude Code trabalha longo) */
   tempoProvedorMs?: number
+  /** repetição com recuo em erro transitório do provedor (padrão: 2 repetições, 1 s, teto 30 s) */
+  repeticao?: PoliticaRepete
+  /** espera da repetição (testes) */
+  dorme?: (ms: number, sinal?: AbortSignal) => Promise<void>
   /** quanto uma ferramenta pode levar (padrão 10 min) */
   tempoFerramentaMs?: number
   /** troca o provedor (testes) */
@@ -166,11 +171,11 @@ const agora = () => Date.now()
 /** Resposta de rotina que não tem nada a dizer: a execução termina sem postar. */
 export const SILENCIO = '[[silencio]]'
 const MAX_TENTATIVAS = 3
-const MAX_PROFUNDIDADE = 4
-const MAX_ABERTAS = 6
 /** Erros que passam sozinhos: limite de uso, sobrecarga, rede, provedor fora do ar. */
 const TEMPORARIO =
   /\b(429|500|502|503|504|529)\b|rate.?limit|overload|timed? ?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|fetch failed|socket hang up|temporar|unavailable|indispon/i
+const MAX_PROFUNDIDADE = 4
+const MAX_ABERTAS = 6
 
 /** As ferramentas de uma execução abertas pela ponte MCP (para o Claude Code). */
 export interface PonteDaExecucao {
@@ -1195,13 +1200,24 @@ export class Motor {
               sinal: s,
             }),
           )
+        // erro transitório repete no mesmo provedor (nunca troca para a nuvem); cada tentativa no rastro
+        const pedidoComRepeticao = () =>
+          comRepeticao(pedido, this.o.repeticao ?? POLITICA_PADRAO, {
+            sinal,
+            ...(this.o.dorme ? { dorme: this.o.dorme } : {}),
+            aoRepetir: ({ tentativa, de, esperaMs, motivo }) =>
+              passo(
+                `Falha temporária (${motivo.slice(0, 60)}); tentativa ${tentativa} de ${de} em ${(esperaMs / 1000).toFixed(1)} s`,
+                'falhou',
+              ),
+          })
         let r: Awaited<ReturnType<Provedor['responde']>>
         try {
-          r = await pedido()
+          r = await pedidoComRepeticao()
         } catch (erro) {
           if (sinal?.aborted) return
           trocaParaReserva(erro as Error)
-          r = await pedido()
+          r = await pedidoComRepeticao()
         }
         if (sinal?.aborted) return
         historico.push({ papel: 'assistente', texto: r.texto, chamadas: r.chamadas })
