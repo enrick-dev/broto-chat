@@ -443,12 +443,64 @@ export class Motor {
     return total
   }
 
+  /** Uso do mês de cada agente do workspace: custo estimado (US$), execuções feitas e os tetos. */
+  usoPorAgente(ws: Workspace) {
+    const linhas = new Map<Id, { gasto: number; execucoes: number }>()
+    const cache = new Map<Id, Agente | null>()
+    for (const e of this.db.execucoesDesde(ws.id, inicioDoMes())) {
+      if (!cache.has(e.agenteId)) cache.set(e.agenteId, this.db.agente(e.agenteId))
+      const a = cache.get(e.agenteId)
+      if (!a) continue
+      const l = linhas.get(a.id) ?? { gasto: 0, execucoes: 0 }
+      l.gasto += custo(a.provedor, a.modelo, e.tokensEntrada, e.tokensSaida, ws.ajustes.precos) ?? 0
+      if (e.estado !== 'na_fila' && e.estado !== 'rodando') l.execucoes++
+      linhas.set(a.id, l)
+    }
+    return this.db.agentes(ws.id).map((a) => ({
+      agenteId: a.id,
+      nome: a.nome,
+      gasto: linhas.get(a.id)?.gasto ?? 0,
+      execucoes: linhas.get(a.id)?.execucoes ?? 0,
+      limiteMensal: a.limiteMensal,
+      limiteExecucoes: a.limiteExecucoes,
+    }))
+  }
+
+  /** Teto de execuções do mês de um agente: avisa aos 80% e barra no teto, com rastro (uma vez por mês). */
+  private bloqueioDeExecucoes(agente: Agente, ws: Workspace): string | null {
+    const lim = agente.limiteExecucoes
+    if (lim === null) return null
+    const feitas = this.usoPorAgente(ws).find((u) => u.agenteId === agente.id)?.execucoes ?? 0
+    const mes = new Date().toISOString().slice(0, 7)
+    const avisaUma = (nivel: string, resumo: string) => {
+      const k = `${ws.id}:agente-exec:${agente.id}:${mes}:${nivel}`
+      if (this.avisosDeLimite.has(k)) return
+      this.avisosDeLimite.add(k)
+      this.db.registra({
+        workspaceId: ws.id,
+        tipo: 'limite.agente',
+        atorTipo: 'sistema',
+        atorId: null,
+        resumo,
+        dados: { agenteId: agente.id, medida: 'execucoes', uso: feitas, limite: lim, nivel },
+      })
+    }
+    if (feitas >= lim) {
+      avisaUma('100', `${agente.nome} chegou a ${lim} execuções neste mês e parou`)
+      return `${agente.nome} chegou ao limite de ${lim} execuções deste mês.`
+    }
+    if (feitas >= lim * 0.8) avisaUma('80', `${agente.nome} já fez ${feitas} de ${lim} execuções deste mês`)
+    return null
+  }
+
   /** Aviso dos 80% e do limite: uma vez por mês e por pessoa. */
   private avisosDeLimite = new Set<string>()
 
   /** Por que este agente não pode trabalhar agora (pausado ou teto de gasto); null: pode. */
   bloqueio(agente: Agente, ws: Workspace, pessoaId: Id | null = null): string | null {
     if (agente.pausado) return `${agente.nome} está pausado. Volte a ligar no perfil dele para continuar.`
+    const naoPode = this.bloqueioDeExecucoes(agente, ws)
+    if (naoPode) return naoPode
     if (agente.limiteMensal !== null && this.gastoDoMes(ws, agente.id) >= agente.limiteMensal)
       return `${agente.nome} chegou ao limite de US$ ${agente.limiteMensal.toFixed(2)} deste mês.`
     if (ws.ajustes.tetoMensal !== null && this.gastoDoMes(ws) >= ws.ajustes.tetoMensal)
