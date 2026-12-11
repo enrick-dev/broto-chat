@@ -112,7 +112,8 @@ export async function verificaIdToken(
   if (typeof r.exp !== 'number' || r.exp < agora - 60) throw new Error('id_token vencido')
   if (r.nonce !== o.nonce) throw new Error('nonce do id_token não confere')
   if (!r.email) throw new Error('o provedor não mandou o e-mail (peça o escopo email)')
-  if (r.email_verified === false || r.email_verified === 'false')
+  // só vale quando o provedor afirma que verificou: ausente ou outro valor não passa
+  if (r.email_verified !== true && r.email_verified !== 'true')
     throw new Error('e-mail não verificado no provedor')
   return r
 }
