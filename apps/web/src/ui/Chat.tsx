@@ -1,5 +1,5 @@
 import type { Agente, Aprovacao, Execucao, Mensagem as Msg, Parte, Passo } from '@broto/tipos'
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useEstado } from '../store'
 import { aprovo, cuidaDe } from '../telas/equipe/comum'
@@ -623,11 +623,12 @@ export function CampoMensagem({
   return (
     <div className="campo-mensagem">
       {(sugestoes.length > 0 || skills.length > 0) && (
-        <ul className="sugestoes-campo">
+        <div className="sugestoes-campo" id="sugestoes-campo" role="listbox" aria-label="Sugestões">
           {sugestoes.map((a, i) => (
-            <li key={a.id}>
+            <Fragment key={a.id}>
               <button
                 type="button"
+                id={`sugestao-${i}`}
                 role="option"
                 aria-selected={sel === i}
                 className={sel === i ? 'sel' : ''}
@@ -637,12 +638,13 @@ export function CampoMensagem({
                 <strong>{a.nome}</strong>
                 <span className="discreto">{a.funcao}</span>
               </button>
-            </li>
+            </Fragment>
           ))}
           {skills.map((h, i) => (
-            <li key={h.id}>
+            <Fragment key={h.id}>
               <button
                 type="button"
+                id={`sugestao-${sugestoes.length + i}`}
                 role="option"
                 aria-selected={sel === i}
                 className={sel === i ? 'sel' : ''}
@@ -654,9 +656,9 @@ export function CampoMensagem({
                 <code>/{h.nome}</code>
                 <span className="discreto">{h.titulo}</span>
               </button>
-            </li>
+            </Fragment>
           ))}
-        </ul>
+        </div>
       )}
       <div className="campo-pilula">
         <div className="menu-ancora">
@@ -702,6 +704,11 @@ export function CampoMensagem({
           onKeyDown={tecla}
           placeholder={placeholder ?? `Mensagem para ${para}`}
           aria-label={`Mensagem para ${para}`}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={sugestoes.length > 0 || skills.length > 0}
+          aria-controls={sugestoes.length > 0 || skills.length > 0 ? 'sugestoes-campo' : undefined}
+          aria-activedescendant={sugestoes.length > 0 || skills.length > 0 ? `sugestao-${sel}` : undefined}
         />
         {trabalhando && !texto.trim() && parar ? (
           <button
