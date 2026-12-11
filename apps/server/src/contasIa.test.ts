@@ -245,10 +245,49 @@ describe('contas de IA', () => {
     expect((await dona('PUT', `${base()}/${a.id}/credencial`, {})).status).toBe(400)
   })
 
+  test('conta local: endereço obrigatório e válido, chave opcional, rastro, sem rede', async () => {
+    const lista = `/api/w/${wsOutra}/contas-ia`
+    const cria = (corpo: Json) => outra('POST', lista, corpo)
+    expect((await cria({ provedor: 'ollama', apelido: 'Sem endereço' })).status).toBe(400)
+    for (const ruim of ['localhost:11434', 'ftp://x/v1', 'http://eu:senha@localhost/v1', 'lixo'])
+      expect((await cria({ provedor: 'ollama', apelido: 'Ruim', enderecoBase: ruim })).status).toBe(400)
+    expect(
+      (
+        await cria({
+          provedor: 'anthropic',
+          apelido: 'Nuvem',
+          credencial: CHAVE,
+          enderecoBase: 'http://localhost:1/v1',
+        })
+      ).status,
+    ).toBe(400)
+    const ok = await cria({
+      provedor: 'ollama',
+      apelido: 'Ollama do Mac',
+      runtime: 'ollama',
+      enderecoBase: 'http://localhost:11434/v1/',
+      modelo: 'llama3.2',
+    })
+    expect(ok.status).toBe(201)
+    expect(ok.dados.enderecoBase).toBe('http://localhost:11434/v1')
+    expect(ok.dados.runtime).toBe('ollama')
+    expect(ok.dados.modelo).toBe('llama3.2')
+    expect(ok.dados.ultimos4).toBe('')
+    expect((await outra('GET', lista)).dados.some((x: Json) => x.id === ok.dados.id)).toBe(true)
+    expect((await outra('DELETE', `${lista}/${ok.dados.id}`)).status).toBe(200)
+    const tipos = banco.eventos(wsOutra, 100).map((e) => e.tipo)
+    expect(tipos).toContain('conta_ia.criada')
+    expect(tipos).toContain('conta_ia.removida')
+  })
+
   test('teto de contas em uso: 409 em português', async () => {
     let r = { status: 201 } as { status: number; dados?: Json }
     for (let i = 0; i < 6 && r.status === 201; i++)
-      r = await dona('POST', base(), { provedor: 'ollama', apelido: `Local ${i}` })
+      r = await dona('POST', base(), {
+        provedor: 'ollama',
+        apelido: `Local ${i}`,
+        enderecoBase: 'http://localhost:11434/v1',
+      })
     expect(r.status).toBe(409)
     expect(r.dados.erro ?? r.dados.mensagem ?? JSON.stringify(r.dados)).toContain('contas de IA')
     const lista = (await dona('GET', base())).dados
@@ -256,7 +295,11 @@ describe('contas de IA', () => {
     // restaurar também respeita o teto
     const alvo = lista[lista.length - 1]
     await dona('DELETE', `${base()}/${alvo.id}`)
-    await dona('POST', base(), { provedor: 'ollama', apelido: 'Ocupa a vaga' })
+    await dona('POST', base(), {
+      provedor: 'ollama',
+      apelido: 'Ocupa a vaga',
+      enderecoBase: 'http://localhost:11434/v1',
+    })
     expect((await dona('POST', `${base()}/${alvo.id}/restaurar`)).status).toBe(409)
   })
 

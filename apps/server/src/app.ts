@@ -3291,7 +3291,20 @@ export function criaApp(d: Dependencias) {
     email: z.string().trim().max(200).default(''),
     plano: z.string().trim().max(80).default(''),
     credencial: z.string().trim().min(1).max(20_000).optional(),
+    /** só conta local (ollama): runtime, endereço compatível com OpenAI e modelo padrão */
+    runtime: z.enum(['ollama', 'lmstudio', 'outro']).optional(),
+    enderecoBase: z.string().trim().max(500).optional(),
+    modelo: z.string().trim().max(120).optional(),
   })
+  /** o endereço de uma conta local tem de ser http ou https, sem usuário e senha embutidos */
+  const enderecoLocalValido = (v: string) => {
+    try {
+      const u = new URL(v)
+      return (u.protocol === 'http:' || u.protocol === 'https:') && !u.username && !u.password
+    } catch {
+      return false
+    }
+  }
 
   w.get('/contas-ia', (c) => {
     exige(c, 'chaves.ia')
@@ -3305,13 +3318,23 @@ export function criaApp(d: Dependencias) {
     const b = await corpo(c, esquemaConta)
     if ((b.provedor === 'anthropic' || b.provedor === 'openai') && !b.credencial)
       throw new ErroPedido(400, 'Falta a chave da conta.')
+    if (b.provedor === 'ollama') {
+      if (!b.enderecoBase) throw new ErroPedido(400, 'Falta o endereço do modelo local.')
+      if (!enderecoLocalValido(b.enderecoBase))
+        throw new ErroPedido(
+          400,
+          'O endereço precisa começar com http:// ou https:// e não ter usuário e senha.',
+        )
+    } else if (b.enderecoBase || b.runtime || b.modelo)
+      throw new ErroPedido(400, 'Endereço, runtime e modelo valem só para conta local.')
     if (db.contasIa(ws.id).some((x) => x.apelido.toLowerCase() === b.apelido.toLowerCase()))
       throw new ErroPedido(409, `Já existe uma conta chamada ${b.apelido}.`)
     exigeVagaConta(ws.id)
-    const { credencial, ...resto } = b
+    const { credencial, enderecoBase, ...resto } = b
     const conta = db.criaContaIa({
       workspaceId: ws.id,
       ...resto,
+      ...(enderecoBase ? { enderecoBase: enderecoBase.replace(/\/+$/, '') } : {}),
       ultimos4: ultimos4De(credencial),
       criadoPor: c.get('pessoa').id,
     })
@@ -3373,7 +3396,7 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const conta = doWs(db.contaIa(c.req.param('id')), ws)
     if (conta.removidaEm) throw new ErroPedido(404, 'Não encontrado.')
-    if (conta.provedor === 'ollama' || conta.provedor === 'claude-code')
+    if (conta.provedor === 'claude-code' || (conta.provedor === 'ollama' && !conta.enderecoBase))
       throw new ErroPedido(400, 'Esta conta não usa chave.')
     const b = await corpo(c, z.object({ credencial: esquemaConta.shape.credencial.unwrap() }))
     db.guardaSegredo(ws.id, nomeSegredoConta(conta.id), await cifra.cifra(b.credencial))
