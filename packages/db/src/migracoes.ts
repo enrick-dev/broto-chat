@@ -562,4 +562,9 @@ export const MIGRACOES: string[] = [
   `
   ALTER TABLE aprovacoes ADD COLUMN decidida_onde TEXT;
   `,
+  // canais: arquivar de verdade e como cada agente responde (#196)
+  `
+  ALTER TABLE conversas ADD COLUMN arquivada INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE conversas ADD COLUMN respostas TEXT NOT NULL DEFAULT '{}';
+  `,
 ]
