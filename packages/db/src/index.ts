@@ -594,6 +594,12 @@ export class Banco {
     return l ? { ...this.paraPessoa(l), senhaHash: s(l.senha_hash), totp: ou<string>(l.totp) } : null
   }
 
+  /** A primeira pessoa do servidor: a dona deste computador no modo sem senha. */
+  pessoaMaisAntiga(): Pessoa | null {
+    const l = this.um('SELECT * FROM pessoas ORDER BY criado_em ASC, id ASC LIMIT 1')
+    return l ? this.paraPessoa(l) : null
+  }
+
   /** Senha, segredo do autenticador e o resto da pessoa (para quem confere a entrada). */
   credenciais(id: Id) {
     const l = this.um('SELECT * FROM pessoas WHERE id = ?', id)
