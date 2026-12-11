@@ -14,7 +14,13 @@ test('recusa um segredo curto', () => {
 test('erros saem em português, uma linha por variável, sem o valor', () => {
   let msg = ''
   try {
-    config({ PORT: 'abc', BROTO_SECRET: 'curto', PUBLIC_URL: 'nao-e-url', TRUST_PROXY: 'talvez', SMTP_URL: 'http://u:senhasecreta@h' })
+    config({
+      PORT: 'abc',
+      BROTO_SECRET: 'curto',
+      PUBLIC_URL: 'nao-e-url',
+      TRUST_PROXY: 'talvez',
+      SMTP_URL: 'http://u:senhasecreta@h',
+    })
   } catch (e) {
     msg = (e as Error).message
   }

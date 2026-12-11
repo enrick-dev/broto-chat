@@ -91,9 +91,7 @@ function tipoPt(t: string): string {
 
 /** Uma linha por variável, em português, sem repetir o valor (pode ser senha). */
 export function descreveErros(erro: z.ZodError): string {
-  return erro.issues
-    .map((i) => `- ${i.path.join('.') || 'config'}: ${mensagem(i)}`)
-    .join('\n')
+  return erro.issues.map((i) => `- ${i.path.join('.') || 'config'}: ${mensagem(i)}`).join('\n')
 }
 
 let cache: Config | undefined
