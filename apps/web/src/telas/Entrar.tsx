@@ -5,6 +5,7 @@ import { muda } from '../store'
 import { Broto, reage } from '../ui/Broto'
 import { Botao, Campo } from '../ui/base'
 import { Icone } from '../ui/Icone'
+import { EntrarNesteComputador } from './EntrarNesteComputador'
 
 export interface ConviteAberto {
   token: string
@@ -235,6 +236,14 @@ export function Entrar({
           <Botao tipo="principal" type="submit" disabled={ocupado}>
             {modo === 'entrar' ? 'Entrar' : 'Criar e entrar'}
           </Botao>
+        )}
+        {modo === 'entrar' && !convite && (
+          <EntrarNesteComputador
+            aoEntrar={(conta) => {
+              reage('entrar', 'respondeu')
+              muda(() => ({ conta }))
+            }}
+          />
         )}
         <button
           type="button"
