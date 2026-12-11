@@ -1868,6 +1868,55 @@ export function criaApp(d: Dependencias) {
     return conv
   }
 
+  // ---- cartões nativos na Conversa (ADR 0032)
+
+  w.get('/cartoes/:id', (c) => {
+    const ws = c.get('workspace')
+    const k = db.cartao(c.req.param('id'))
+    if (!k || k.workspaceId !== ws.id) throw new ErroPedido(404, 'Cartão não encontrado.')
+    conversaVisivel(c, k.conversaId)
+    return c.json(k)
+  })
+
+  // a tela manda só {acaoId}; o servidor executa o que ELE gravou. Repetir não repete o efeito.
+  w.post('/cartoes/:id/acao', async (c) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
+    const b = await corpo(c, z.object({ acaoId: z.string().min(1).max(100) }))
+    const k = db.cartao(c.req.param('id'))
+    if (!k || k.workspaceId !== ws.id || k.pessoaId !== p.id)
+      throw new ErroPedido(404, 'Cartão não encontrado.')
+    conversaVisivel(c, k.conversaId)
+    const botao = k.cartao.acoes.find((x) => x.acaoId === b.acaoId)
+    if (!botao) throw new ErroPedido(404, 'Esse botão não existe neste cartão.')
+    const r = db.executaAcaoCartao(
+      k.id,
+      botao.acaoId,
+      p.id,
+      () => {
+        if (botao.acao === 'abrir') return { acao: 'abrir', abrir: botao.alvo ?? '' }
+        if (botao.acao === 'ver_na_tela') return { acao: 'ver_na_tela', rota: botao.alvo ?? '' }
+        // aprovar não executa: leva ao cartão de aprovação, com a autonomia da pessoa valendo
+        return { acao: 'aprovar', encaminhado: 'aprovacao', alvo: botao.alvo ?? '' }
+      },
+      botao.acao === 'aprovar',
+    )
+    if (!r.ok) {
+      if (r.motivo === 'fechado') throw new ErroPedido(409, 'Este cartão já foi resolvido ou expirou.')
+      throw new ErroPedido(404, 'Cartão não encontrado.')
+    }
+    if (!r.repetida)
+      db.registra({
+        workspaceId: ws.id,
+        tipo: 'cartao.acao',
+        atorTipo: 'pessoa',
+        atorId: p.id,
+        resumo: `Usou o botão ${botao.acao} de um cartão`,
+        dados: { cartaoId: k.id, acao: botao.acao },
+      })
+    return c.json({ ...r.resultado, repetida: r.repetida })
+  })
+
   w.get('/conversas/:id', (c) => {
     const conv = conversaVisivel(c, c.req.param('id'))
     return c.json({ conversa: conv, participantes: db.participantes(conv.id) })

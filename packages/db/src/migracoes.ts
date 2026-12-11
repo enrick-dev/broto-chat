@@ -586,4 +586,27 @@ export const MIGRACOES: string[] = [
   );
   CREATE INDEX gravacoes_ws ON gravacoes(workspace_id, expira_em);
   `,
+  // cartão nativo na Conversa (#285, ADR 0032): o servidor guarda o que desenhou e o que cada ação fez
+  `
+  CREATE TABLE cartoes (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    conversa_id TEXT NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+    mensagem_id TEXT,
+    pessoa_id TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'aberto',
+    conteudo TEXT NOT NULL,
+    criado_em INTEGER NOT NULL,
+    expira_em INTEGER NOT NULL
+  );
+  CREATE INDEX cartoes_ws ON cartoes(workspace_id, conversa_id);
+  CREATE TABLE cartao_acoes (
+    cartao_id TEXT NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE,
+    acao_id TEXT NOT NULL,
+    pessoa_id TEXT NOT NULL,
+    resultado TEXT NOT NULL,
+    criado_em INTEGER NOT NULL,
+    PRIMARY KEY (cartao_id, acao_id)
+  );
+  `,
 ]
