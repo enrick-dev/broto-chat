@@ -91,7 +91,7 @@ export function Pedidos() {
               if (!a) return null
               return (
                 <li key={id}>
-                  <Broto cor={a.cor} expressao={a.expressao} tamanho={18} />
+                  <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={18} />
                   <span>{a.nome}</span>
                   <span className="pedidos-barra">
                     <i style={{ width: `${(c.recebe / (ranking[0]?.[1].recebe || 1)) * 100}%` }} />

@@ -95,7 +95,7 @@ export function HistoricoSecao() {
                 <div className="historico-linha">
                   <span className="historico-autor" title={ag?.nome ?? p?.nome ?? ''}>
                     {ag ? (
-                      <Broto cor={ag.cor} expressao={ag.expressao} tamanho={22} />
+                      <Broto cor={ag.cor} agenteId={ag.id} expressao={ag.expressao} tamanho={22} />
                     ) : (
                       <span className="avatar-pessoa pequeno">{iniciais(p?.nome ?? '?')}</span>
                     )}

@@ -315,7 +315,7 @@ export function ConectarApp({ app, fecha }: { app: string; fecha: () => void }) 
                         className={`pilula pilula-agente ${sel ? 'sel' : ''}`}
                         onClick={() => setQuem((q) => (sel ? q.filter((x) => x !== a.id) : [...q, a.id]))}
                       >
-                        <Broto cor={a.cor} expressao={a.expressao} tamanho={18} /> {a.nome}
+                        <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={18} /> {a.nome}
                       </button>
                     )
                   })}

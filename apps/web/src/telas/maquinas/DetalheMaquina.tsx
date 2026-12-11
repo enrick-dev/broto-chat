@@ -98,7 +98,7 @@ export function DetalheMaquina({ maquina: m, pode }: { maquina: Maquina; pode: b
             return (
               <li key={`${o.em}-${o.resumo}`}>
                 {a ? (
-                  <Broto cor={a.cor} expressao={a.expressao} tamanho={20} />
+                  <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={20} />
                 ) : (
                   <Icone nome="computador" tamanho={14} />
                 )}

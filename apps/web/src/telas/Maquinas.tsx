@@ -120,7 +120,13 @@ export function MaquinasSecao() {
                       <span className="maquina-agentes">
                         {usam.map((a) => (
                           <span key={a.id} title={a.nome}>
-                            <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={20} />
+                            <Broto
+                              cor={a.cor}
+                              agenteId={a.id}
+                              estado={a.estado}
+                              expressao={a.expressao}
+                              tamanho={20}
+                            />
                           </span>
                         ))}
                       </span>

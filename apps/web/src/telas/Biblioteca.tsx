@@ -108,7 +108,7 @@ function Arquivos() {
             <span className="item-sub">
               {a ? (
                 <>
-                  <Broto cor={a.cor} expressao={a.expressao} tamanho={18} /> {a.nome}
+                  <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={18} /> {a.nome}
                 </>
               ) : (
                 '—'
@@ -317,7 +317,8 @@ function Habilidades() {
                 <span className="discreto pequeno">
                   {dono ? (
                     <>
-                      <Broto cor={dono.cor} expressao={dono.expressao} tamanho={14} /> só {dono.nome}
+                      <Broto cor={dono.cor} agenteId={dono.id} expressao={dono.expressao} tamanho={14} /> só{' '}
+                      {dono.nome}
                     </>
                   ) : (
                     'qualquer agente'

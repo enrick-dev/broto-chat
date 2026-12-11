@@ -74,9 +74,9 @@ export function CartaoDelegacao({ delegacaoId }: { delegacaoId: string }) {
   return (
     <div className={`cartao-delegacao papel-${e.papel}`}>
       <div className="delegacao-quem">
-        {de && <Broto cor={de.cor} expressao={de.expressao} tamanho={18} />}
+        {de && <Broto cor={de.cor} agenteId={de.id} expressao={de.expressao} tamanho={18} />}
         <Icone nome="direita" tamanho={12} />
-        {para && <Broto cor={para.cor} expressao={para.expressao} tamanho={18} />}
+        {para && <Broto cor={para.cor} agenteId={para.id} expressao={para.expressao} tamanho={18} />}
       </div>
       <div className="item-textos">
         <span className="delegacao-titulo">

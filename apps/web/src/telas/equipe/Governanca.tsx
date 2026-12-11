@@ -203,7 +203,7 @@ function UsoPorPessoa({ irLimites }: { irLimites: () => void }) {
                 ...painel.agentes.map((a) => ({
                   valor: a.id,
                   rotulo: a.nome,
-                  marca: <Broto cor={a.cor} expressao={a.expressao} tamanho={16} />,
+                  marca: <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={16} />,
                 })),
               ]}
             />
@@ -250,7 +250,15 @@ function UsoPorPessoa({ irLimites }: { irLimites: () => void }) {
                     onClick={() => x.conversaId && vai(`/w/${ws}/c/${x.conversaId}`)}
                     disabled={!x.conversaId}
                   >
-                    {a && <Broto cor={a.cor} expressao={a.expressao} estado={a.estado} tamanho={18} />}
+                    {a && (
+                      <Broto
+                        cor={a.cor}
+                        agenteId={a.id}
+                        expressao={a.expressao}
+                        estado={a.estado}
+                        tamanho={18}
+                      />
+                    )}
                     <strong>
                       {x.pessoaId === eu ? 'Você' : nome(x.pessoaId)} → {a?.nome ?? '?'}
                     </strong>
@@ -324,7 +332,9 @@ function UsoPorPessoa({ irLimites }: { irLimites: () => void }) {
                   >
                     {u.agentes.slice(0, 4).map((x) => {
                       const a = painel.agentes.find((y) => y.id === x.agenteId)
-                      return a ? <Broto key={a.id} cor={a.cor} expressao={a.expressao} tamanho={22} /> : null
+                      return a ? (
+                        <Broto key={a.id} cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={22} />
+                      ) : null
                     })}
                   </span>
                 ) : (
@@ -347,7 +357,9 @@ function UsoPorPessoa({ irLimites }: { irLimites: () => void }) {
                   >
                     {u.cuidaDe.slice(0, 4).map((id) => {
                       const a = painel.agentes.find((y) => y.id === id)
-                      return a ? <Broto key={a.id} cor={a.cor} expressao={a.expressao} tamanho={22} /> : null
+                      return a ? (
+                        <Broto key={a.id} cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={22} />
+                      ) : null
                     })}
                     {u.cuidaDe.length > 4 && <span className="chip-mais">+{u.cuidaDe.length - 4}</span>}
                   </span>

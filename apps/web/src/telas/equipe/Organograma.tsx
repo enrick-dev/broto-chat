@@ -92,6 +92,7 @@ export function Organograma() {
             <button type="button" className="org-principal" onClick={() => setOrganiza(principal)}>
               <Broto
                 cor={principal.cor}
+                agenteId={principal.id}
                 expressao={principal.expressao}
                 estado={principal.estado}
                 tamanho={20}
@@ -284,7 +285,13 @@ function CartaoAgente({
       {...alvo.props}
     >
       <button type="button" className="org-agente-abre" onClick={() => vai(`/w/${ws}/a/${a.id}`)}>
-        <Broto cor={a.cor} expressao={a.expressao} estado={a.pausado ? 'dormindo' : a.estado} tamanho={28} />
+        <Broto
+          cor={a.cor}
+          agenteId={a.id}
+          expressao={a.expressao}
+          estado={a.pausado ? 'dormindo' : a.estado}
+          tamanho={28}
+        />
         <span className="org-textos">
           <strong>{a.nome}</strong>
           <span className="discreto pequeno">{a.funcao || 'Agente'}</span>

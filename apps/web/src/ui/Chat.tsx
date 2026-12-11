@@ -376,7 +376,9 @@ export function AguardandoRespostas({ ativas }: { ativas: Execucao[] }) {
           const passo = e.passos.at(-1)?.texto.replace(/`/g, '')
           return (
             <div key={e.id} className="pilha-linha">
-              {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={18} />}
+              {a && (
+                <Broto cor={a.cor} agenteId={a.id} estado={a.estado} expressao={a.expressao} tamanho={18} />
+              )}
               <strong>{a?.nome}</strong>
               <span className="pilha-texto">
                 {e.estado === 'na_fila' ? 'vai começar' : (passo ?? e.titulo)}
@@ -634,7 +636,7 @@ export function CampoMensagem({
                 className={sel === i ? 'sel' : ''}
                 onClick={() => escolhe(i)}
               >
-                <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={22} />
+                <Broto cor={a.cor} agenteId={a.id} estado={a.estado} expressao={a.expressao} tamanho={22} />
                 <strong>{a.nome}</strong>
                 <span className="discreto">{a.funcao}</span>
               </button>

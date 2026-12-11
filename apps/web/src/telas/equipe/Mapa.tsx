@@ -352,6 +352,7 @@ function ColunaCanal({
               <button type="button" className="mapa-cartao-abre" onClick={() => vai(`/w/${ws}/a/${a.id}`)}>
                 <Broto
                   cor={a.cor}
+                  agenteId={a.id}
                   expressao={a.expressao}
                   estado={a.pausado ? 'dormindo' : a.estado}
                   tamanho={30}

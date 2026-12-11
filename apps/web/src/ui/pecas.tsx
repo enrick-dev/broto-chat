@@ -516,8 +516,8 @@ export function Composer({
           {sugestoes.map((a) => (
             <li key={a.id}>
               <button type="button" onClick={() => setTexto(texto.replace(/@[\p{L}\d_-]*$/u, `@${a.nome} `))}>
-                <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={20} /> {a.nome}{' '}
-                <span className="discreto">{a.funcao}</span>
+                <Broto cor={a.cor} agenteId={a.id} estado={a.estado} expressao={a.expressao} tamanho={20} />{' '}
+                {a.nome} <span className="discreto">{a.funcao}</span>
               </button>
             </li>
           ))}

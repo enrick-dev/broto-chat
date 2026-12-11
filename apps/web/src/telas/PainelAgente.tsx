@@ -238,7 +238,7 @@ export function PainelCanal({ conversa, participantes }: { conversa: Conv; parti
         <div className="painel-grupo">
           {agentes.map((a) => (
             <div key={a.id} className="painel-linha">
-              <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={30} />
+              <Broto cor={a.cor} agenteId={a.id} estado={a.estado} expressao={a.expressao} tamanho={30} />
               <span className="linha-rotulo">{a.nome}</span>
               <span className={`linha-valor papel-texto-${ESTADO_INFO[a.estado].papel}`}>
                 {ESTADO_INFO[a.estado].texto}
@@ -276,7 +276,7 @@ export function PainelCanal({ conversa, participantes }: { conversa: Conv; parti
                     setAdiciona(false)
                   }}
                 >
-                  <Broto cor={a.cor} expressao={a.expressao} tamanho={22} />
+                  <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={22} />
                   <span className="linha-rotulo">{a.nome}</span>
                   <span className="espaco" />
                   <Icone nome="mais" tamanho={14} />

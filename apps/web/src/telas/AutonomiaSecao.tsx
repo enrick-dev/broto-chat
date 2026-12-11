@@ -179,7 +179,7 @@ export function AutonomiaSecao() {
                       className="link-agente"
                       onClick={() => vai(`/w/${ws.id}/a/${a.id}/acesso`)}
                     >
-                      <Broto cor={a.cor} expressao={a.expressao} tamanho={20} />
+                      <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={20} />
                       {a.nome}
                     </button>
                   </td>
