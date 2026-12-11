@@ -2246,7 +2246,7 @@ button.painel-linha {
   box-shadow: none;
 }
 .pedido-rapido:focus-within {
-  border-color: color-mix(in srgb, var(--texto) 35%, transparent);
+  border-color: color-mix(in srgb, var(--texto) 55%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--texto) 8%, transparent);
 }
 .pedido-agente-pilula {
@@ -4067,7 +4067,7 @@ button.painel-linha {
   box-shadow: none;
 }
 .busca-conversa:focus-within {
-  border-color: color-mix(in srgb, var(--texto) 35%, transparent);
+  border-color: color-mix(in srgb, var(--texto) 55%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--texto) 8%, transparent);
 }
 .linha-msg.achada .bolha {
