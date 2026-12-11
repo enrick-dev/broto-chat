@@ -34,3 +34,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0027](0027-ponte-mcp-e-conector-da-pessoa-detalhes.md) | Ponte MCP e conector da pessoa: limites, token e riscos (detalha o 0025) |
 | [0028](0028-varias-contas-de-ia-ordem-de-uso-e-failover.md) | Várias contas de IA: ordem de uso, failover e credenciais |
 | [0029](0029-contas-claude-distribuicao-fixar-e-limite.md) | Várias contas Claude: distribuição automática, conta fixa por agente e limite |
+| [0030](0030-limite-de-tentativas-e-cadastro-fechado.md) | Limite de tentativas e cadastro fechado |
