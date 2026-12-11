@@ -562,4 +562,28 @@ export const MIGRACOES: string[] = [
   `
   ALTER TABLE aprovacoes ADD COLUMN decidida_onde TEXT;
   `,
+  // gravar tarefa e habilidade proposta (#277, ADR 0031): o bruto expira em 24 horas
+  `
+  ALTER TABLE habilidades ADD COLUMN estado TEXT NOT NULL DEFAULT 'ativa';
+  ALTER TABLE habilidades ADD COLUMN versao INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE habilidade_versoes (
+    habilidade_id TEXT NOT NULL REFERENCES habilidades(id) ON DELETE CASCADE,
+    versao INTEGER NOT NULL,
+    titulo TEXT NOT NULL,
+    descricao TEXT NOT NULL DEFAULT '',
+    instrucao TEXT NOT NULL,
+    criado_em INTEGER NOT NULL,
+    PRIMARY KEY (habilidade_id, versao)
+  );
+  CREATE TABLE gravacoes (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    pessoa_id TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    passos TEXT NOT NULL,
+    criado_em INTEGER NOT NULL,
+    expira_em INTEGER NOT NULL
+  );
+  CREATE INDEX gravacoes_ws ON gravacoes(workspace_id, expira_em);
+  `,
 ]
