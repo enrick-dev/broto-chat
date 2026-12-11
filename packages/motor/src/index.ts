@@ -38,3 +38,12 @@ export {
 } from './indiceMemoria'
 export { Motor, type OpcoesMotor, type PonteDaExecucao } from './motor'
 export { demo } from './provedores/demo'
+export {
+  avisoDeHardware,
+  type Capacidade,
+  descobreRuntimes,
+  estimaRamGb,
+  type ModeloLocal,
+  type RuntimeLocal,
+  testaCapacidade,
+} from './runtimesLocais'
