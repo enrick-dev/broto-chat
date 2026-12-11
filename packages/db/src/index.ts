@@ -1734,6 +1734,14 @@ export class Banco {
     )
   }
 
+  /** Execuções rodando cujo lease já venceu (o worker sumiu): as que `recuperaExecucoes` devolve à fila. */
+  execucoesSemDono(t = Date.now()): Execucao[] {
+    return this.todos(
+      `SELECT * FROM execucoes WHERE estado = 'rodando' AND (lease_ate IS NULL OR lease_ate < ?)`,
+      t,
+    ).map(paraExecucao)
+  }
+
   /**
    * Execuções rodando cujo worker sumiu (lease vencido, ou sem lease) voltam para a fila. Seguro
    * com vários workers: quem está vivo renova o lease antes de vencer.
