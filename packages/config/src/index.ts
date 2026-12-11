@@ -67,13 +67,40 @@ export const esquema = z.object({
 
 export type Config = z.infer<typeof esquema>
 
+function mensagem(i: z.core.$ZodIssue): string {
+  switch (i.code) {
+    case 'invalid_type':
+      return `valor inválido, esperava ${tipoPt(i.expected)}`
+    case 'too_small':
+      return i.origin === 'string'
+        ? `precisa de pelo menos ${i.minimum} caracteres`
+        : `precisa ser maior ou igual a ${i.minimum}`
+    case 'invalid_format':
+      if (i.format === 'url') return 'precisa ser um endereço completo (ex.: https://exemplo.com)'
+      return i.format === 'regex' ? i.message : 'formato inválido'
+    case 'invalid_value':
+      return `use um destes valores: ${i.values.map(String).join(', ')}`
+    default:
+      return i.message
+  }
+}
+
+function tipoPt(t: string): string {
+  return t === 'number' ? 'um número' : t === 'int' ? 'um número inteiro' : 'texto'
+}
+
+/** Uma linha por variável, em português, sem repetir o valor (pode ser senha). */
+export function descreveErros(erro: z.ZodError): string {
+  return erro.issues.map((i) => `- ${i.path.join('.') || 'config'}: ${mensagem(i)}`).join('\n')
+}
+
 let cache: Config | undefined
 
 export function config(env: Record<string, string | undefined> = process.env): Config {
   if (cache && env === process.env) return cache
   const lido = esquema.safeParse(env)
   if (!lido.success) {
-    throw new Error(`Configuração inválida:\n${z.prettifyError(lido.error)}`)
+    throw new Error(`Configuração inválida:\n${descreveErros(lido.error)}`)
   }
   if (env === process.env) cache = lido.data
   return lido.data
