@@ -48,3 +48,12 @@ guarda que ali há um cartão, nunca o valor.
 - Sem imagem, passos em telas muito visuais ficam menos precisos; revisitar na v2 com novo ADR.
 - Implementação: servidor na #277 (rotas, filtro, versão, rastro, descarte, expiração), tela na #275.
   Revisão de segurança do PR do servidor é minha (Téo).
+
+## Implementação (servidor, #277)
+
+Rotas: `POST /gravacoes` (filtra e guarda o bruto, só em servidor local), `GET /gravacoes/:id`,
+`POST /gravacoes/:id/aprovar` (cria a habilidade `proposta`, versão 1, e apaga o bruto),
+`DELETE /gravacoes/:id` (descartar) e `POST /habilidades/:id/ativar`. O bruto expira em 24 horas
+(apagado na próxima leitura). Habilidade `proposta` não aparece para agente (motor, barra, ferramenta).
+Trilha: `gravacao.criada`, `gravacao.aprovada`, `gravacao.descartada`, `habilidade.ativada`, sem conteúdo.
+Pendente: nova versão ao editar uma habilidade (tabela `habilidade_versoes` já existe, só a v1 é gravada).
