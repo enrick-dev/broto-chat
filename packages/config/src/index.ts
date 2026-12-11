@@ -66,6 +66,11 @@ export const esquema = z.object({
   MAX_CONTAS_IA: z.coerce.number().int().positive().default(50),
   /** busca por embeddings na memória: desligada por padrão, só por escolha da pessoa */
   MEMORIA_EMBEDDINGS: z.enum(['ligado', 'desligado']).default('desligado'),
+  /**
+   * cadastro sem convite depois do primeiro acesso. Sem valor: aberto só quando o endereço é
+   * local (localhost, 127.x, rede privada); em endereço público (funnel, VPS) fica fechado.
+   */
+  CADASTRO_ABERTO: z.enum(['true', 'false']).optional(),
   /** intervalo do agendador de rotinas, em ms */
   AGENDADOR_MS: z.coerce.number().int().positive().default(30_000),
 })
@@ -97,6 +102,27 @@ function tipoPt(t: string): string {
 /** Uma linha por variável, em português, sem repetir o valor (pode ser senha). */
 export function descreveErros(erro: z.ZodError): string {
   return erro.issues.map((i) => `- ${i.path.join('.') || 'config'}: ${mensagem(i)}`).join('\n')
+}
+
+/** O endereço aponta para este computador ou para a rede local (nada exposto à internet)? */
+export function enderecoLocal(url: string): boolean {
+  let h: string
+  try {
+    h = new URL(url).hostname
+  } catch {
+    return false
+  }
+  if (h === 'localhost' || h.endsWith('.local') || h === '[::1]') return true
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h)
+  if (!m) return false
+  const [a, b, c, d] = m.slice(1).map(Number) as [number, number, number, number]
+  if ([a, b, c, d].some((n) => n > 255)) return false
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31)
+}
+
+/** Quem não tem convite pode criar conta? Sempre pode no primeiro acesso (decidido na rota). */
+export function cadastroAberto(c: Pick<Config, 'CADASTRO_ABERTO' | 'PUBLIC_URL'>): boolean {
+  return c.CADASTRO_ABERTO ? c.CADASTRO_ABERTO === 'true' : enderecoLocal(c.PUBLIC_URL)
 }
 
 let cache: Config | undefined
