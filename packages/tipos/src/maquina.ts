@@ -8,7 +8,14 @@ export const VERSAO_PROTOCOLO = 1
 
 /** Uma ordem do servidor para a máquina, sempre em nome de um agente (cada um tem a sua pasta e a sua tela). */
 export type Ordem =
-  | { tipo: 'exec'; agente: Id; comando: string; env?: Record<string, string>; segundos?: number }
+  | {
+      tipo: 'exec'
+      agente: Id
+      comando: string
+      env?: Record<string, string>
+      segundos?: number
+      maxSaidaKb?: number
+    }
   | { tipo: 'tela'; agente: Id }
   | {
       tipo: 'mouse'
@@ -72,6 +79,8 @@ export interface RespostaPagina {
 export interface RespostaExec {
   saida: string
   codigo: number
+  /** o comando foi encerrado por passar do tempo ou da saída permitida */
+  estouro?: 'tempo' | 'saida'
 }
 export interface RespostaTela {
   /** PNG em base64 */
