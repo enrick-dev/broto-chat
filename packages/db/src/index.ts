@@ -164,6 +164,8 @@ const paraAgente = (l: Linha): Agente => ({
   maquinaId: ou(l.maquina_id),
   pausado: Boolean(l.pausado),
   somenteLocal: Boolean(l.somente_local),
+  modeloReserva: json<Agente['modeloReserva']>(l.modelo_reserva, []),
+  politicaTroca: (l.politica_troca as Agente['politicaTroca']) ?? 'perguntar',
   limiteMensal: l.limite_mensal === null || l.limite_mensal === undefined ? null : Number(l.limite_mensal),
   limiteExecucoes:
     l.limite_execucoes === null || l.limite_execucoes === undefined ? null : Number(l.limite_execucoes),
@@ -1191,6 +1193,8 @@ export class Banco {
       maquinaId: 'maquina_id',
       pausado: 'pausado',
       somenteLocal: 'somente_local',
+      modeloReserva: 'modelo_reserva',
+      politicaTroca: 'politica_troca',
       limiteMensal: 'limite_mensal',
       limiteExecucoes: 'limite_execucoes',
       sitesLiberados: 'sites_liberados',

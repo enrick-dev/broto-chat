@@ -97,3 +97,56 @@ test('somente local: padrão falso, valida provedor e reserva, duplica e deixa r
   const copia = await u('POST', `${base}/${local.dados.agente.id}/duplicar`)
   expect(copia.dados.agente.somenteLocal).toBe(true)
 })
+
+test('reserva de modelo: padrão, limite de 3, repetida, somente local e duplicar', async () => {
+  let cookie = ''
+  // biome-ignore lint/suspicious/noExplicitAny: respostas de teste
+  const u = async (metodo: string, caminho: string, corpo?: unknown): Promise<any> => {
+    const r = await app.app.request(caminho, {
+      method: metodo,
+      headers: { 'content-type': 'application/json', cookie },
+      ...(corpo ? { body: JSON.stringify(corpo) } : {}),
+    })
+    const sc = r.headers.get('set-cookie')
+    if (sc) cookie = sc.split(';')[0] ?? ''
+    const texto = await r.text()
+    let dados = null
+    try {
+      dados = JSON.parse(texto)
+    } catch {}
+    return { status: r.status, dados }
+  }
+  const ws = (
+    await u('POST', '/api/conta/cadastro', {
+      nome: 'Res',
+      email: 'res@local.test',
+      senha: 'senha-bem-longa-1',
+    })
+  ).dados.workspaces[0].id
+  const base = `/api/w/${ws}/agentes`
+  const m = (modelo: string, provedor = 'ollama') => ({ provedor, modelo })
+
+  const a = await u('POST', base, { nome: 'Rv', provedor: 'ollama', modelo: 'llama3' })
+  expect(a.dados.agente.modeloReserva).toEqual([])
+  expect(a.dados.agente.politicaTroca).toBe('perguntar')
+  const id = a.dados.agente.id
+
+  const ok = await u('PATCH', `${base}/${id}`, {
+    modeloReserva: [m('a'), m('b')],
+    politicaTroca: 'automatico',
+  })
+  expect(ok.status).toBe(200)
+  expect(ok.dados.modeloReserva).toHaveLength(2)
+  expect(banco.agente(id)?.politicaTroca).toBe('automatico')
+
+  expect((await u('PATCH', `${base}/${id}`, { modeloReserva: [m('a'), m('b'), m('c'), m('d')] })).status).toBe(400)
+  expect((await u('PATCH', `${base}/${id}`, { modeloReserva: [m('a'), m('a')] })).status).toBe(400)
+  expect((await u('PATCH', `${base}/${id}`, { politicaTroca: 'sempre' })).status).toBe(400)
+
+  await u('PATCH', `${base}/${id}`, { somenteLocal: true })
+  expect((await u('PATCH', `${base}/${id}`, { modeloReserva: [m('x', 'openai')] })).status).toBe(400)
+
+  const dup = await u('POST', `${base}/${id}/duplicar`, {})
+  expect(dup.dados.agente.modeloReserva).toHaveLength(2)
+  expect(dup.dados.agente.politicaTroca).toBe('automatico')
+})

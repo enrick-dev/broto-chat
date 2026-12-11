@@ -291,6 +291,10 @@ export interface Agente {
   pausado: boolean
   /** somente local: nunca cai para a nuvem, nem como reserva nem em falha do provedor local */
   somenteLocal: boolean
+  /** reservas em ordem (até 3): entram quando o principal pausa ou falha; conta opcional */
+  modeloReserva: { provedor: Provedor; modelo: string; contaId?: string | null }[]
+  /** o que fazer ao trocar: perguntar (padrão), automatico ou nunca */
+  politicaTroca: 'perguntar' | 'automatico' | 'nunca'
   /** teto de gasto do mês deste agente em US$; null: sem teto */
   limiteMensal: number | null
   /** teto de execuções do mês deste agente; null: sem teto */

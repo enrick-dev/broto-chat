@@ -612,4 +612,8 @@ export const MIGRACOES: string[] = [
   `
   ALTER TABLE agentes ADD COLUMN somente_local INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  ALTER TABLE agentes ADD COLUMN modelo_reserva TEXT;
+  ALTER TABLE agentes ADD COLUMN politica_troca TEXT NOT NULL DEFAULT 'perguntar';
+  `,
 ]

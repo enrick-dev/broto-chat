@@ -276,6 +276,17 @@ const esquemaAgente = z.object({
     })
     .optional(),
   pausado: z.boolean().optional(),
+  modeloReserva: z
+    .array(
+      z.object({
+        provedor: z.enum(['demo', 'anthropic', 'openai', 'ollama', 'claude-code']),
+        modelo: z.string().trim().min(1).max(120),
+        contaId: z.string().max(80).nullable().optional(),
+      }),
+    )
+    .max(3)
+    .optional(),
+  politicaTroca: z.enum(['perguntar', 'automatico', 'nunca']).optional(),
   somenteLocal: z.boolean().optional(),
   limiteMensal: z.number().positive().max(1_000_000).nullable().optional(),
   limiteExecucoes: z.number().int().positive().max(10_000_000).nullable().optional(),
@@ -299,9 +310,27 @@ const esquemaAgente = z.object({
  */
 const PROVEDORES_LOCAIS = ['ollama', 'demo']
 /** Agente "somente local" nunca usa a nuvem: nem como cérebro nem como reserva. */
-function validaSomenteLocal(provedor: string, reserva: { provedor: string } | null | undefined) {
-  if (!PROVEDORES_LOCAIS.includes(provedor) || (reserva && !PROVEDORES_LOCAIS.includes(reserva.provedor))) {
+function validaSomenteLocal(
+  provedor: string,
+  reserva: { provedor: string } | null | undefined,
+  modeloReserva: { provedor: string }[] = [],
+) {
+  if (
+    !PROVEDORES_LOCAIS.includes(provedor) ||
+    (reserva && !PROVEDORES_LOCAIS.includes(reserva.provedor)) ||
+    modeloReserva.some((m) => !PROVEDORES_LOCAIS.includes(m.provedor))
+  ) {
     throw new ErroPedido(400, 'Agente somente local só pode usar provedor local, também na reserva.')
+  }
+}
+
+/** Reservas em ordem de tentativa: sem repetir o mesmo modelo na mesma conta. */
+function validaModeloReserva(lista: { provedor: string; modelo: string; contaId?: string | null }[] | undefined) {
+  const vistos = new Set<string>()
+  for (const m of lista ?? []) {
+    const k = `${m.contaId ?? ''}|${m.provedor}|${m.modelo}`
+    if (vistos.has(k)) throw new ErroPedido(400, 'Reserva repetida: cada modelo entra uma vez só.')
+    vistos.add(k)
   }
 }
 
@@ -1636,15 +1665,17 @@ export function criaApp(d: Dependencias) {
     const b = await corpo(c, esquemaAgente)
     if (db.agentePorNome(ws.id, b.nome)) throw new ErroPedido(409, `Já existe um agente chamado ${b.nome}.`)
     if (b.setorId) doWs(db.setor(b.setorId), ws)
-    if (b.somenteLocal) validaSomenteLocal(b.provedor, b.reserva)
-    const { somenteLocal, ...resto } = b
+    if (b.somenteLocal) validaSomenteLocal(b.provedor, b.reserva, b.modeloReserva)
+    validaModeloReserva(b.modeloReserva)
+    const { somenteLocal, modeloReserva, politicaTroca, ...resto } = b
     let a = db.criaAgente(ws.id, {
       ...resto,
       setorId: b.setorId ?? null,
       responsavelId: c.get('pessoa').id,
       criadoPor: c.get('pessoa').id,
     })
-    if (somenteLocal) a = db.atualizaAgente(a.id, { somenteLocal: true }) as Agente
+    if (somenteLocal || modeloReserva?.length || politicaTroca)
+      a = db.atualizaAgente(a.id, { somenteLocal: !!somenteLocal, modeloReserva, politicaTroca }) as Agente
     db.registra({
       workspaceId: ws.id,
       tipo: 'agente.criado',
@@ -1704,7 +1735,8 @@ export function criaApp(d: Dependencias) {
     validaOrganizacao(ws, antes, mudancas)
     exigeGerencia(c, antes)
     const final = { ...antes, ...mudancas }
-    if (final.somenteLocal) validaSomenteLocal(final.provedor, final.reserva)
+    if (final.somenteLocal) validaSomenteLocal(final.provedor, final.reserva, final.modeloReserva)
+    validaModeloReserva(mudancas.modeloReserva)
     const a = db.atualizaAgente(antes.id, mudancas) as Agente
     const campos = Object.keys(mudancas).join(', ')
     const mudou = Object.keys(mudancas).filter(
@@ -1763,6 +1795,8 @@ export function criaApp(d: Dependencias) {
       limiteMensal: a.limiteMensal,
       limiteExecucoes: a.limiteExecucoes,
       somenteLocal: a.somenteLocal,
+      modeloReserva: a.modeloReserva,
+      politicaTroca: a.politicaTroca,
       sempreAprovado: a.sempreAprovado,
     })
     const pronto = db.agente(novo.id) as Agente
