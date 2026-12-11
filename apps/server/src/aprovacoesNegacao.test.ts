@@ -1,0 +1,157 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { config } from '@broto/config'
+import { Banco } from '@broto/db'
+import { criaApp } from './app'
+import { criaCifra } from './cifra'
+
+const dir = mkdtempSync(join(tmpdir(), 'broto-aprov-neg-'))
+const cfg = config({ DATA_DIR: dir, OLLAMA_URL: 'http://127.0.0.1:1' })
+let app: ReturnType<typeof criaApp>
+
+beforeAll(async () => {
+  app = criaApp({ config: cfg, db: new Banco(), cifra: await criaCifra('y'.repeat(32)) })
+})
+afterAll(() => {
+  app.motor.encerra()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+// biome-ignore lint/suspicious/noExplicitAny: respostas de teste, conferidas com expect
+type Json = any
+
+const navegador = () => {
+  let cookie = ''
+  return async (
+    metodo: string,
+    caminho: string,
+    corpo?: unknown,
+  ): Promise<{ status: number; dados: Json }> => {
+    const r = await app.app.request(caminho, {
+      method: metodo,
+      headers: { 'content-type': 'application/json', cookie },
+      ...(corpo ? { body: JSON.stringify(corpo) } : {}),
+    })
+    const sc = r.headers.get('set-cookie')
+    if (sc) cookie = sc.split(';')[0] ?? ''
+    const tipo = r.headers.get('content-type') ?? ''
+    return { status: r.status, dados: tipo.includes('json') ? await r.json() : await r.text() }
+  }
+}
+
+const dona = navegador()
+const membro = navegador()
+const fora = navegador()
+let ws = ''
+let outroWs = ''
+
+/** Faz a Seiva pedir um ok (rodar comando) e devolve a aprovação pendente. */
+const geraPedido = async (texto: string) => {
+  const w = await dona('GET', `/api/w/${ws}`)
+  const geral = w.dados.conversas.find((c: { nome: string }) => c.nome === 'geral')
+  await dona('POST', `/api/w/${ws}/conversas/${geral.id}/mensagens`, { texto })
+  await app.motor.ocioso()
+  const pend = (await dona('GET', `/api/w/${ws}/aprovacoes?estado=pendente`)).dados
+  return pend.at(-1)
+}
+
+describe('aprovações: casos de negação', () => {
+  beforeAll(async () => {
+    const r = await dona('POST', '/api/conta/cadastro', {
+      nome: 'Rita',
+      email: 'rita@ap.com',
+      senha: '12345678',
+    })
+    ws = r.dados.workspaces[0].id
+    const w = await dona('GET', `/api/w/${ws}`)
+    const seiva = w.dados.agentes[0]
+    await dona('PATCH', `/api/w/${ws}/agentes/${seiva.id}`, {
+      acessos: { ...seiva.acessos, comandos: 'escrever' },
+    })
+    const cv = await dona('POST', `/api/w/${ws}/convites`, { email: 'beto@ap.com' })
+    const token = String(cv.dados.link ?? cv.dados.url ?? '').split('/convite/')[1] ?? cv.dados.token
+    await membro('POST', '/api/conta/cadastro', { nome: 'Beto', email: 'beto@ap.com', senha: '12345678' })
+    await membro('POST', `/api/convite/${token}/aceitar`)
+    const o = await fora('POST', '/api/conta/cadastro', {
+      nome: 'Caio',
+      email: 'caio@ap.com',
+      senha: '12345678',
+    })
+    outroWs = o.dados.workspaces[0].id
+  })
+
+  test('membro sem permissão não decide o pedido de um agente que não cuida', async () => {
+    const ap = await geraPedido('@Seiva rode `echo negado-1`')
+    expect(ap?.estado).toBe('pendente')
+    const r = await membro('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'aprovada' })
+    expect(r.status).toBe(403)
+    const r2 = await membro('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'recusada' })
+    expect(r2.status).toBe(403)
+    const de = (await dona('GET', `/api/w/${ws}/aprovacoes?estado=pendente`)).dados.find(
+      (a: { id: string }) => a.id === ap.id,
+    )
+    expect(de?.estado).toBe('pendente')
+  })
+
+  test('de fora do workspace: nem decide nem lê', async () => {
+    const ap = await geraPedido('@Seiva rode `echo negado-2`')
+    const d = await fora('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'aprovada' })
+    expect([401, 403, 404]).toContain(d.status)
+    const l = await fora('GET', `/api/w/${ws}/aprovacoes`)
+    expect([401, 403, 404]).toContain(l.status)
+    // a aprovação de um workspace não vale por outro workspace
+    const cruzado = await fora('POST', `/api/w/${outroWs}/aprovacoes/${ap.id}`, { decisao: 'aprovada' })
+    expect(cruzado.status).toBeGreaterThanOrEqual(400)
+    const de = (await dona('GET', `/api/w/${ws}/aprovacoes?estado=pendente`)).dados.find(
+      (a: { id: string }) => a.id === ap.id,
+    )
+    expect(de?.estado).toBe('pendente')
+  })
+
+  test('sem sessão, 401', async () => {
+    const anonimo = navegador()
+    const ap = (await dona('GET', `/api/w/${ws}/aprovacoes?estado=pendente`)).dados[0]
+    const r = await anonimo('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'aprovada' })
+    expect(r.status).toBe(401)
+  })
+
+  test('corpo inválido e aprovação inexistente', async () => {
+    const ap = (await dona('GET', `/api/w/${ws}/aprovacoes?estado=pendente`)).dados[0]
+    const ruim = await dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'talvez' })
+    expect(ruim.status).toBe(400)
+    const nao = await dona('POST', `/api/w/${ws}/aprovacoes/nao-existe`, { decisao: 'aprovada' })
+    expect(nao.status).toBe(404)
+  })
+
+  test('decidir duas vezes: a segunda é 409 e não muda o resultado', async () => {
+    const ap = await geraPedido('@Seiva rode `echo negado-3`')
+    const a = await dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'recusada' })
+    expect(a.status).toBe(200)
+    const b = await dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'aprovada' })
+    expect(b.status).toBe(409)
+    const lista = (await dona('GET', `/api/w/${ws}/aprovacoes?estado=recusada`)).dados
+    expect(lista.some((x: { id: string }) => x.id === ap.id)).toBe(true)
+  })
+
+  test('pedido de cofre: aprovar sem valor é 400 e o pedido segue pendente', async () => {
+    const w = await dona('GET', `/api/w/${ws}`)
+    const dm = w.dados.conversas.find((c: { tipo: string }) => c.tipo === 'direta')
+    await dona('POST', `/api/w/${ws}/conversas/${dm.id}/mensagens`, { texto: 'peça a chave CHAVE_NEG' })
+    await app.motor.ocioso()
+    const ap = (await dona('GET', `/api/w/${ws}/aprovacoes?estado=pendente`)).dados.find(
+      (a: { ferramenta: string }) => a.ferramenta === 'cofre_pedir',
+    )
+    expect(ap).toBeTruthy()
+    const sem = await dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'aprovada' })
+    expect(sem.status).toBe(400)
+    const membroTenta = await membro('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, {
+      decisao: 'aprovada',
+      valor: 'abc',
+    })
+    expect(membroTenta.status).toBe(403)
+    const cofre = (await dona('GET', `/api/w/${ws}/cofre`)).dados
+    expect(cofre.some((i: { nome: string }) => i.nome === 'CHAVE_NEG')).toBe(false)
+  })
+})
