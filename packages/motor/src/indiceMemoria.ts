@@ -75,7 +75,7 @@ export class IndiceFts implements IndiceMemoria {
   }
 }
 
-const cosseno = (a: number[], b: number[]) => {
+export const cosseno = (a: number[], b: number[]) => {
   let p = 0
   let na = 0
   let nb = 0

@@ -89,6 +89,7 @@ import {
   type Resultado,
   type Turno,
 } from './historico'
+import type { Embeddings } from './indiceMemoria'
 import { comLimite } from './limite'
 import {
   DOBRA_A_PARTIR,
@@ -101,6 +102,7 @@ import {
   resumoExtrativo,
   SISTEMA_RESUMO,
 } from './memoria'
+import { EmbeddingsOllama, enderecoLocal, MemoriaVetorial, MODELO_EMBEDDING_PADRAO } from './memoriaVetorial'
 import { anthropic } from './provedores/anthropic'
 import { claudeCode } from './provedores/claudeCode'
 import { demo } from './provedores/demo'
@@ -126,6 +128,8 @@ export interface OpcoesMotor {
   dorme?: (ms: number, sinal?: AbortSignal) => Promise<void>
   /** quanto uma ferramenta pode levar (padrão 10 min) */
   tempoFerramentaMs?: number
+  /** busca por similaridade na memória (modelo de embedding local); sem isso, só busca textual */
+  embeddings?: { modelo?: string; fabrica?: (url: string, modelo: string) => Embeddings }
   /** troca o provedor (testes) */
   provedorDe?: (agente: Agente) => Provedor
   /** conexões com apps (MCP); sem elas, só as ferramentas do broto */
@@ -915,6 +919,7 @@ export class Motor {
       ...(this.o.ganchos ? { ganchos: this.o.ganchos } : {}),
       ...(this.o.comandos ? { comandos: this.o.comandos } : {}),
     }
+    ctx.buscaSimilar = this.buscaSimilar(agente, ws.id)
     ctx.delega = (p) => this.delega(e, agente, ctx.chamadaId ?? '', p, partes)
     ctx.recebe = (d) => {
       this.recebe(d)
@@ -1560,6 +1565,24 @@ export class Motor {
   // ---- curadoria da memória ("sonhar")
 
   private curando = false
+
+  private vetoriais = new Map<string, MemoriaVetorial>()
+  /** busca por similaridade local; undefined quando desligada ou quando a política local impede */
+  private buscaSimilar(agente: Agente, wsId: Id): Contexto['buscaSimilar'] {
+    const o = this.o.embeddings
+    if (!o) return undefined
+    const url = `${this.o.chave(wsId, 'OLLAMA_URL') ?? this.o.ollamaUrl}`
+    if ((agente.provedor === 'ollama' || agente.somenteLocal) && !enderecoLocal(url)) return undefined
+    const modelo = o.modelo ?? MODELO_EMBEDDING_PADRAO
+    const chave = `${agente.id}|${url}|${modelo}`
+    let v = this.vetoriais.get(chave)
+    if (!v) {
+      v = new MemoriaVetorial((o.fabrica ?? ((u, m) => new EmbeddingsOllama(u, m)))(url, modelo))
+      this.vetoriais.set(chave, v)
+    }
+    const mv = v
+    return (lembrancas, consulta) => mv.busca(lembrancas, consulta)
+  }
 
   /**
    * Organiza a memória de um agente: junta o que se repete e tira o que uma lembrança mais nova
