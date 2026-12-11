@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { redige } from '@broto/tipos'
 import type { MiddlewareHandler } from 'hono'
 
@@ -102,6 +102,8 @@ const SEGREDO_NO_CAMINHO = /\/(gatilho|convite|mcp)\/[^/]+/g
 /** Caminho sem o que é segredo (tokens de gatilho, convite e conector). Nunca inclui a query. */
 export const caminhoSeguro = (caminho: string) => redige(caminho.replace(SEGREDO_NO_CAMINHO, '/$1/[oculto]'))
 
+const METODOS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
+
 /** Dá um id a cada pedido (X-Request-Id), conta e registra uma linha de log ao fim. */
 export function observa(log: Log, metricas: Metricas): MiddlewareHandler {
   return async (c, next) => {
@@ -115,8 +117,8 @@ export function observa(log: Log, metricas: Metricas): MiddlewareHandler {
     // a rota (com :parametros) mantém poucos rótulos; pedidos sem rota viram "outra"
     const rota = c.req.routePath && c.req.routePath !== '/*' ? caminhoSeguro(c.req.routePath) : 'outra'
     const status = c.res.status
-    metricas.registra(c.req.method, rota, status, ms)
-    if (caminho === '/api/health' || caminho === '/api/metricas') return
+    metricas.registra(METODOS.has(c.req.method) ? c.req.method : 'outro', rota, status, ms)
+    if (caminho === '/api/health' || (caminho === '/api/metricas' && status < 400)) return
     const n: Nivel = status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info'
     log[n]('pedido', { id, metodo: c.req.method, caminho, status, ms: Math.round(ms) })
   }
@@ -128,6 +130,8 @@ export function tokenMetricasCerto(
   c: { req: { header(n: string): string | undefined } },
 ) {
   const dado = c.req.header('authorization')?.match(/^Bearer (.+)$/)?.[1] ?? ''
-  if (!esperado || dado.length !== esperado.length) return false
-  return timingSafeEqual(Buffer.from(dado), Buffer.from(esperado))
+  if (!esperado) return false
+  // compara os hashes: tamanho sempre igual, e bytes fora do ASCII não derrubam a comparação
+  const h = (x: string) => createHash('sha256').update(x).digest()
+  return timingSafeEqual(h(dado), h(esperado))
 }

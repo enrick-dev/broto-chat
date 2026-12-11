@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { type Config, cadastroAberto, VERSAO } from '@broto/config'
@@ -141,6 +141,8 @@ export interface Dependencias {
   /** troca o fetch da descoberta e do teste de modelos locais (testes) */
   buscaLocal?: typeof fetch
 }
+
+const hashDe = (x: string) => createHash('sha256').update(x).digest()
 
 const laco = (h: string) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]'
 
@@ -647,8 +649,7 @@ export function criaApp(d: Dependencias) {
   const doApp = (c: Context) => {
     const t = c.req.header('x-broto-app') ?? ''
     const certo = cfg.APP_TOKEN ?? ''
-    if (!certo || t.length !== certo.length || !timingSafeEqual(Buffer.from(t), Buffer.from(certo)))
-      throw new ErroPedido(404, 'Não encontrado.')
+    if (!certo || !timingSafeEqual(hashDe(t), hashDe(certo))) throw new ErroPedido(404, 'Não encontrado.')
   }
   app.get('/api/sistema/estado', (c) => {
     doApp(c)

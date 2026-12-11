@@ -17,7 +17,9 @@ const PADROES: [RegExp, string][] = [
     `$1${OCULTO}`,
   ],
   // token pessoal do broto.chat (brt_...), onde quer que apareça
-  [/\bbrt_[A-Za-z0-9_-]+/g, OCULTO],
+  [/brt_[A-Za-z0-9_-]+/g, OCULTO],
+  // token de máquina (bm_...)
+  [/\bbm_[A-Za-z0-9_-]+/g, OCULTO],
   // chaves de provedores (prefixo conhecido seguido de texto longo)
   [/\b(?:sk|pk|ghp|gho|ghs|xox[abprs]|AKIA)[-_]?[A-Za-z0-9_-]{16,}\b/g, OCULTO],
 ]

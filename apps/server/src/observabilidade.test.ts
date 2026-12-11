@@ -59,6 +59,14 @@ test('métricas: fechadas sem token configurado, sem token certo, abertas com o 
 
   const { app, motor } = await sobe({ METRICAS_TOKEN: METRICAS })
   expect((await app.request('/api/metricas')).status).toBe(401)
+  // token com caractere fora do ASCII: 401, nunca 500
+  expect(
+    (
+      await app.request('/api/metricas', {
+        headers: { authorization: `Bearer ${'é'.repeat(METRICAS.length)}` },
+      })
+    ).status,
+  ).toBe(401)
   expect(
     (await app.request('/api/metricas', { headers: { authorization: `Bearer ${'x'.repeat(40)}` } })).status,
   ).toBe(401)
