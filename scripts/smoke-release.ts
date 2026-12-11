@@ -57,6 +57,12 @@ try {
   const ponte = await fetch(`${base}/api/mcp/ponte`, { method: 'POST' })
   confere(ponte.status !== 404, `/api/mcp/ponte não é 404 (${ponte.status})`)
 
+  // o front servido tem que ser o da main: o Broto da interface traz as reações (#416)
+  const MARCAS_FRONT = ['acompanha-digitacao', 'espiadinha', 'le-mensagem']
+  const pet = await fetch(`${base}/broto-pet.js`)
+  const petTexto = pet.ok ? await pet.text() : ''
+  for (const m of MARCAS_FRONT) confere(petTexto.includes(m), `broto-pet.js servido contém "${m}"`)
+
   const cad = await fetch(`${base}/api/conta/cadastro`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
