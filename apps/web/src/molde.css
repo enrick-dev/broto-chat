@@ -5712,3 +5712,8 @@ html[data-app="mac"] .app-topo :is(button, a, input, nav, [role="button"], .topo
 .uso-tela-etiqueta {
   color: var(--texto-suave);
 }
+.uso-tela-etiqueta > span,
+.uso-tela-aviso > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
