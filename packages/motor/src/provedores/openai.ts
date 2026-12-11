@@ -4,7 +4,7 @@ import type { Chamada, Pedido, Provedor, Resposta, Turno } from '../historico'
  * Chat Completions com ferramentas: serve para a OpenAI e para qualquer servidor compatível,
  * incluindo o Ollama local (`http://localhost:11434/v1`).
  */
-export function openai(base: string, chave?: string): Provedor {
+export function openai(base: string, chave?: string, opcoes: { local?: boolean } = {}): Provedor {
   return {
     async responde(p: Pedido): Promise<Resposta> {
       const corpo: Record<string, unknown> = {
@@ -17,16 +17,35 @@ export function openai(base: string, chave?: string): Provedor {
           function: { name: f.nome, description: f.descricao, parameters: f.parametros },
         }))
       }
-      const r = await fetch(`${base.replace(/\/$/, '')}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(chave ? { authorization: `Bearer ${chave}` } : {}),
-        },
-        body: JSON.stringify(corpo),
-        ...(p.sinal ? { signal: p.sinal } : {}),
-      })
-      if (!r.ok) throw new Error(`${base} respondeu ${r.status}: ${(await r.text()).slice(0, 300)}`)
+      const url = `${base.replace(/\/$/, '')}/chat/completions`
+      const envia = () =>
+        fetch(url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(chave ? { authorization: `Bearer ${chave}` } : {}),
+          },
+          body: JSON.stringify(corpo),
+          ...(p.sinal ? { signal: p.sinal } : {}),
+        })
+      let r: Response
+      try {
+        r = await envia()
+      } catch (e) {
+        if (opcoes.local && !p.sinal?.aborted)
+          throw new Error(
+            `O modelo local não respondeu em ${base}. Confira se o Ollama ou o LM Studio está aberto.`,
+          )
+        throw e
+      }
+      if (!r.ok) {
+        const texto = (await r.text()).slice(0, 300)
+        if (opcoes.local && (r.status === 404 || /not found|not.*loaded|pull/i.test(texto)))
+          throw new Error(
+            `O modelo "${p.modelo}" não está baixado no runtime local. Baixe o modelo e tente de novo.`,
+          )
+        throw new Error(`${base} respondeu ${r.status}: ${texto}`)
+      }
       const d = (await r.json()) as {
         choices: {
           message: {
