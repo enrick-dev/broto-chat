@@ -6,7 +6,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 export const COOKIE = 'broto_sessao'
 const DURACAO = 30 * 24 * 3600_000
 
-const hash = (token: string) => new Bun.CryptoHasher('sha256').update(token).digest('hex')
+export const hash = (token: string) => new Bun.CryptoHasher('sha256').update(token).digest('hex')
 
 export async function hashSenha(senha: string) {
   return Bun.password.hash(senha)
@@ -41,21 +41,27 @@ function nomeDoNavegador(ua: string) {
   return so ? `${nav} no ${so}` : nav
 }
 
-export function abreSessao(c: Context, db: Banco, pessoa: Pessoa, seguro: boolean) {
+export function abreSessao(
+  c: Context,
+  db: Banco,
+  pessoa: Pessoa,
+  seguro: boolean,
+  opcoes: { duracaoMs?: number; nome?: string } = {},
+) {
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
   db.criaSessao(
     hash(token),
     pessoa.id,
-    DURACAO,
+    opcoes.duracaoMs ?? DURACAO,
     'navegador',
-    nomeDoNavegador(c.req.header('user-agent') ?? ''),
+    opcoes.nome ?? nomeDoNavegador(c.req.header('user-agent') ?? ''),
   )
   setCookie(c, COOKIE, token, {
     httpOnly: true,
     sameSite: 'Lax',
     secure: seguro,
     path: '/',
-    maxAge: DURACAO / 1000,
+    maxAge: (opcoes.duracaoMs ?? DURACAO) / 1000,
   })
 }
 

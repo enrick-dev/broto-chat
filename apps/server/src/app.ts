@@ -111,6 +111,13 @@ import {
 import type { Cifra } from './cifra'
 import { criaEnviador } from './email'
 import { recusaEnderecoLocal } from './enderecoLocal'
+import {
+  Bilhetes,
+  DURACAO_ENTRADA_LOCAL_MS,
+  entradaLocalLigada,
+  pedidoDoProprioComputador,
+  VALIDADE_TICKET_MS,
+} from './entradaLocal'
 import { Central } from './eventos'
 import { BloqueioTotp, ipDoPedido, Limitador, limitaPorIp, recusaComEspera } from './limite'
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
@@ -944,6 +951,45 @@ export function criaApp(d: Dependencias) {
       dados: { conviteId: cv.id },
     })
     return c.json({ workspaceId: cv.workspaceId, workspaces: db.workspacesDe(p.id) })
+  })
+
+  // ---- entrar neste computador, sem senha (#356): desligado por padrão, só em loopback, com bilhete do app
+
+  const bilhetes = new Bilhetes()
+  const entradaLocalAberta = (c: Context) => entradaLocalLigada(cfg) && pedidoDoProprioComputador(c)
+  /** O app de computador pede um bilhete de uso único (60 s) com o APP_TOKEN. */
+  app.post('/api/sistema/entrada-local', (c) => {
+    doApp(c)
+    if (!entradaLocalAberta(c)) throw new ErroPedido(404, 'Não encontrado.')
+    return c.json({ bilhete: bilhetes.emite(), validadeS: VALIDADE_TICKET_MS / 1000 })
+  })
+  app.get('/api/conta/entrar-neste-computador', (c) => c.json({ disponivel: entradaLocalAberta(c) }))
+  app.post('/api/conta/entrar-neste-computador', async (c) => {
+    if (!entradaLocalAberta(c)) throw new ErroPedido(404, 'Não encontrado.')
+    const chaveIp = ipDe(c)
+    const espera = porIp.espera(chaveIp)
+    if (espera) return recusaComEspera(c, espera)
+    const b = await corpo(c, z.object({ bilhete: z.string().min(1).max(200) }))
+    const dono = bilhetes.gasta(b.bilhete) ? db.pessoaMaisAntiga() : null
+    if (!dono) {
+      porIp.falhou(chaveIp)
+      throw new ErroPedido(401, 'Bilhete inválido ou vencido.')
+    }
+    abreSessao(c, db, dono, seguro, { duracaoMs: DURACAO_ENTRADA_LOCAL_MS, nome: 'Este computador' })
+    for (const w of db.workspacesDe(dono.id))
+      db.registra({
+        workspaceId: w.id,
+        tipo: 'conta.entrada_local',
+        atorTipo: 'pessoa',
+        atorId: dono.id,
+        resumo: `${dono.nome} entrou neste computador, sem senha`,
+        dados: {
+          origem: 'loopback',
+          validadeH: DURACAO_ENTRADA_LOCAL_MS / 3600_000,
+          ...(dono.doisFatores ? { totpPulado: true } : {}),
+        },
+      })
+    return c.json({ pessoa: dono, workspaces: db.workspacesDe(dono.id) })
   })
 
   app.post('/api/conta/sair', (c) => {

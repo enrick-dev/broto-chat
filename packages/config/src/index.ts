@@ -75,6 +75,11 @@ export const esquema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  /**
+   * "Entrar neste computador" sem senha (#356): desligado por padrão. Só funciona com HOST em
+   * loopback, APP_TOKEN definido e pedido vindo do próprio computador, sem proxy.
+   */
+  ENTRAR_NESTE_COMPUTADOR: z.enum(['ligado', 'desligado']).default('desligado'),
   /** busca por embeddings na memória: desligada por padrão, só por escolha da pessoa */
   MEMORIA_EMBEDDINGS: z.enum(['ligado', 'desligado']).default('desligado'),
   /** modelo de embedding do Ollama usado na busca por similaridade da memória */
