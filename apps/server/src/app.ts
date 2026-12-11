@@ -325,9 +325,13 @@ function validaSomenteLocal(
 }
 
 /** Reservas em ordem de tentativa: sem repetir o mesmo modelo na mesma conta. */
-function validaModeloReserva(lista: { provedor: string; modelo: string; contaId?: string | null }[] | undefined) {
+function validaModeloReserva(
+  lista: { provedor: string; modelo: string; contaId?: string | null }[] | undefined,
+  contaDoWorkspace: (contaId: string) => unknown,
+) {
   const vistos = new Set<string>()
   for (const m of lista ?? []) {
+    if (m.contaId) contaDoWorkspace(m.contaId)
     const k = `${m.contaId ?? ''}|${m.provedor}|${m.modelo}`
     if (vistos.has(k)) throw new ErroPedido(400, 'Reserva repetida: cada modelo entra uma vez só.')
     vistos.add(k)
@@ -1666,7 +1670,7 @@ export function criaApp(d: Dependencias) {
     if (db.agentePorNome(ws.id, b.nome)) throw new ErroPedido(409, `Já existe um agente chamado ${b.nome}.`)
     if (b.setorId) doWs(db.setor(b.setorId), ws)
     if (b.somenteLocal) validaSomenteLocal(b.provedor, b.reserva, b.modeloReserva)
-    validaModeloReserva(b.modeloReserva)
+    validaModeloReserva(b.modeloReserva, (id) => doWs(db.contaIa(id), ws))
     const { somenteLocal, modeloReserva, politicaTroca, ...resto } = b
     let a = db.criaAgente(ws.id, {
       ...resto,
@@ -1736,7 +1740,7 @@ export function criaApp(d: Dependencias) {
     exigeGerencia(c, antes)
     const final = { ...antes, ...mudancas }
     if (final.somenteLocal) validaSomenteLocal(final.provedor, final.reserva, final.modeloReserva)
-    validaModeloReserva(mudancas.modeloReserva)
+    validaModeloReserva(mudancas.modeloReserva, (id) => doWs(db.contaIa(id), ws))
     const a = db.atualizaAgente(antes.id, mudancas) as Agente
     const campos = Object.keys(mudancas).join(', ')
     const mudou = Object.keys(mudancas).filter(

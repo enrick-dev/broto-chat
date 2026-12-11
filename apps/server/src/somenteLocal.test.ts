@@ -143,6 +143,11 @@ test('reserva de modelo: padrão, limite de 3, repetida, somente local e duplica
   expect((await u('PATCH', `${base}/${id}`, { modeloReserva: [m('a'), m('a')] })).status).toBe(400)
   expect((await u('PATCH', `${base}/${id}`, { politicaTroca: 'sempre' })).status).toBe(400)
 
+  // conta que não existe no workspace não entra na reserva
+  expect(
+    (await u('PATCH', `${base}/${id}`, { modeloReserva: [{ ...m('z'), contaId: 'conta-de-outro' }] })).status,
+  ).toBe(404)
+
   await u('PATCH', `${base}/${id}`, { somenteLocal: true })
   expect((await u('PATCH', `${base}/${id}`, { modeloReserva: [m('x', 'openai')] })).status).toBe(400)
 
