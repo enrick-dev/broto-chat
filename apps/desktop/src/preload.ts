@@ -13,6 +13,9 @@ const pede =
 contextBridge.exposeInMainWorld('brotoApp', {
   plataforma: process.platform,
   marca: (n: number) => ipcRenderer.send('broto:marca', n),
+  entradaLocal: {
+    bilhete: pede('entrada-local-bilhete') as () => Promise<string | null>,
+  },
   computador: {
     estado: pede('estado'),
     ouve: (f: () => void) => {
