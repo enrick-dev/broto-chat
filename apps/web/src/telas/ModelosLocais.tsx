@@ -203,11 +203,7 @@ export function CorpoModelosLocais({
           </h4>
           <ul>
             {r.modelos.map((m) => (
-              <LinhaModelo
-                key={m.id}
-                modelo={m}
-                aoTestar={() => fonte.testa(r.base, m.id)}
-              />
+              <LinhaModelo key={m.id} modelo={m} aoTestar={() => fonte.testa(r.base, m.id)} />
             ))}
           </ul>
         </div>

@@ -41,7 +41,12 @@ describe('modelos neste computador', () => {
           {
             nome: 'LM Studio',
             base: 'http://127.0.0.1:1234/v1',
-            modelos: [{ id: 'gemma-2-9b', aviso: 'Este modelo precisa de uns 6.4 GB e a máquina tem 8 GB. Pode ficar lento ou travar.' }],
+            modelos: [
+              {
+                id: 'gemma-2-9b',
+                aviso: 'Este modelo precisa de uns 6.4 GB e a máquina tem 8 GB. Pode ficar lento ou travar.',
+              },
+            ],
           },
         ],
       },
@@ -70,7 +75,11 @@ describe('modelos neste computador: ajustes da revisão', () => {
       <CorpoModelosLocais
         busca={{
           estado: 'ok',
-          dados: { runtimes: [{ nome: 'Ollama', base: 'http://127.0.0.1:11434/v1', modelos: [{ id: 'x', aviso: 'ram' }] }] },
+          dados: {
+            runtimes: [
+              { nome: 'Ollama', base: 'http://127.0.0.1:11434/v1', modelos: [{ id: 'x', aviso: 'ram' }] },
+            ],
+          },
         }}
         fonte={fonte}
         aoProcurar={() => {}}
