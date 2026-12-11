@@ -289,6 +289,8 @@ export interface Agente {
   maquinaId: Id | null
   /** pausado: não responde nem roda rotinas até voltar */
   pausado: boolean
+  /** somente local: nunca cai para a nuvem, nem como reserva nem em falha do provedor local */
+  somenteLocal: boolean
   /** teto de gasto do mês deste agente em US$; null: sem teto */
   limiteMensal: number | null
   /** teto de execuções do mês deste agente; null: sem teto */
