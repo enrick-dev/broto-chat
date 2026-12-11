@@ -198,9 +198,27 @@ export interface PonteDaExecucao {
 /** A decisão não vale (ex.: ação que não volta aprovada sem segurar). */
 export class ErroDecisao extends Error {}
 
+/** Como o time está agora: nada rodando, rodando, ou parando (já mandado parar, ainda encerrando). */
+export type EstadoDoTime = 'ocioso' | 'trabalhando' | 'parando'
+
+export interface SituacaoDoTime {
+  estado: EstadoDoTime
+  /** execuções abertas (na fila, rodando ou esperando) que "parar tudo" vai parar */
+  abertas: number
+  /** agentes com execução aberta, sem repetir */
+  agentes: Id[]
+}
+
+/** Resultado de pedir para parar tudo: sem confirmar, só diz o que seria parado. */
+export type ResultadoParada =
+  | { confirmou: false; situacao: SituacaoDoTime }
+  | { confirmou: true; paradas: Id[]; situacao: SituacaoDoTime }
+
 export class Motor {
   private readonly o: OpcoesMotor
   private readonly emCurso = new Map<Id, AbortController>()
+  /** workspaces com "parar tudo" em andamento (até as execuções soltarem) */
+  private readonly parandoWs = new Set<Id>()
   private relogio: ReturnType<typeof setInterval> | null = null
   private readonly resumindo = new Set<string>()
   private batimento: ReturnType<typeof setInterval> | null = null
@@ -427,6 +445,51 @@ export class Motor {
     this.estado(e.workspaceId, e.agenteId, 'parado')
     this.avisa(e.workspaceId, { tipo: 'execucao', execucao: parada })
     return parada
+  }
+
+  /** Como está o time deste workspace. Só lê; não muda nada. */
+  situacaoDoTime(workspaceId: Id): SituacaoDoTime {
+    const abertas = this.db.execucoes(workspaceId, {
+      estados: ['na_fila', 'rodando', 'esperando'],
+      limite: 1000,
+    })
+    const agentes = [...new Set(abertas.map((e) => e.agenteId))]
+    const soltando = [...this.emCurso.keys()].some((id) => this.db.execucao(id)?.workspaceId === workspaceId)
+    let estado: EstadoDoTime = abertas.length ? 'trabalhando' : 'ocioso'
+    if (this.parandoWs.has(workspaceId)) {
+      if (soltando) estado = 'parando'
+      else this.parandoWs.delete(workspaceId)
+    }
+    return { estado, abertas: abertas.length, agentes }
+  }
+
+  /**
+   * Para tudo o que o time faz neste workspace. Sem `confirmado` não para nada: devolve o que
+   * seria parado, para a tela perguntar antes. Parar é seguro de repetir: parar de novo não muda nada.
+   */
+  paraTudo(workspaceId: Id, pessoaId: Id, confirmado: boolean): ResultadoParada {
+    const antes = this.situacaoDoTime(workspaceId)
+    if (!confirmado) return { confirmou: false, situacao: antes }
+    const paradas: Id[] = []
+    if (antes.abertas) this.parandoWs.add(workspaceId)
+    for (const e of this.db.execucoes(workspaceId, {
+      estados: ['na_fila', 'rodando', 'esperando'],
+      limite: 1000,
+    })) {
+      const r = this.para(e.id)
+      if (r?.estado === 'parada') paradas.push(e.id)
+    }
+    if (paradas.length) {
+      this.db.registra({
+        workspaceId,
+        tipo: 'time.parou',
+        atorTipo: 'pessoa',
+        atorId: pessoaId,
+        resumo: `Parou tudo: ${paradas.length} ${paradas.length === 1 ? 'trabalho' : 'trabalhos'}`,
+        dados: { execucoes: paradas, agentes: antes.agentes },
+      })
+    }
+    return { confirmou: true, paradas, situacao: this.situacaoDoTime(workspaceId) }
   }
 
   /** Decide uma aprovação. Quando a execução não espera mais nada, volta para a fila. */
