@@ -43,7 +43,9 @@ const pede = async (
 
 describe('api', () => {
   test('health', async () => {
-    expect((await pede('GET', '/api/health')).status).toBe(200)
+    const r = await pede('GET', '/api/health')
+    expect(r.status).toBe(200)
+    expect(r.dados.versao).toBe(VERSAO)
   })
 
   test('cadastro cria workspace, #geral e a Seiva', async () => {
