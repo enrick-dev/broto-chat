@@ -552,4 +552,7 @@ export const MIGRACOES: string[] = [
   `
   ALTER TABLE agentes ADD COLUMN limite_execucoes INTEGER;
   `,
+  `
+  ALTER TABLE agentes ADD COLUMN somente_local INTEGER NOT NULL DEFAULT 0;
+  `,
 ]
