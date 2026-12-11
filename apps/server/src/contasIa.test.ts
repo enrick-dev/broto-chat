@@ -280,6 +280,35 @@ describe('contas de IA', () => {
     expect(tipos).toContain('conta_ia.removida')
   })
 
+  test('conta local ativa vira o endereço do motor (sem rede)', async () => {
+    const lista = `/api/w/${wsOutra}/contas-ia`
+    const c = await outra('POST', lista, {
+      provedor: 'ollama',
+      apelido: 'LM Studio',
+      runtime: 'lmstudio',
+      enderecoBase: 'http://localhost:1234/v1',
+    })
+    expect(c.status).toBe(201)
+    const urls: string[] = []
+    const f = spyOn(globalThis, 'fetch').mockImplementation((async (u: unknown) => {
+      urls.push(String(u))
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'oi' }, finish_reason: 'stop' }], usage: {} }),
+        { status: 200 },
+      )
+    }) as unknown as typeof fetch)
+    try {
+      const agente = { provedor: 'ollama', workspaceId: wsOutra } as Parameters<typeof app.motor.provedor>[0]
+      await app.motor
+        .provedor(agente)
+        .responde({ modelo: 'm', sistema: 's', turnos: [], ferramentas: [] } as never)
+    } finally {
+      f.mockRestore()
+    }
+    expect(urls[0]).toBe('http://localhost:1234/v1/chat/completions')
+    await outra('DELETE', `${lista}/${c.dados.id}`)
+  })
+
   test('teto de contas em uso: 409 em português', async () => {
     let r = { status: 201 } as { status: number; dados?: Json }
     for (let i = 0; i < 6 && r.status === 201; i++)
