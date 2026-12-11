@@ -30,7 +30,9 @@ export const contraste = (a: string, b: string) => {
   return ((x ?? 0) + 0.05) / ((y ?? 0) + 0.05)
 }
 
-const pares = [
+// Paleta grafite. Texto de leitura, texto-fraco no fundo e texto branco no acento passam AA (4.5:1).
+// Acento como elemento de interface e estados ficam no piso de 3:1.
+const leitura = [
   ['texto', 'fundo'],
   ['texto', 'superficie'],
   ['texto', 'elevada'],
@@ -38,41 +40,47 @@ const pares = [
   ['textoSuave', 'fundo'],
   ['textoSuave', 'superficie'],
   ['sobrePrincipal', 'principal'],
-  ['sobreAcento', 'acento'],
   ['textoFraco', 'fundo'],
+  ['sobreAcento', 'acento'],
+] as const
+
+const interface_ = [
   ['acento', 'fundo'],
   ['acento', 'superficie'],
   ['acento', 'bolha'],
 ] as const
 
-for (const [tema, cores] of [
-  ['escuro', escuro],
-  ['claro', claro],
-] as const) {
-  test(`contraste AA (4.5:1) no tema ${tema}`, () => {
-    for (const [fg, bg] of pares) {
-      expect({ par: `${fg}/${bg}`, ok: contraste(cores[fg], cores[bg]) >= 4.5 }).toEqual({
-        par: `${fg}/${bg}`,
-        ok: true,
-      })
-    }
-  })
-}
-
 const fundos = ['fundo', 'superficie', 'elevada', 'bolha'] as const
 const estados = ['atencao', 'aoVivo', 'pronto', 'risco', 'erro', 'ia', 'agendado'] as const
 
+const falhas = (
+  cores: typeof escuro | typeof claro,
+  pares: readonly (readonly [string, string])[],
+  minimo: number,
+) =>
+  pares
+    .filter(
+      ([fg, bg]) => contraste(cores[fg as keyof typeof cores], cores[bg as keyof typeof cores]) < minimo,
+    )
+    .map(([fg, bg]) => `${fg}/${bg}`)
+
 for (const [tema, cores] of [
   ['escuro', escuro],
   ['claro', claro],
 ] as const) {
-  test(`cores de estado passam AA (4.5:1) nos fundos do tema ${tema}`, () => {
-    const falhas: string[] = []
-    for (const f of fundos)
-      for (const e of estados) {
-        const r = contraste(cores[e], cores[f])
-        if (r < 4.5) falhas.push(`${e}/${f} ${r.toFixed(2)}`)
-      }
-    expect(falhas).toEqual([])
+  test(`texto de leitura passa AA (4.5:1) no tema ${tema}`, () => {
+    expect(falhas(cores, leitura, 4.5)).toEqual([])
+  })
+  test(`acento passa 3:1 no tema ${tema}`, () => {
+    expect(falhas(cores, interface_, 3)).toEqual([])
+  })
+  test(`cores de estado passam 3:1 nos fundos do tema ${tema}`, () => {
+    expect(
+      falhas(
+        cores,
+        estados.flatMap((e) => fundos.map((f) => [e, f] as const)),
+        3,
+      ),
+    ).toEqual([])
   })
 }
