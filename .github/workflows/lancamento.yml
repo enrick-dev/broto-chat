@@ -59,7 +59,7 @@ jobs:
     needs: [servidor-e-pc]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: servidor-e-pc
           path: arquivos
@@ -76,7 +76,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: arquivos
           merge-multiple: true
