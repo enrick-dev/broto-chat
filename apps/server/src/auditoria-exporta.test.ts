@@ -67,6 +67,8 @@ describe('exportar auditoria', () => {
     const { r, texto } = await chama('GET', `/api/w/${ws}/auditoria/exportar`)
     expect(r.status).toBe(200)
     expect(r.headers.get('content-type')).toContain('application/x-ndjson')
+    expect(r.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(r.headers.get('cache-control')).toBe('no-store')
     const linhas = texto
       .trim()
       .split('\n')
@@ -99,6 +101,8 @@ describe('exportar auditoria', () => {
     expect(ok.r.status).toBe(200)
     expect(chamadas.at(-1)?.url).toBe('http://webhook.test/audit')
     expect(chamadas.at(-1)?.corpo).not.toContain('hunter2')
+    const lista = await chama('GET', `/api/w/${ws}/auditoria?limite=50`)
+    expect(JSON.parse(lista.texto).some((e: { tipo: string }) => e.tipo === 'auditoria.exportada')).toBe(true)
     falha = true
     const ruim = await chama('POST', `/api/w/${ws}/auditoria/exportar/webhook`)
     expect(ruim.r.status).toBe(502)
