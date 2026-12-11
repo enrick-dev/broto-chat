@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { config } from '@broto/config'
 import { Banco } from '@broto/db'
+import { descreveErro } from '@broto/tipos'
 import { criaApp } from './app'
 import { criaCifra, segredoMestre } from './cifra'
 
@@ -24,7 +25,7 @@ const servidor = Bun.serve({
   },
   websocket: maquinas.websocket,
 })
-religaMaquinas().catch((e) => console.error('máquinas deste servidor:', e))
+religaMaquinas().catch((e) => console.error('máquinas deste servidor:', descreveErro(e)))
 console.log(`broto.chat em http://localhost:${servidor.port} · dados em ${c.DATA_DIR}`)
 
 const encerra = async () => {
