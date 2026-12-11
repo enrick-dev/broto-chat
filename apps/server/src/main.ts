@@ -7,6 +7,22 @@ import { criaApp } from './app'
 import { criaCifra, segredoMestre } from './cifra'
 
 const c = config()
+
+// `broto-servidor copia <arquivo>`: uma cópia consistente do banco (VACUUM INTO, o mesmo método do
+// app de computador) com o servidor ligado ou não. É o que o timer noturno da VPS chama (#456).
+if (process.argv[2] === 'copia') {
+  const destino = process.argv[3]
+  if (!destino) {
+    console.error('uso: broto-servidor copia <arquivo.db>')
+    process.exit(2)
+  }
+  const banco = new Banco(join(c.DATA_DIR, 'broto.db'))
+  banco.copia(destino)
+  banco.fecha()
+  console.log(`cópia pronta em ${destino}`)
+  process.exit(0)
+}
+
 mkdirSync(c.DATA_DIR, { recursive: true, mode: 0o700 })
 chmodSync(c.DATA_DIR, 0o700) // pasta que já existia com permissão ampla (#137)
 const db = new Banco(join(c.DATA_DIR, 'broto.db'))
