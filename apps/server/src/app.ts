@@ -4892,6 +4892,7 @@ export function criaApp(d: Dependencias) {
     cifra,
     publico: cfg.PUBLIC_URL,
     buscaGithub: d.buscaGithub ?? fetch,
+    ipDe,
     erro: ErroPedido,
   })
 

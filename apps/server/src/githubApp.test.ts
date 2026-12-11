@@ -255,6 +255,22 @@ describe('fluxo completo', () => {
     ).toBe(200)
     expect((await u('GET', base)).dados.estado).toBe('criado')
 
+    // webhook: corpo grande, entrega repetida e id de outra instalação
+    const grande = 'x'.repeat(1_000_001)
+    expect((await u('POST', wh, grande, { 'x-github-event': 'installation' })).status).toBe(413)
+    const assina = (b: string) => `sha256=${createHmac('sha256', SEGREDO_WEBHOOK).update(b).digest('hex')}`
+    const outra = JSON.stringify({ action: 'deleted', installation: { id: 999 } })
+    const h = (b: string, id: string) => ({
+      'x-github-event': 'installation',
+      'x-hub-signature-256': assina(b),
+      'x-github-delivery': id,
+    })
+    expect((await u('POST', wh, outra, h(outra, 'd1'))).status).toBe(200)
+    expect((await u('GET', base)).dados.estado).toBe('criado')
+    expect((await u('POST', wh, outra, h(outra, 'd1'))).status).toBe(409)
+    // só uma recusa no rastro por minuto
+    expect(banco.eventos(ws, 50, { tipo: 'github.webhook_recusado' })).toHaveLength(1)
+
     // desconectar apaga o cofre
     expect((await u('DELETE', base)).status).toBe(200)
     expect(banco.segredo(ws, SEGREDO_GITHUB_APP)).toBeNull()

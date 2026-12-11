@@ -4,6 +4,7 @@ import type { Banco } from '@broto/db'
 import type { Id } from '@broto/tipos'
 import type { Context, Hono } from 'hono'
 import type { Cifra } from './cifra'
+import { Limitador, recusaComEspera } from './limite'
 import { aleatorio } from './sso'
 
 /**
@@ -105,6 +106,9 @@ export function assinaturaValida(
   return dado.length === esperado.length && timingSafeEqual(dado, esperado)
 }
 
+/** teto do corpo de uma entrega do webhook */
+const TETO_WEBHOOK = 1_000_000
+
 // biome-ignore lint/suspicious/noExplicitAny: variáveis do Hono tipadas em app.ts
 type Rotas = Hono<any>
 
@@ -116,6 +120,8 @@ export interface OpcoesGithubApp {
   cifra: Cifra
   publico: string
   buscaGithub: typeof fetch
+  /** IP de quem pediu, para o limite do webhook (padrão: um só para todos) */
+  ipDe?: (c: Context) => string
   erro: new (status: 400 | 401 | 403 | 404 | 409 | 502, mensagem: string) => Error
 }
 
@@ -126,6 +132,11 @@ export function rotasGithubApp(o: OpcoesGithubApp) {
   const pendentes = new Estados()
   const erros = new Map<Id, string>()
   const tokens = new Map<Id, { token: string; ate: number }>()
+  // webhook: sem sessão, então limite por IP, teto de corpo, 1 rastro de recusa por minuto por
+  // workspace e memória das entregas já vistas (contra repetição)
+  const limiteWebhook = new Limitador(20, 60_000)
+  const recusaEm = new Map<Id, number>()
+  const entregas = new Map<string, number>()
 
   // o Context das rotas de dentro do workspace traz pessoa, workspace e cargo
   // biome-ignore lint/suspicious/noExplicitAny: variáveis do Hono tipadas em app.ts
@@ -396,15 +407,38 @@ export function rotasGithubApp(o: OpcoesGithubApp) {
   /** Entrega do GitHub: só vale com assinatura HMAC certa; sem ela, 401 e rastro. */
   app.post('/api/github-app/:ws/webhook', async (c) => {
     const ws = c.req.param('ws')
+    const ip = o.ipDe?.(c) ?? 'local'
+    const espera = limiteWebhook.espera(ip)
+    if (espera) return recusaComEspera(c, espera)
+    const recusa = (status: 401 | 413, erro: string) => {
+      limiteWebhook.falhou(ip)
+      const agora = Date.now()
+      if (db.workspace(ws) && agora - (recusaEm.get(ws) ?? 0) > 60_000) {
+        recusaEm.set(ws, agora)
+        if (recusaEm.size > 5000) recusaEm.delete(recusaEm.keys().next().value as Id)
+        rastro(ws, 'github.webhook_recusado', 'Recusou uma entrega do GitHub sem assinatura válida', null)
+      }
+      return c.json({ erro }, status)
+    }
+    const declarado = Number(c.req.header('content-length') ?? 0)
+    if (declarado > TETO_WEBHOOK) return recusa(413, 'Corpo grande demais.')
     const bruto = await c.req.text()
+    if (Buffer.byteLength(bruto) > TETO_WEBHOOK) return recusa(413, 'Corpo grande demais.')
     const cred = await credenciais(ws)
     if (
       !cred?.webhookSecret ||
       !assinaturaValida(cred.webhookSecret, bruto, c.req.header('x-hub-signature-256'))
-    ) {
-      if (db.workspace(ws))
-        rastro(ws, 'github.webhook_recusado', 'Recusou uma entrega do GitHub sem assinatura válida', null)
-      return c.json({ erro: 'Assinatura inválida.' }, 401)
+    )
+      return recusa(401, 'Assinatura inválida.')
+    // repetição: uma entrega assinada reenviada não vale de novo
+    const entrega = c.req.header('x-github-delivery')
+    const agora = Date.now()
+    for (const [k, t] of entregas) if (agora - t > 600_000) entregas.delete(k)
+    if (entrega) {
+      const chave = `${ws}:${entrega}`
+      if (entregas.has(chave)) return c.json({ erro: 'Entrega repetida.' }, 409)
+      entregas.set(chave, agora)
+      if (entregas.size > 5000) entregas.delete(entregas.keys().next().value as string)
     }
     if (c.req.header('x-github-event') === 'installation') {
       let j: { action?: string; installation?: { id?: number; account?: { login?: string } } } = {}
@@ -412,11 +446,14 @@ export function rotasGithubApp(o: OpcoesGithubApp) {
         j = JSON.parse(bruto)
       } catch {}
       if (j.action === 'deleted') {
-        db.apagaSegredo(ws, SEGREDO_GITHUB_INSTALACAO)
-        tokens.delete(ws)
-        rastro(ws, 'github.instalacao_removida', 'O app foi desinstalado no GitHub', null, {
-          instalacaoId: j.installation?.id,
-        })
+        const atual = await instalacao(ws)
+        if (atual && j.installation?.id === atual.id) {
+          db.apagaSegredo(ws, SEGREDO_GITHUB_INSTALACAO)
+          tokens.delete(ws)
+          rastro(ws, 'github.instalacao_removida', 'O app foi desinstalado no GitHub', null, {
+            instalacaoId: j.installation?.id,
+          })
+        }
       }
     }
     return c.json({ ok: true })
