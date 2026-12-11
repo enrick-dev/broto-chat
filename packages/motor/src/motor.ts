@@ -1665,7 +1665,31 @@ export class Motor {
   /** Este processo segue vivo: estende o lease do que roda aqui e recupera o de quem morreu. */
   bate(t = agora()) {
     this.db.renovaLeases(this.workerId, [...this.emCurso.keys()], this.leaseMs)
-    if (this.db.recuperaExecucoes(t) > 0) this.enfileira()
+    const caidas = this.db.execucoesSemDono(t)
+    if (this.db.recuperaExecucoes(t) > 0) {
+      for (const e of caidas) this.marcaInterrompida(e)
+      this.enfileira()
+    }
+  }
+
+  /** O processo que rodava esta execução caiu: deixa rastro e um aviso claro na conversa. */
+  private marcaInterrompida(e: Execucao) {
+    const agente = this.db.agente(e.agenteId)
+    this.db.registra({
+      workspaceId: e.workspaceId,
+      tipo: 'execucao.interrompida',
+      atorTipo: 'sistema',
+      atorId: null,
+      resumo: `Execução interrompida por queda do motor${agente ? ` (${agente.nome})` : ''}; volta para a fila`,
+      dados: { execucaoId: e.id, agenteId: e.agenteId },
+    })
+    if (agente)
+      this.posta(
+        e,
+        agente,
+        'O motor foi reiniciado no meio deste trabalho. Retomo de onde parei; o que já foi feito não se repete.',
+        [],
+      )
   }
 
   inicia(intervaloMs: number) {
