@@ -3,6 +3,7 @@ import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useSta
 import { api } from '../api'
 import { useEstado } from '../store'
 import { aprovo, cuidaDe } from '../telas/equipe/comum'
+import { BotaoAprovar, type ComoAprovou } from './BotaoAprovar'
 import { Broto, COR_HEX } from './Broto'
 import { hora, iniciais } from './base'
 import { CartaoAprovacao, lembraPendente } from './CartaoAprovacao'
@@ -424,11 +425,11 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
     return (id && painel?.membros.find((m) => m.id === id)?.nome) || 'quem cuida dele'
   }
   const a = agentes.find((x) => x.id === primeira.agenteId)
-  const decide = async (ap: Aprovacao, d: 'aprovada' | 'recusada', sempre = false) => {
+  const decide = async (ap: Aprovacao, d: 'aprovada' | 'recusada', sempre = false, como?: ComoAprovou) => {
     setOcupado(ap.id)
     setErro('')
     try {
-      await api.decide(ws, ap.id, d, sempre)
+      await api.decide(ws, ap.id, d, sempre, como)
     } catch {
       setErro('Não deu para registrar sua decisão. Tente de novo.')
     } finally {
@@ -478,14 +479,13 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
                   </p>
                 )}
                 <div className="linha pedido-aberto-acoes">
-                  <button
-                    type="button"
-                    className="botao botao-claro botao-p"
+                  <BotaoAprovar
+                    tipo="claro"
+                    pequeno
+                    irreversivel={ap.irreversivel}
                     disabled={ocupado === ap.id}
-                    onClick={() => decide(ap, 'aprovada')}
-                  >
-                    Aprovar
-                  </button>
+                    onAprova={(como) => decide(ap, 'aprovada', false, como)}
+                  />
                   <button
                     type="button"
                     className="botao botao-fantasma botao-p"
@@ -495,7 +495,7 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
                     Recusar
                   </button>
                   <span className="espaco" />
-                  {ap.liberavel && (
+                  {ap.liberavel && !ap.irreversivel && (
                     <button
                       type="button"
                       className="link-botao pequeno discreto"

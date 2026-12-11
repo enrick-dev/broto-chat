@@ -3,6 +3,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { vai } from '../rota'
 import { useEstado } from '../store'
+import { BotaoAprovar, type ComoAprovou } from './BotaoAprovar'
 import { Broto } from './Broto'
 import { Botao, Etiqueta, hora, horaMensagem, iniciais } from './base'
 import { CartaoDelegacao } from './Delegacao'
@@ -112,11 +113,11 @@ export function CartaoAprovacao({
   const agente = useEstado((e) => e.painel?.agentes.find((a) => a.id === aprovacao.agenteId))
   const [ocupado, setOcupado] = useState(false)
   const [erro, setErro] = useState('')
-  const decide = async (d: 'aprovada' | 'recusada', sempre = false) => {
+  const decide = async (d: 'aprovada' | 'recusada', sempre = false, como?: ComoAprovou) => {
     setOcupado(true)
     setErro('')
     try {
-      await api.decide(ws, aprovacao.id, d, sempre)
+      await api.decide(ws, aprovacao.id, d, sempre, como)
     } catch (e) {
       setErro((e as Error).message)
     } finally {
@@ -163,14 +164,17 @@ export function CartaoAprovacao({
       {!decidida && aprovacao.ferramenta === 'cofre_pedir' && <FormSegredo aprovacao={aprovacao} />}
       {!decidida && aprovacao.ferramenta !== 'cofre_pedir' && (
         <div className="linha">
-          <Botao tipo="principal" icone="ok" pequeno disabled={ocupado} onClick={() => decide('aprovada')}>
-            Aprovar
-          </Botao>
+          <BotaoAprovar
+            pequeno
+            irreversivel={aprovacao.irreversivel}
+            disabled={ocupado}
+            onAprova={(como) => decide('aprovada', false, como)}
+          />
           <Botao pequeno disabled={ocupado} onClick={() => decide('recusada')}>
             Recusar
           </Botao>
           <span className="espaco" />
-          {aprovacao.liberavel && (
+          {aprovacao.liberavel && !aprovacao.irreversivel && (
             <Botao
               tipo="fantasma"
               pequeno

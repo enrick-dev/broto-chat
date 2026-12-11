@@ -4660,3 +4660,40 @@ kbd {
     min-width: 44px;
   }
 }
+
+/* Segurar para aprovar (ação que não volta) */
+.segurar-bloco {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.botao-segurar {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.segurar-barra {
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0.22;
+  transform: scaleX(0);
+  transform-origin: left;
+  pointer-events: none;
+}
+.botao-segurar.segurando .segurar-barra {
+  transform: scaleX(1);
+  transition: transform 1s linear;
+}
+.segurar-dica {
+  color: var(--risco);
+}
+@media (prefers-reduced-motion: reduce) {
+  .botao-segurar.segurando .segurar-barra {
+    transition: none;
+    transform: scaleX(0.5);
+  }
+}
