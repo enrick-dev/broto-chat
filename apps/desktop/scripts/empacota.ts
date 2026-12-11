@@ -44,10 +44,9 @@ async function js(destino: string) {
     await $`bun build src/${f}.ts --target node --format cjs --external electron --outfile ${join(destino, `${f}.cjs`)}`.cwd(
       aqui,
     )
-  cpSync(
-    join(raiz, 'apps', 'web', 'public', 'broto-pet.js'),
-    join(aqui, 'recursos', 'inicio', 'broto-pet.js'),
-  )
+  // o Broto e, ao lado dele, o módulo 3D e as malhas dos chapéus
+  for (const f of ['broto-pet.js', 'chapeu3d.js', 'chapeus'])
+    cpSync(join(raiz, 'apps', 'web', 'public', f), join(aqui, 'recursos', 'inicio', f), { recursive: true })
 }
 
 const compila = (entrada: string, saida: string, alvo = alvoBun) =>

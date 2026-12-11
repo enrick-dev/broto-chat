@@ -137,6 +137,7 @@ export function Broto({
         interactive={interativo || undefined}
         {...(expressao ? { expression: expressao } : {})}
         {...(olhar ? { look: olhar } : {})}
+        {...(agenteId ? { semente: agenteId } : {})}
       />
     </span>
   )
