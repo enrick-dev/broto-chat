@@ -58,3 +58,21 @@ for (const [tema, cores] of [
     }
   })
 }
+
+const fundos = ['fundo', 'superficie', 'elevada', 'bolha'] as const
+const estados = ['atencao', 'aoVivo', 'pronto', 'risco', 'erro', 'ia', 'agendado'] as const
+
+for (const [tema, cores] of [
+  ['escuro', escuro],
+  ['claro', claro],
+] as const) {
+  test(`cores de estado passam AA (4.5:1) nos fundos do tema ${tema}`, () => {
+    const falhas: string[] = []
+    for (const f of fundos)
+      for (const e of estados) {
+        const r = contraste(cores[e], cores[f])
+        if (r < 4.5) falhas.push(`${e}/${f} ${r.toFixed(2)}`)
+      }
+    expect(falhas).toEqual([])
+  })
+}
