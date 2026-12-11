@@ -1243,6 +1243,13 @@ export class Banco {
     )
   }
 
+  /** Os canais do workspace (para conferir nome repetido), sem olhar quem participa. */
+  canais(workspaceId: Id): Conversa[] {
+    return this.todos("SELECT * FROM conversas WHERE workspace_id = ? AND tipo = 'canal'", workspaceId).map(
+      paraConversa,
+    )
+  }
+
   conversa(id: Id): Conversa | null {
     const l = this.um('SELECT * FROM conversas WHERE id = ?', id)
     return l ? paraConversa(l) : null
