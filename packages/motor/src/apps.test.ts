@@ -167,7 +167,7 @@ describe('apps (MCP)', () => {
     expect(apagados).toEqual([])
     const ap = db.aprovacoes(db.execucao(e.id)?.workspaceId ?? '', 'pendente')[0]
     expect(ap?.risco).toBe('alto')
-    motor.decide(ap?.id ?? '', 'aprovada', 'x')
+    motor.decide(ap?.id ?? '', 'aprovada', 'x', undefined, { metodo: 'segurar', segurouMs: 1000 })
     await motor.ocioso()
     expect(apagados).toEqual(['42'])
     expect(db.mensagens(conversa.id).at(-1)?.texto).toBe('Resultado: apaguei 42')

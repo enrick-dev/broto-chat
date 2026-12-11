@@ -37,7 +37,7 @@ export {
   IndiceVetores,
   type ItemIndice,
 } from './indiceMemoria'
-export { Motor, type OpcoesMotor, type PonteDaExecucao } from './motor'
+export { ErroDecisao, Motor, type OpcoesMotor, type PonteDaExecucao } from './motor'
 export { demo } from './provedores/demo'
 export {
   avisoDeHardware,

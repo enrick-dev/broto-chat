@@ -635,4 +635,10 @@ export const MIGRACOES: string[] = [
   ALTER TABLE eventos ADD COLUMN iniciador_id TEXT;
   CREATE INDEX eventos_iniciador ON eventos(workspace_id, iniciador, criado_em);
   `,
+  // segurar para aprovar (#199): ação irreversível, método e tempo seguro
+  `
+  ALTER TABLE aprovacoes ADD COLUMN irreversivel INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE aprovacoes ADD COLUMN decidida_metodo TEXT;
+  ALTER TABLE aprovacoes ADD COLUMN segurou_ms INTEGER;
+  `,
 ]
