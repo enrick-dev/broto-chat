@@ -46,6 +46,8 @@ export const esquema = z.object({
     .string()
     .regex(/^smtps?:\/\//, 'use smtp:// ou smtps://')
     .optional(),
+  /** webhook que recebe a auditoria exportada (JSON Lines). Sem ele, só o download existe */
+  AUDITORIA_WEBHOOK_URL: z.url().optional(),
   /** remetente dos e-mails */
   SMTP_DE: z.string().default('broto.chat <naoresponda@broto.chat>'),
   /**
