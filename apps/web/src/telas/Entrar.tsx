@@ -6,6 +6,8 @@ import { Broto, reage } from '../ui/Broto'
 import { Botao, Campo } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { EntrarNesteComputador } from './EntrarNesteComputador'
+import { ServidorLogin } from './ServidorLogin'
+import { PainelServidor } from './PainelServidor'
 
 export interface ConviteAberto {
   token: string
@@ -129,6 +131,7 @@ export function Entrar({
         />
         <h1>broto.chat</h1>
         <p>Seu time e seus agentes, na mesma conversa. Roda na sua máquina.</p>
+        <ServidorLogin />
         <ul className="entrar-pontos">
           <li>
             <Icone nome="computador" tamanho={16} /> Cada agente com o próprio computador, que você assiste e
@@ -143,6 +146,7 @@ export function Entrar({
         </ul>
       </div>
       <form className="entrar-form" onSubmit={envia}>
+        <PainelServidor />
         <h2>
           {convite
             ? `Entrar no ${convite.workspace}`

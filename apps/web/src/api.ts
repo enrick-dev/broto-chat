@@ -210,6 +210,8 @@ export interface Nuvens {
 }
 
 export const api = {
+  /** pública: o painel da tela de login mostra com que servidor a pessoa está falando */
+  infoServidor: () => pede<{ ok: boolean; app: string; versao: string; publico: string | null }>('GET', '/health'),
   conta: () => pede<Conta>('GET', '/conta'),
   cadastro: (d: { nome: string; email: string; senha: string; workspace?: string; convite?: string }) =>
     pede<Conta>('POST', '/conta/cadastro', d),
