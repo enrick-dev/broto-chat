@@ -6,3 +6,11 @@
 export function confiaNoProxy(tipo: string): boolean {
   return tipo === 'tailscale' || tipo === 'funnel'
 }
+
+/**
+ * "Entrar neste computador" (ADR 0035) só vale quando o servidor é alcançado só daqui: escuta em
+ * loopback e sem proxy na frente. Em qualquer outro alcance fica desligado.
+ */
+export function entradaLocalLigada(tipo: string): boolean {
+  return tipo === 'local'
+}
