@@ -4158,10 +4158,17 @@ export function criaApp(d: Dependencias) {
     if (typeof f === 'string') throw new ErroPedido(400, f)
     const noEscopo = eventoNoEscopo(c)
     const lidos = db.eventos(c.get('workspace').id, LIMITE_EXPORTACAO, f)
-    return { lista: lidos.filter(noEscopo).reverse().map(eventoExportado), cortado: lidos.length >= LIMITE_EXPORTACAO }
+    return {
+      lista: lidos.filter(noEscopo).reverse().map(eventoExportado),
+      cortado: lidos.length >= LIMITE_EXPORTACAO,
+    }
   }
 
-  const registraExportacao = (c: Context<{ Variables: Vars }>, destino: 'download' | 'webhook', total: number) =>
+  const registraExportacao = (
+    c: Context<{ Variables: Vars }>,
+    destino: 'download' | 'webhook',
+    total: number,
+  ) =>
     db.registra({
       workspaceId: c.get('workspace').id,
       tipo: 'auditoria.exportada',
