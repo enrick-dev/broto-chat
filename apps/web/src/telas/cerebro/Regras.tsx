@@ -349,7 +349,7 @@ export function Regras({
           type="file"
           multiple
           hidden
-          webkitdirectory=""
+          {...{ webkitdirectory: '' }}
           onChange={(e) => importa(e.target.files)}
         />
       </div>
