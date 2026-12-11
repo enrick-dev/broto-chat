@@ -66,6 +66,11 @@ export function textoDoCartao(v: unknown, max: number): string {
 
 /** Endereço só em ação `abrir`: https ou rota interna (começa com uma barra, não com duas). */
 export function enderecoPermitido(a: string): boolean {
+  // tab, CR e LF o navegador remove ao ler a URL (/\t/x.com viraria //x.com): nenhum controle nem espaço
+  if (/[\u0000-\u0020\u007f]/.test(a)) return false
+  // segredo no endereço (chave longa, JWT, token em texto) não pode ficar gravado
+  if (redige(a) !== a || /[A-Za-z0-9_-]{32,}/.test(a) || /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\./.test(a))
+    return false
   if (a.startsWith('/')) return !a.startsWith('//') && !a.includes('\\')
   try {
     const u = new URL(a)
@@ -93,7 +98,7 @@ function botoes(v: unknown, novoId: () => string): BotaoCartao[] | string {
     if (acao === 'abrir' && (!alvo || !enderecoPermitido(alvo))) return 'endereço não permitido'
     if (acao === 'ver_na_tela' && (!alvo || !alvo.startsWith('/') || !enderecoPermitido(alvo)))
       return 'rota interna inválida'
-    if (acao === 'aprovar' && !alvo) return 'aprovação sem alvo'
+    if (acao === 'aprovar' && (!alvo || !/^[\w-]{1,64}$/.test(alvo))) return 'aprovação sem alvo'
     saida.push({ acaoId: novoId(), rotulo, acao, ...(alvo ? { alvo } : {}) })
   }
   return saida
