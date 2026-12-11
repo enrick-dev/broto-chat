@@ -55,6 +55,9 @@ import {
   gerenciaAgente,
   HABILIDADES_PRONTAS,
   type Id,
+  INICIADORES,
+  INICIADORES_SEM_OLHAR,
+  type IniciadorEvento,
   inicioDoMes,
   instrucaoDosPassos,
   limiteDe,
@@ -4598,11 +4601,21 @@ export function criaApp(d: Dependencias) {
     const num = (k: string) => (q(k) ? Number(q(k)) || undefined : undefined)
     const limite = Math.min(2000, num('limite') ?? 300)
     const noEscopo = eventoNoEscopo(c)
+    const ini = q('iniciador')
+    let iniciadores: IniciadorEvento[] | undefined
+    if (ini === 'sem_ninguem_olhando') iniciadores = [...INICIADORES_SEM_OLHAR]
+    else if (ini) {
+      const lista = ini.split(',')
+      if (!lista.every((i) => INICIADORES.includes(i as IniciadorEvento)))
+        throw new ErroPedido(400, 'Iniciador inválido.')
+      iniciadores = lista as IniciadorEvento[]
+    }
     // lê mais do que mostra: no escopo restrito, parte dos eventos fica de fora
     const lidos = db.eventos(c.get('workspace').id, visao(c).escopo === 'tudo' ? limite : limite * 4, {
       ...(num('desde') ? { desde: num('desde') } : {}),
       ...(num('ate') ? { ate: num('ate') } : {}),
       ...(q('ator') ? { atorId: q('ator') } : {}),
+      ...(iniciadores ? { iniciadores } : {}),
     })
     return c.json(lidos.filter(noEscopo).slice(0, limite))
   })

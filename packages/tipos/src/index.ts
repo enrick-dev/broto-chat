@@ -819,12 +819,33 @@ export interface ContaIa {
   removidaEm: number | null
 }
 
+/**
+ * O que iniciou a ação do rastro (#317). Só o servidor preenche; o modelo nunca define.
+ * `nao_registrado` são os eventos de antes da coluna: nunca se afirma o que não se sabe.
+ */
+export const INICIADORES = [
+  'pessoa',
+  'rotina',
+  'passagem',
+  'meta',
+  'memoria',
+  'sistema',
+  'nao_registrado',
+] as const
+export type IniciadorEvento = (typeof INICIADORES)[number]
+
+/** Iniciadores em que ninguém estava olhando na hora ("o que rodou em meu nome enquanto eu estava fora"). */
+export const INICIADORES_SEM_OLHAR: readonly IniciadorEvento[] = ['rotina', 'passagem', 'meta', 'memoria']
+
 export interface Evento {
   id: Id
   workspaceId: Id
   tipo: string
   atorTipo: 'pessoa' | 'agente' | 'sistema'
   atorId: Id | null
+  iniciador: IniciadorEvento
+  /** quem ou o que iniciou: a pessoa, a rotina, a delegação ou o agente da memória */
+  iniciadorId: Id | null
   resumo: string
   dados: Record<string, unknown>
   criadoEm: number
