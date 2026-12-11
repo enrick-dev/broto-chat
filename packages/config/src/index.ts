@@ -58,6 +58,12 @@ export const esquema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  /** nível mínimo dos logs do servidor */
+  LOG_NIVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  /** formato dos logs: json (uma linha por evento, para servidor) ou texto */
+  LOG_FORMATO: z.enum(['json', 'texto']).default('texto'),
+  /** token que abre GET /api/metricas (mínimo 32 caracteres). Sem ele, as métricas ficam fechadas */
+  METRICAS_TOKEN: z.string().min(32, 'precisa de pelo menos 32 caracteres').optional(),
   /** falhas por IP (ou por e-mail) na janela antes de responder 429 */
   LIMITE_TENTATIVAS: z.coerce.number().int().positive().default(10),
   /** janela do limite de tentativas, em segundos */
