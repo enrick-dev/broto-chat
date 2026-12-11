@@ -885,6 +885,15 @@ kbd {
   font-size: 20px;
   font-weight: 650;
 }
+.entrar-local {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.entrar-local .botao {
+  width: 100%;
+  justify-content: center;
+}
 
 /* ---- início */
 .pedido {
