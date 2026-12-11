@@ -301,6 +301,9 @@ export interface Agente {
 
 export type TipoConversa = 'canal' | 'direta'
 
+/** Como um agente responde num canal: só quando chamado com @, a toda mensagem, ou nunca. */
+export type ModoResposta = 'chamado' | 'sempre' | 'nunca'
+
 export interface Conversa {
   id: Id
   workspaceId: Id
@@ -311,6 +314,10 @@ export interface Conversa {
   agenteId: Id | null
   /** exceções de permissão neste canal (por cargo, pessoa ou todos) */
   permissoes?: ExcecaoCanal[]
+  /** canal arquivado: sai da lista e não recebe mensagens, mas volta ao desarquivar */
+  arquivada?: boolean
+  /** modo de resposta por agente (agenteId); sem entrada vale 'chamado' */
+  respostas?: Record<Id, ModoResposta>
   criadoEm: number
   naoLidas?: number
   ultimaEm?: number
