@@ -73,6 +73,8 @@ atualização do app e o `instalar.sh` conferem.
 
 ### Smoke test do binário
 
+O `empacota.ts` já roda este teste sozinho quando o binário gerado roda na máquina do build (mesmo sistema e arquitetura); se falhar, o empacotamento para.
+
 Antes de dar um zip ou binário como bom, suba o servidor compilado e confira:
 
 ```sh
