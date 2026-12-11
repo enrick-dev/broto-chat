@@ -755,25 +755,13 @@ body {
   gap: 8px;
 }
 .msg-minha .bolha {
-  background: var(--principal);
-  color: var(--sobre-principal);
+  background: var(--acento);
+  color: var(--sobre-acento);
 }
 .msg-minha .bolha a,
 .msg-minha .bolha .mencao {
   color: inherit;
   text-decoration: underline;
-}
-.msg-minha .bolha code {
-  background: color-mix(in srgb, var(--sobre-principal) 12%, transparent);
-}
-.msg-minha .bolha pre.codigo {
-  color: var(--texto);
-}
-.msg-minha .bolha pre code {
-  background: none;
-}
-.msg-minha .bolha .mencao {
-  background: color-mix(in srgb, var(--sobre-principal) 12%, transparent);
 }
 .bolha .texto p + p,
 .bolha .texto p + ul,

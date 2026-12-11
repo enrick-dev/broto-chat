@@ -1,21 +1,22 @@
 /**
- * Tokens do broto.chat (system design, seção Cores). Papel quente (marrom escuro e creme) faz quase tudo: a moldura
- * mais escura em volta, o cartão do conteúdo e as bolhas por cima. O azul (acento) é só foco, seleção e link; a mensagem da pessoa usa principal; o ouro é do Broto e do que precisa de você.
+ * Tokens do broto.chat (system design, seção Cores). Grafite neutro faz quase tudo: a moldura
+ * mais escura em volta, o cartão do conteúdo e as bolhas por cima. O azul (acento) é o que você
+ * escreve e escolhe; o ouro é do Broto e do que precisa de você.
  */
 export const escuro = {
-  moldura: '#12100d',
-  fundo: '#1b1915',
-  superficie: '#23201b',
-  elevada: '#2c2823',
-  bolha: '#28251f',
-  linha: '#35312a',
-  texto: '#f4efe6',
-  textoSuave: '#a39b8c',
-  textoFraco: '#9a9285',
-  principal: '#f4efe6',
-  sobrePrincipal: '#12100d',
-  acento: '#5b9bff',
-  sobreAcento: '#0f1115',
+  moldura: '#0e0e0e',
+  fundo: '#1a1a1a',
+  superficie: '#222222',
+  elevada: '#2a2a2a',
+  bolha: '#262626',
+  linha: '#2d2d2d',
+  texto: '#f5f5f5',
+  textoSuave: '#9b9b9b',
+  textoFraco: '#858585',
+  principal: '#f2f2f2',
+  sobrePrincipal: '#141414',
+  acento: '#2a6ae0',
+  sobreAcento: '#ffffff',
   atencao: '#f2c94c',
   aoVivo: '#4a95ff',
   pronto: '#34c77b',
@@ -26,26 +27,26 @@ export const escuro = {
 } as const
 
 export const claro = {
-  moldura: '#ece6d9',
-  fundo: '#faf6ee',
-  superficie: '#f3eee3',
-  elevada: '#ebe5d7',
-  bolha: '#efe9dc',
-  linha: '#ddd5c4',
-  texto: '#1d1a15',
-  textoSuave: '#675f50',
-  textoFraco: '#6b6357',
-  principal: '#1d1a15',
-  sobrePrincipal: '#faf6ee',
-  acento: '#1a5fcf',
+  moldura: '#ececec',
+  fundo: '#ffffff',
+  superficie: '#f5f5f5',
+  elevada: '#ececec',
+  bolha: '#f1f1f1',
+  linha: '#e3e3e3',
+  texto: '#141414',
+  textoSuave: '#666666',
+  textoFraco: '#767676',
+  principal: '#141414',
+  sobrePrincipal: '#ffffff',
+  acento: '#1f6fe5',
   sobreAcento: '#ffffff',
-  atencao: '#8b5d00',
-  aoVivo: '#1b62cb',
-  pronto: '#1c744c',
-  risco: '#a44e0e',
-  erro: '#b93633',
-  ia: '#6b4ed3',
-  agendado: '#0d6f8a',
+  atencao: '#9a6700',
+  aoVivo: '#1f6fe5',
+  pronto: '#1d7a50',
+  risco: '#b5560f',
+  erro: '#c93b37',
+  ia: '#6d4fd6',
+  agendado: '#0e7490',
 } as const
 
 /** cor do mascote e do logo, igual nos dois temas */
