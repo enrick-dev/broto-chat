@@ -48,7 +48,11 @@ test('somente local: padrão falso, valida provedor e reserva, duplica e deixa r
     return { status: r.status, dados }
   }
   const ws = (
-    await u('POST', '/api/conta/cadastro', { nome: 'Loc', email: 'loc@local.test', senha: 'senha-bem-longa-1' })
+    await u('POST', '/api/conta/cadastro', {
+      nome: 'Loc',
+      email: 'loc@local.test',
+      senha: 'senha-bem-longa-1',
+    })
   ).dados.workspaces[0].id
   const base = `/api/w/${ws}/agentes`
 
@@ -56,7 +60,12 @@ test('somente local: padrão falso, valida provedor e reserva, duplica e deixa r
   expect(comum.status).toBe(201)
   expect(comum.dados.agente.somenteLocal).toBe(false)
 
-  const nuvem = await u('POST', base, { nome: 'Nuvem', provedor: 'anthropic', modelo: 'x', somenteLocal: true })
+  const nuvem = await u('POST', base, {
+    nome: 'Nuvem',
+    provedor: 'anthropic',
+    modelo: 'x',
+    somenteLocal: true,
+  })
   expect(nuvem.status).toBe(400)
 
   const local = await u('POST', base, {
@@ -72,7 +81,10 @@ test('somente local: padrão falso, valida provedor e reserva, duplica e deixa r
     reserva: { provedor: 'openai', modelo: 'gpt' },
   })
   expect(reservaNuvem.status).toBe(400)
-  const paraNuvem = await u('PATCH', `${base}/${local.dados.agente.id}`, { provedor: 'anthropic', modelo: 'x' })
+  const paraNuvem = await u('PATCH', `${base}/${local.dados.agente.id}`, {
+    provedor: 'anthropic',
+    modelo: 'x',
+  })
   expect(paraNuvem.status).toBe(400)
   expect(banco.agente(local.dados.agente.id)?.provedor).toBe('ollama')
 
