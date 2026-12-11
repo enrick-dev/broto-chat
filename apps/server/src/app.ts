@@ -1738,6 +1738,72 @@ export function criaApp(d: Dependencias) {
     return c.json(caixaDe(ws, p))
   })
 
+  // ---- resumo de volta (#293): só leitura da Caixa; guarda visita e dispensa por dispositivo
+
+  const dispositivoDe = z.string().regex(/^[\w-]{8,64}$/)
+  const mascaraEmails = (t: string) =>
+    t.replace(/([^\s@<>()]{1})[^\s@<>()]*@([^\s@<>()]+)/g, (_m, a: string, d: string) => `${a}***@${d}`)
+
+  const resumoDe = (ws: Workspace, p: { id: string; nome: string }, dispositivo: string) => {
+    const v = db.visita(ws.id, p.id, dispositivo)
+    const agora = Date.now()
+    const vazio = {
+      mostrar: false as const,
+      fora: 0,
+      grupos: { esperando: [], falhou: [], feito: [] },
+      total: 0,
+    }
+    // primeira vez neste dispositivo: não há "fora" para resumir
+    if (!v || v.ultimaVisita === 0 || agora - v.ultimaVisita < 30 * 60_000) return vazio
+    const desde = Math.max(v.ultimaVisita, v.dispensadoEm)
+    const itens = caixaDe(ws, p).itens.filter((i) => i.em > desde)
+    const corta = (i: (typeof itens)[number]) => ({
+      chave: i.chave,
+      tipo: i.tipo,
+      titulo: mascaraEmails(i.titulo).slice(0, 120),
+      autor: mascaraEmails(i.autor).slice(0, 60),
+      em: i.em,
+    })
+    const grupos = {
+      esperando: itens.filter((i) => i.pendente).map(corta),
+      falhou: itens.filter((i) => !i.pendente && i.tipo === 'falha').map(corta),
+      feito: itens.filter((i) => !i.pendente && i.tipo !== 'falha').map(corta),
+    }
+    const total = itens.length
+    return { mostrar: total > 0, fora: agora - v.ultimaVisita, grupos, total }
+  }
+
+  w.get('/resumo', (c) => {
+    const d = dispositivoDe.safeParse(c.req.query('dispositivo'))
+    if (!d.success) throw new ErroPedido(400, 'Dispositivo inválido.')
+    return c.json(resumoDe(c.get('workspace'), c.get('pessoa'), d.data))
+  })
+
+  w.post('/resumo/visita', async (c) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
+    const b = await corpo(c, z.object({ dispositivo: dispositivoDe }))
+    db.marcaVisita(ws.id, p.id, b.dispositivo, { ultimaVisita: Date.now() })
+    return c.json({ ok: true })
+  })
+
+  w.post('/resumo/dispensa', async (c) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
+    const b = await corpo(c, z.object({ dispositivo: dispositivoDe }))
+    const agora = Date.now()
+    db.marcaVisita(ws.id, p.id, b.dispositivo, { ultimaVisita: agora, dispensadoEm: agora })
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'resumo.dispensado',
+      atorTipo: 'pessoa',
+      atorId: p.id,
+      resumo: 'Dispensou o resumo de volta',
+      dados: {},
+    })
+    return c.json({ ok: true })
+  })
+
   // ---- agentes
 
   w.get('/agentes', (c) =>
