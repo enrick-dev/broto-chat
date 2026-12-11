@@ -33,3 +33,14 @@ antes de ações perigosas e trabalhe sozinho em horários marcados.
 Trocar de modelo é mudar um campo do agente. O modo demonstração deixa o produto inteiro
 navegável sem chave nenhuma. O `docker-compose.yml` passa a subir só o app com um volume de dados;
 o adaptador Postgres do ADR 0004 continua futuro.
+
+## Limites de `rodar_comando` (#226)
+
+Todo comando roda num grupo de processos próprio, com limite de tempo e de saída (teto na máquina e
+na config). Ao estourar um limite ou ao cancelar, o grupo inteiro leva SIGKILL. Limites conhecidos:
+
+- Se o servidor morrer no meio de um comando, o grupo de processos fica órfão e segue rodando até
+  terminar. Não há recolhimento na subida seguinte.
+- No Windows só o processo pai leva kill; os filhos podem sobreviver.
+- No corte por saída (256 KB), um segredo partido no limite pode escapar da máscara e vazar só um
+  prefixo. Risco baixo, aceito.
