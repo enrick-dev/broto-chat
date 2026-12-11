@@ -21,6 +21,10 @@ export function Modal({
   largura?: 'estreito' | 'medio' | 'largo'
 }) {
   const caixa = useRef<HTMLDialogElement>(null)
+  // `fecha` costuma chegar como função nova a cada render; guardada em ref, o efeito roda só ao abrir
+  // e o foco não volta ao primeiro campo enquanto a pessoa digita.
+  const fechaRef = useRef(fecha)
+  fechaRef.current = fecha
   useEffect(() => {
     const antes = document.activeElement as HTMLElement | null
     const primeiro = caixa.current?.querySelector<HTMLElement>(
@@ -30,18 +34,41 @@ export function Modal({
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || document.querySelector('.balao')) return
       e.stopPropagation()
-      fecha()
+      fechaRef.current()
+    }
+    // Tab fica dentro da janela: do último volta ao primeiro e vice-versa.
+    const prende = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !caixa.current) return
+      const foc = [
+        ...caixa.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        ),
+      ]
+      const primeiro = foc[0]
+      const ultimo = foc[foc.length - 1]
+      if (!primeiro || !ultimo) return
+      const ativo = document.activeElement
+      const fora = !caixa.current.contains(ativo)
+      if (e.shiftKey && (ativo === primeiro || fora)) {
+        e.preventDefault()
+        ultimo.focus()
+      } else if (!e.shiftKey && (ativo === ultimo || fora)) {
+        e.preventDefault()
+        primeiro.focus()
+      }
     }
     window.addEventListener('keydown', esc)
+    window.addEventListener('keydown', prende)
     return () => {
       window.removeEventListener('keydown', esc)
+      window.removeEventListener('keydown', prende)
       antes?.focus?.()
     }
-  }, [fecha])
+  }, [])
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: clicar fora fecha; o teclado fecha com Esc
     <div className="fundo-modal" onMouseDown={(e) => e.target === e.currentTarget && fecha()}>
-      <dialog open ref={caixa} className={`modal modal-${largura}`} aria-label={titulo}>
+      <dialog open ref={caixa} className={`modal modal-${largura}`} aria-label={titulo} aria-modal="true">
         <header className="modal-topo">
           <div>
             <h2>{titulo}</h2>

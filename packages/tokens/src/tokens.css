@@ -1,19 +1,19 @@
 /* Tokens do broto.chat como variáveis CSS. Fonte da verdade: src/index.ts (um teste confere). */
 :root,
 [data-tema="escuro"] {
-  --moldura: #0e0e0e;
-  --fundo: #1a1a1a;
-  --superficie: #222222;
-  --elevada: #2a2a2a;
-  --bolha: #262626;
-  --linha: #2d2d2d;
-  --texto: #f5f5f5;
-  --texto-suave: #9b9b9b;
-  --texto-fraco: #6b6b6b;
-  --principal: #f2f2f2;
-  --sobre-principal: #141414;
-  --acento: #2f7bf6;
-  --sobre-acento: #ffffff;
+  --moldura: #12100d;
+  --fundo: #1b1915;
+  --superficie: #23201b;
+  --elevada: #2c2823;
+  --bolha: #28251f;
+  --linha: #35312a;
+  --texto: #f4efe6;
+  --texto-suave: #a39b8c;
+  --texto-fraco: #9a9285;
+  --principal: #f4efe6;
+  --sobre-principal: #12100d;
+  --acento: #5b9bff;
+  --sobre-acento: #0f1115;
   --atencao: #f2c94c;
   --ao-vivo: #4a95ff;
   --pronto: #34c77b;
@@ -25,18 +25,18 @@
 }
 
 [data-tema="claro"] {
-  --moldura: #ececec;
-  --fundo: #ffffff;
-  --superficie: #f5f5f5;
-  --elevada: #ececec;
-  --bolha: #f1f1f1;
-  --linha: #e3e3e3;
-  --texto: #141414;
-  --texto-suave: #666666;
-  --texto-fraco: #9a9a9a;
-  --principal: #141414;
-  --sobre-principal: #ffffff;
-  --acento: #1f6fe5;
+  --moldura: #ece6d9;
+  --fundo: #faf6ee;
+  --superficie: #f3eee3;
+  --elevada: #ebe5d7;
+  --bolha: #efe9dc;
+  --linha: #ddd5c4;
+  --texto: #1d1a15;
+  --texto-suave: #675f50;
+  --texto-fraco: #6b6357;
+  --principal: #1d1a15;
+  --sobre-principal: #faf6ee;
+  --acento: #1a5fcf;
   --sobre-acento: #ffffff;
   --atencao: #9a6700;
   --ao-vivo: #1f6fe5;
@@ -50,18 +50,18 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-tema]) {
-    --moldura: #ececec;
-    --fundo: #ffffff;
-    --superficie: #f5f5f5;
-    --elevada: #ececec;
-    --bolha: #f1f1f1;
-    --linha: #e3e3e3;
-    --texto: #141414;
-    --texto-suave: #666666;
-    --texto-fraco: #9a9a9a;
-    --principal: #141414;
-    --sobre-principal: #ffffff;
-    --acento: #1f6fe5;
+    --moldura: #ece6d9;
+    --fundo: #faf6ee;
+    --superficie: #f3eee3;
+    --elevada: #ebe5d7;
+    --bolha: #efe9dc;
+    --linha: #ddd5c4;
+    --texto: #1d1a15;
+    --texto-suave: #675f50;
+    --texto-fraco: #6b6357;
+    --principal: #1d1a15;
+    --sobre-principal: #faf6ee;
+    --acento: #1a5fcf;
     --sobre-acento: #ffffff;
     --atencao: #9a6700;
     --ao-vivo: #1f6fe5;

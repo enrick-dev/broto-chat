@@ -755,13 +755,25 @@ body {
   gap: 8px;
 }
 .msg-minha .bolha {
-  background: var(--acento);
-  color: var(--sobre-acento);
+  background: var(--principal);
+  color: var(--sobre-principal);
 }
 .msg-minha .bolha a,
 .msg-minha .bolha .mencao {
   color: inherit;
   text-decoration: underline;
+}
+.msg-minha .bolha code {
+  background: color-mix(in srgb, var(--sobre-principal) 12%, transparent);
+}
+.msg-minha .bolha pre.codigo {
+  color: var(--texto);
+}
+.msg-minha .bolha pre code {
+  background: none;
+}
+.msg-minha .bolha .mencao {
+  background: color-mix(in srgb, var(--sobre-principal) 12%, transparent);
 }
 .bolha .texto p + p,
 .bolha .texto p + ul,
@@ -880,6 +892,79 @@ body {
 .msg-respostas:hover {
   background: color-mix(in srgb, var(--acento) 12%, transparent);
 }
+.cartao-aprovacao {
+  display: grid;
+  gap: 4px;
+  width: min(440px, 100%);
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--texto) 9%, transparent);
+  background: var(--superficie);
+}
+.cartao-aprovacao-topo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cartao-aprovacao-selo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--texto) 15%, transparent);
+  font-size: 12.5px;
+  color: var(--texto);
+}
+.cartao-aprovacao.aprovada .cartao-aprovacao-selo .icone {
+  color: var(--pronto);
+}
+.cartao-aprovacao-titulo {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.cartao-aprovacao-titulo:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.cartao-aprovacao-rastro {
+  display: block;
+  margin: 0;
+}
+.cartao-aprovacao-detalhe {
+  font-size: 12.5px;
+  color: var(--texto-fraco);
+}
+.cartao-aprovacao-detalhe summary {
+  cursor: pointer;
+  width: fit-content;
+  min-height: 24px;
+  border-radius: 4px;
+}
+.cartao-aprovacao-detalhe summary:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+.cartao-aprovacao-detalhe pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--fundo);
+  color: var(--texto);
+  font-family: var(--fonte-codigo);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 64rem) {
+  .cartao-aprovacao-detalhe summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+}
+
 .marca-decisao {
   display: inline-flex;
   align-items: center;
@@ -1190,6 +1275,18 @@ body {
   border-top: 1px solid color-mix(in srgb, var(--texto) 6%, transparent);
   padding-top: 12px;
 }
+.pedido-erro {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 16px 12px;
+  color: var(--texto);
+}
+.pedido-erro .icone {
+  color: var(--erro);
+  flex: none;
+}
 .pedido-aberto-titulo {
   font-weight: 600;
   font-size: 14.5px;
@@ -1242,6 +1339,21 @@ body {
 }
 .pedido-aberto-acoes .botao-fantasma {
   border-radius: 999px;
+}
+/* celular: Aprovar e Recusar ocupam a largura toda, empilhados, com alvo de 44px */
+@media (max-width: 64rem) {
+  .pedido-aberto-acoes {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pedido-aberto-acoes .espaco {
+    display: none;
+  }
+  .pedido-aberto-acoes .botao,
+  .pedido-aberto-acoes .link-botao {
+    min-height: 44px;
+    justify-content: center;
+  }
 }
 
 .campo-mensagem {
@@ -1962,15 +2074,15 @@ button.painel-linha {
 }
 
 /* ---- celular: uma coluna, trilho vira barra embaixo, lista por cima */
-.so-celular {
-  display: none !important;
+.so-celular.so-celular {
+  display: none;
 }
 @media (max-width: 63.99rem) {
-  .so-largo {
-    display: none !important;
+  .so-largo.so-largo {
+    display: none;
   }
-  .so-celular {
-    display: inline-flex !important;
+  .so-celular.so-celular {
+    display: inline-flex;
   }
   .app {
     grid-template-columns: minmax(0, 1fr);
@@ -2261,6 +2373,7 @@ button.painel-linha {
   inset: 0;
 }
 .tela-vnc > div {
+  /* biome-ignore lint/complexity/noImportantStyles: o noVNC põe o fundo em style inline */
   background: transparent !important;
 }
 .tela-aviso {
@@ -4356,6 +4469,17 @@ button.painel-linha {
   width: 100%;
   margin: 0;
   font-size: 13px;
+}
+.aviso-url {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--atencao) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--atencao) 45%, transparent);
 }
 .token-novo code {
   flex: 1;

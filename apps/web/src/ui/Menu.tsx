@@ -2,6 +2,16 @@ import { type ReactNode, useCallback, useRef, useState } from 'react'
 import { Balao, useBalao } from './Escolha'
 import { Icone } from './Icone'
 
+/** Próximo índice do foco no menu: setas dão a volta, Home e End vão às pontas. */
+export function indiceMenu(tecla: string, atual: number, total: number): number | null {
+  if (total <= 0) return null
+  if (tecla === 'Home') return 0
+  if (tecla === 'End') return total - 1
+  if (tecla === 'ArrowDown') return (atual + 1) % total
+  if (tecla === 'ArrowUp') return (atual - 1 + total) % total
+  return null
+}
+
 export interface ItemMenu {
   rotulo: string
   icone?: string
@@ -14,7 +24,7 @@ export interface ItemMenu {
 
 /**
  * Menu de ações ("⋯"): um botão que abre um balão com itens. Setas andam, Enter escolhe,
- * Esc fecha e devolve o foco ao botão.
+ * Esc e Tab fecham e devolvem o foco ao botão.
  */
 export function Menu({
   itens,
@@ -36,10 +46,11 @@ export function Menu({
   const { balao, pos } = useBalao(aberto, fecha, botao)
   const validos = itens.filter((i) => !i.desativado)
   if (!itens.length) return null
-  const foca = (passo: number) => {
+  const foca = (tecla: string) => {
     const bts = [...(balao.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
     const i = bts.indexOf(document.activeElement as HTMLButtonElement)
-    bts[(i + passo + bts.length) % bts.length]?.focus()
+    const alvo = indiceMenu(tecla, i, bts.length)
+    if (alvo !== null) bts[alvo]?.focus()
   }
   return (
     <>
@@ -54,7 +65,9 @@ export function Menu({
         onClick={(e) => {
           e.stopPropagation()
           setAberto((v) => !v)
-          requestAnimationFrame(() => balao.current?.querySelector<HTMLButtonElement>('button')?.focus())
+          requestAnimationFrame(() =>
+            balao.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus(),
+          )
         }}
       >
         {gatilho ?? <Icone nome={icone} tamanho={16} />}
@@ -64,8 +77,13 @@ export function Menu({
           role="menu"
           tabIndex={-1}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') foca(1)
-            else if (e.key === 'ArrowUp') foca(-1)
+            if (e.key === 'Tab') {
+              // devolve o foco ao botão e deixa o Tab seguir dali (sem preventDefault)
+              fecha()
+              botao.current?.focus()
+              return
+            }
+            if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) foca(e.key)
             else if (e.key === 'Escape') {
               fecha()
               botao.current?.focus()

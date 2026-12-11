@@ -71,6 +71,19 @@ O servidor e a máquina vão compilados (`bun build --compile`): o computador n�
 Uma tag `v<versão>` roda o workflow `lançamento`, que publica tudo isso com o `SHA256SUMS` que a
 atualização do app e o `instalar.sh` conferem.
 
+### Smoke test do binário
+
+O `empacota.ts` já roda este teste sozinho quando o binário gerado roda na máquina do build (mesmo sistema e arquitetura); se falhar, o empacotamento para.
+
+Antes de dar um zip ou binário como bom, suba o servidor compilado e confira:
+
+```sh
+bun run smoke:release build/servidor/broto-servidor   # caminho do binário do servidor
+```
+
+Ele usa dados temporários e falha se `/api/health` não responder, se faltar o campo `publico`, se a
+versão for `dev`, se `/api/mcp/ponte` der 404 ou se a agente principal não se chamar Seiva.
+
 ## Desenvolver
 
 ```sh

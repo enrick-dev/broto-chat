@@ -89,6 +89,7 @@ describe('conta, convites e preferências', () => {
     expect(s.dados[0].atual).toBe(true)
     const t = await dona('POST', '/api/conta/tokens', { nome: 'CLI do notebook' })
     expect(t.dados.token).toMatch(/^brt_/)
+    expect(t.dados.urlInsegura).toBe(false)
     const anonimo = navegador()
     const r = await anonimo('GET', `/api/w/${ws}`, undefined, { authorization: `Bearer ${t.dados.token}` })
     expect(r.status).toBe(200)
@@ -179,24 +180,24 @@ describe('conta, convites e preferências', () => {
 
   test('agente pausado não responde; duplicar copia o jeito', async () => {
     const painel = (await dona('GET', `/api/w/${ws}`)).dados
-    const lia = painel.agentes[0]
-    await dona('PATCH', `/api/w/${ws}/agentes/${lia.id}`, { pausado: true, sitesLiberados: ['github.com'] })
-    const conv = painel.conversas.find((c: Json) => c.agenteId === lia.id)
+    const seiva = painel.agentes[0]
+    await dona('PATCH', `/api/w/${ws}/agentes/${seiva.id}`, { pausado: true, sitesLiberados: ['github.com'] })
+    const conv = painel.conversas.find((c: Json) => c.agenteId === seiva.id)
     await dona('POST', `/api/w/${ws}/conversas/${conv.id}/mensagens`, { texto: 'oi' })
     await app.motor.ocioso()
     const ex = (await dona('GET', `/api/w/${ws}/execucoes`)).dados[0]
     expect(ex.estado).toBe('falhou')
     expect(ex.erro).toContain('pausado')
-    const d = await dona('POST', `/api/w/${ws}/agentes/${lia.id}/duplicar`)
-    expect(d.dados.agente.nome).toBe('Lia 2')
+    const d = await dona('POST', `/api/w/${ws}/agentes/${seiva.id}/duplicar`)
+    expect(d.dados.agente.nome).toBe('Seiva 2')
     expect(d.dados.agente.sitesLiberados).toEqual(['github.com'])
     expect(d.dados.agente.pausado).toBe(false)
   })
 
   test('versões das instruções vêm da auditoria', async () => {
-    const lia = (await dona('GET', `/api/w/${ws}`)).dados.agentes[0]
-    await dona('PATCH', `/api/w/${ws}/agentes/${lia.id}`, { instrucoes: 'Seja breve.' })
-    const v = (await dona('GET', `/api/w/${ws}/agentes/${lia.id}/versoes`)).dados
+    const seiva = (await dona('GET', `/api/w/${ws}`)).dados.agentes[0]
+    await dona('PATCH', `/api/w/${ws}/agentes/${seiva.id}`, { instrucoes: 'Seja breve.' })
+    const v = (await dona('GET', `/api/w/${ws}/agentes/${seiva.id}/versoes`)).dados
     expect(v[0].instrucoes).toContain('Ajude no que for preciso')
   })
 
@@ -218,18 +219,18 @@ describe('conta, convites e preferências', () => {
   })
 
   test('cofre: validade, escopo sem sobrescrever e histórico', async () => {
-    const lia = (await dona('GET', `/api/w/${ws}`)).dados.agentes[0]
+    const seiva = (await dona('GET', `/api/w/${ws}`)).dados.agentes[0]
     const it = (
       await dona('POST', `/api/w/${ws}/cofre`, {
         tipo: 'chave',
         nome: 'API_X',
         valor: 'segredo',
-        agentes: [lia.id],
+        agentes: [seiva.id],
       })
     ).dados
     await dona('PATCH', `/api/w/${ws}/cofre/${it.id}`, { expiraEm: Date.now() + 1000 })
     const depois = (await dona('GET', `/api/w/${ws}/cofre`)).dados.find((x: Json) => x.id === it.id)
-    expect(depois.agentes).toEqual([lia.id])
+    expect(depois.agentes).toEqual([seiva.id])
     expect(depois.expiraEm).toBeGreaterThan(0)
     const h = (await dona('GET', `/api/w/${ws}/cofre/${it.id}/historico`)).dados
     expect(h.map((e: Json) => e.tipo)).toEqual(['cofre.alterado', 'cofre.criado'])

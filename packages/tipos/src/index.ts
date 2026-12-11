@@ -290,6 +290,8 @@ export interface Agente {
   pausado: boolean
   /** teto de gasto do mês deste agente em US$; null: sem teto */
   limiteMensal: number | null
+  /** teto de execuções do mês deste agente; null: sem teto */
+  limiteExecucoes: number | null
   /** sites que o navegador do agente pode abrir (domínios); null: qualquer um */
   sitesLiberados: string[] | null
   arquivado: boolean
@@ -479,11 +481,19 @@ export interface Aprovacao {
   motivo: string
   /** "aprovar e liberar sempre" resolve (nenhuma regra de perguntar no caminho) */
   liberavel: boolean
-  estado: 'pendente' | 'aprovada' | 'recusada'
+  estado: 'pendente' | 'aprovada' | 'recusada' | 'expirada'
+  /** quem decidiu; null quando ninguém decidiu (expirada) */
   decididaPor: Id | null
+  /** quando saiu de pendente; em 'expirada', a hora em que expirou */
   decididaEm: number | null
+  /** onde a pessoa decidiu; ausente em pedidos antigos e nos expirados */
+  decididaOnde?: LugarDecisao | null
+  /** hora em que expirou (só em 'expirada') */
+  expiradaEm?: number | null
   criadoEm: number
 }
+
+export type LugarDecisao = 'conversa' | 'caixa' | 'celular'
 
 export type EstadoTarefa = 'a_fazer' | 'fazendo' | 'revisao' | 'feita'
 
@@ -746,6 +756,46 @@ export interface ItemCofre {
   expiraEm: number | null
 }
 
+/** Runtime local de uma conta de IA (ADR 0028). */
+export type RuntimeLocal = 'ollama' | 'lmstudio' | 'outro'
+
+/** Estado de uma conta de IA (ADR 0028). */
+export type EstadoContaIa = 'ativa' | 'limite' | 'invalida' | 'desativada'
+
+/**
+ * Uma conta de IA do workspace (ADR 0028). A credencial fica no cofre de segredos e nunca sai
+ * daqui: a conta só mostra os 4 últimos caracteres.
+ */
+export interface ContaIa {
+  id: Id
+  workspaceId: Id
+  provedor: Provedor
+  /** nome que a pessoa dá (renomeável) */
+  apelido: string
+  /** e-mail ou rótulo da conta no provedor */
+  email: string
+  /** plano informado pela pessoa, nunca presumido */
+  plano: string
+  /** posição na ordem de uso, da primeira (0) em diante */
+  ordem: number
+  estado: EstadoContaIa
+  /** se estado é "limite": até quando */
+  limiteAte: number | null
+  /** 4 últimos caracteres da credencial, para a pessoa reconhecer */
+  ultimos4: string
+  /** conta local (Ollama, LM Studio): rótulo do runtime para a tela */
+  runtime?: RuntimeLocal | ''
+  /** conta local: endereço compatível com OpenAI, ex. http://localhost:11434/v1 */
+  enderecoBase?: string
+  /** conta local: modelo padrão já baixado */
+  modelo?: string
+  criadoPor: Id | null
+  criadoEm: number
+  atualizadoEm: number
+  /** conta removida que ainda pode voltar; null: não foi removida */
+  removidaEm: number | null
+}
+
 export interface Evento {
   id: Id
   workspaceId: Id
@@ -947,7 +997,7 @@ export type Aviso =
   | { tipo: 'delegacao'; delegacao: Delegacao }
   | { tipo: 'tarefa'; tarefa: Tarefa }
   | { tipo: 'rotina'; rotina: Rotina }
-  | { tipo: 'conversa'; conversa: Conversa }
+  | { tipo: 'conversa'; conversa: Conversa; removida?: boolean }
   | { tipo: 'memoria'; memoria: Memoria; removida?: boolean }
   | { tipo: 'habilidade'; habilidade: Habilidade; removida?: boolean }
   | { tipo: 'entrega'; entrega: Entrega }
@@ -956,6 +1006,7 @@ export type Aviso =
   | { tipo: 'maquina'; maquina: Maquina; removida?: boolean }
   | { tipo: 'tela'; tela: EstadoTela }
   | { tipo: 'cofre'; item: ItemCofre; removido?: boolean }
+  | { tipo: 'contas_ia'; workspaceId: Id }
   | { tipo: 'setor'; setor: Setor; removido?: boolean }
   | { tipo: 'cargoTime'; cargo: CargoTime; removido?: boolean }
   | { tipo: 'membros' }
@@ -1121,12 +1172,14 @@ export const HABILIDADES_PRONTAS: Pick<Habilidade, 'nome' | 'titulo' | 'descrica
   },
 ]
 
+export * from './ambiente'
 export * from './autonomia'
 export * from './caixa'
 export * from './cerebro'
 export * from './computador'
 export * from './equipe'
 export * from './gestao'
+export * from './logSeguro'
 export * from './maquina'
 export * from './skill'
 export * from './visibilidade'

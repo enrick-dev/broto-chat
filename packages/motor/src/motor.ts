@@ -11,12 +11,14 @@ import {
   DELEGACAO_ABERTA,
   type Delegacao,
   decide,
+  descreveErro,
   type EventoEntrada,
   type Execucao,
   type Id,
   type Idioma,
   type ItemPlano,
   inicioDoMes,
+  type LugarDecisao,
   leVerificacao,
   limiteDe,
   MAX_BLOQUEIOS,
@@ -24,6 +26,7 @@ import {
   MAX_VOLTAS_TAREFA,
   type Memoria,
   mesmaLembranca,
+  NOME_CAMPO,
   type Ordem,
   type Parte,
   type Passo,
@@ -86,6 +89,7 @@ import {
   type Resultado,
   type Turno,
 } from './historico'
+import { comLimite } from './limite'
 import {
   DOBRA_A_PARTIR,
   depoisDo,
@@ -112,6 +116,10 @@ export interface OpcoesMotor {
   ollamaUrl: string
   claudeBin: string
   openaiBase?: string | undefined
+  /** quanto uma chamada ao provedor pode levar (padrão 30 min; o Claude Code trabalha longo) */
+  tempoProvedorMs?: number
+  /** quanto uma ferramenta pode levar (padrão 10 min) */
+  tempoFerramentaMs?: number
   /** troca o provedor (testes) */
   provedorDe?: (agente: Agente) => Provedor
   /** conexões com apps (MCP); sem elas, só as ferramentas do broto */
@@ -135,6 +143,8 @@ export interface OpcoesMotor {
   workerId?: string
   /** quanto tempo uma execução fica presa a este processo sem renovar (padrão 60 s) */
   leaseMs?: number
+  /** limites dos comandos que o agente roda (padrão: 60 s e 256 KB de saída) */
+  comandos?: { segundos: number; maxSaidaKb: number }
   /** espera antes de consumir mensagens, para juntar as que chegam em sequência (padrão 800 ms) */
   juntaMs?: number
 }
@@ -203,6 +213,7 @@ export class Motor {
     const fim = Date.now() + 30 * 60_000
     while (Date.now() < fim && !sinal?.aborted) {
       const ap = this.db.aprovacao(aprovacaoId)
+      if (ap && ap.estado === 'expirada') return 'expirou'
       if (ap && ap.estado !== 'pendente') return ap.estado
       await new Promise((r) => setTimeout(r, 1000))
     }
@@ -316,7 +327,7 @@ export class Motor {
       this.avisa(e.workspaceId, { tipo: 'execucao', execucao: rodando })
       this.marcaDelegacao(rodando, 'trabalhando')
       this.roda(rodando, ctrl.signal)
-        .catch((erro) => console.error('[motor]', erro))
+        .catch((erro) => console.error('[motor]', descreveErro(erro)))
         .finally(() => {
           this.emCurso.delete(e.id)
           this.fechaEventos(e.id)
@@ -349,8 +360,8 @@ export class Motor {
   }
 
   /** Decide uma aprovação. Quando a execução não espera mais nada, volta para a fila. */
-  decide(aprovacaoId: Id, estado: 'aprovada' | 'recusada', pessoaId: Id) {
-    const ap = this.db.decide(aprovacaoId, estado, pessoaId)
+  decide(aprovacaoId: Id, estado: 'aprovada' | 'recusada', pessoaId: Id, onde?: LugarDecisao) {
+    const ap = this.db.decide(aprovacaoId, estado, pessoaId, onde)
     if (!ap) return null
     this.avisa(ap.workspaceId, { tipo: 'aprovacao', aprovacao: ap })
     this.db.registra({
@@ -395,7 +406,7 @@ export class Motor {
         return openai(base, k)
       }
       case 'ollama':
-        return openai(`${this.o.chave(ws, 'OLLAMA_URL') ?? this.o.ollamaUrl}/v1`)
+        return openai(`${this.o.chave(ws, 'OLLAMA_URL') ?? this.o.ollamaUrl}/v1`, undefined, { local: true })
       case 'claude-code':
         return claudeCode(this.o.claudeBin)
     }
@@ -437,12 +448,64 @@ export class Motor {
     return total
   }
 
+  /** Uso do mês de cada agente do workspace: custo estimado (US$), execuções feitas e os tetos. */
+  usoPorAgente(ws: Workspace) {
+    const linhas = new Map<Id, { gasto: number; execucoes: number }>()
+    const cache = new Map<Id, Agente | null>()
+    for (const e of this.db.execucoesDesde(ws.id, inicioDoMes())) {
+      if (!cache.has(e.agenteId)) cache.set(e.agenteId, this.db.agente(e.agenteId))
+      const a = cache.get(e.agenteId)
+      if (!a) continue
+      const l = linhas.get(a.id) ?? { gasto: 0, execucoes: 0 }
+      l.gasto += custo(a.provedor, a.modelo, e.tokensEntrada, e.tokensSaida, ws.ajustes.precos) ?? 0
+      if (e.estado !== 'na_fila' && e.estado !== 'rodando') l.execucoes++
+      linhas.set(a.id, l)
+    }
+    return this.db.agentes(ws.id).map((a) => ({
+      agenteId: a.id,
+      nome: a.nome,
+      gasto: linhas.get(a.id)?.gasto ?? 0,
+      execucoes: linhas.get(a.id)?.execucoes ?? 0,
+      limiteMensal: a.limiteMensal,
+      limiteExecucoes: a.limiteExecucoes,
+    }))
+  }
+
+  /** Teto de execuções do mês de um agente: avisa aos 80% e barra no teto, com rastro (uma vez por mês). */
+  private bloqueioDeExecucoes(agente: Agente, ws: Workspace): string | null {
+    const lim = agente.limiteExecucoes
+    if (lim === null) return null
+    const feitas = this.usoPorAgente(ws).find((u) => u.agenteId === agente.id)?.execucoes ?? 0
+    const mes = new Date().toISOString().slice(0, 7)
+    const avisaUma = (nivel: string, resumo: string) => {
+      const k = `${ws.id}:agente-exec:${agente.id}:${mes}:${nivel}`
+      if (this.avisosDeLimite.has(k)) return
+      this.avisosDeLimite.add(k)
+      this.db.registra({
+        workspaceId: ws.id,
+        tipo: 'limite.agente',
+        atorTipo: 'sistema',
+        atorId: null,
+        resumo,
+        dados: { agenteId: agente.id, medida: 'execucoes', uso: feitas, limite: lim, nivel },
+      })
+    }
+    if (feitas >= lim) {
+      avisaUma('100', `${agente.nome} chegou a ${lim} execuções neste mês e parou`)
+      return `${agente.nome} chegou ao limite de ${lim} execuções deste mês.`
+    }
+    if (feitas >= lim * 0.8) avisaUma('80', `${agente.nome} já fez ${feitas} de ${lim} execuções deste mês`)
+    return null
+  }
+
   /** Aviso dos 80% e do limite: uma vez por mês e por pessoa. */
   private avisosDeLimite = new Set<string>()
 
   /** Por que este agente não pode trabalhar agora (pausado ou teto de gasto); null: pode. */
   bloqueio(agente: Agente, ws: Workspace, pessoaId: Id | null = null): string | null {
     if (agente.pausado) return `${agente.nome} está pausado. Volte a ligar no perfil dele para continuar.`
+    const naoPode = this.bloqueioDeExecucoes(agente, ws)
+    if (naoPode) return naoPode
     if (agente.limiteMensal !== null && this.gastoDoMes(ws, agente.id) >= agente.limiteMensal)
       return `${agente.nome} chegou ao limite de US$ ${agente.limiteMensal.toFixed(2)} deste mês.`
     if (ws.ajustes.tetoMensal !== null && this.gastoDoMes(ws) >= ws.ajustes.tetoMensal)
@@ -790,6 +853,7 @@ export class Motor {
         : {}),
       ...(this.o.cofre ? { cofre: this.o.cofre } : {}),
       ...(this.o.ganchos ? { ganchos: this.o.ganchos } : {}),
+      ...(this.o.comandos ? { comandos: this.o.comandos } : {}),
     }
     ctx.delega = (p) => this.delega(e, agente, ctx.chamadaId ?? '', p, partes)
     ctx.recebe = (d) => {
@@ -846,7 +910,12 @@ export class Motor {
           : null
       try {
         ctx.chamadaId = c.id
-        const r = await f.executa(ctx, c.argumentos)
+        const r = await comLimite(
+          `A ferramenta ${c.nome}`,
+          this.o.tempoFerramentaMs ?? 10 * 60_000,
+          sinal,
+          (s) => f.executa({ ...ctx, sinal: s }, c.argumentos),
+        )
         if (typeof r !== 'string' && r.aguarda) {
           marcaUltimo('esperando')
           return { chamadaId: c.id, nome: c.nome, conteudo: '', aguarda: r.aguarda }
@@ -947,6 +1016,16 @@ export class Motor {
       let trocou = false
       const trocaParaReserva = (erro: Error) => {
         if (trocou || !agente.reserva) throw erro
+        // ADR 0028: quem roda no local nunca cai para a nuvem, nem por erro nem por limite.
+        // claude-code também conta como nuvem: o programa é local, mas fala com a nuvem
+        if (agente.provedor === 'ollama' && agente.reserva.provedor !== 'ollama') {
+          trocou = true
+          passo(
+            `Bloqueei a troca para a nuvem (${agente.reserva.provedor}): este agente só usa modelo local.`,
+            'falhou',
+          )
+          throw erro
+        }
         trocou = true
         cerebro = { ...agente, provedor: agente.reserva.provedor, modelo: agente.reserva.modelo }
         provedor = this.provedor(cerebro)
@@ -1048,16 +1127,18 @@ export class Motor {
       for (let volta = 0; volta < (this.o.maxVoltas ?? 12); volta++) {
         if (sinal?.aborted) return
         const pedido = () =>
-          provedor.responde({
-            sistema: this.sistema(agente, ws),
-            turnos: aliviaImagens(historico),
-            ferramentas,
-            modelo: cerebro.modelo,
-            esforco: agente.esforco,
-            pasta,
-            ...(ponte ? { ponte } : {}),
-            ...(sinal ? { sinal } : {}),
-          })
+          comLimite('A resposta do provedor', this.o.tempoProvedorMs ?? 30 * 60_000, sinal, (s) =>
+            provedor.responde({
+              sistema: this.sistema(agente, ws),
+              turnos: aliviaImagens(historico),
+              ferramentas,
+              modelo: cerebro.modelo,
+              esforco: agente.esforco,
+              pasta,
+              ...(ponte ? { ponte } : {}),
+              sinal: s,
+            }),
+          )
         let r: Awaited<ReturnType<Provedor['responde']>>
         try {
           r = await pedido()
@@ -1254,7 +1335,7 @@ export class Motor {
         gasta(r.uso)
         v = leVerificacao(r.texto)
       } catch (erro) {
-        console.error('[motor] verificador', erro)
+        console.error('[motor] verificador', descreveErro(erro))
       }
     }
     this.ultimaVerificacao = v
@@ -1291,7 +1372,7 @@ export class Motor {
     if (!calado) this.posta(e, agente, texto.replaceAll(SILENCIO, '').trim(), comPassos)
     this.estado(e.workspaceId, agente.id, 'respondeu')
     this.fechaDelegacao(e, 'concluida', texto)
-    this.talvezResuma(e, agente).catch((erro) => console.error('[motor] resumo', erro))
+    this.talvezResuma(e, agente).catch((erro) => console.error('[motor] resumo', descreveErro(erro)))
     if (e.tarefaId) this.segueTarefa(e, agente, texto)
     if (e.rotinaId) {
       const r = this.db.atualizaRotina(e.rotinaId, { ultimoEstado: 'pronta' })
@@ -1311,7 +1392,7 @@ export class Motor {
     // plano todo feito: antes da pessoa, um avaliador separado confere
     if (!abertos.length && t.plano.length >= 2) {
       this.avaliaTarefa(e, agente, resposta).catch((erro) => {
-        console.error('[motor] avaliação', erro)
+        console.error('[motor] avaliação', descreveErro(erro))
         this.paraRevisao(e.workspaceId, t.id)
       })
       return
@@ -1474,7 +1555,7 @@ export class Motor {
           }
         }
       } catch (erro) {
-        console.error('[motor] curadoria', erro)
+        console.error('[motor] curadoria', descreveErro(erro))
       }
     }
     if (juntadas || removidas)
@@ -1600,7 +1681,31 @@ export class Motor {
   /** Este processo segue vivo: estende o lease do que roda aqui e recupera o de quem morreu. */
   bate(t = agora()) {
     this.db.renovaLeases(this.workerId, [...this.emCurso.keys()], this.leaseMs)
-    if (this.db.recuperaExecucoes(t) > 0) this.enfileira()
+    const caidas = this.db.execucoesSemDono(t)
+    if (this.db.recuperaExecucoes(t) > 0) {
+      for (const e of caidas) this.marcaInterrompida(e)
+      this.enfileira()
+    }
+  }
+
+  /** O processo que rodava esta execução caiu: deixa rastro e um aviso claro na conversa. */
+  private marcaInterrompida(e: Execucao) {
+    const agente = this.db.agente(e.agenteId)
+    this.db.registra({
+      workspaceId: e.workspaceId,
+      tipo: 'execucao.interrompida',
+      atorTipo: 'sistema',
+      atorId: null,
+      resumo: `Execução interrompida por queda do motor${agente ? ` (${agente.nome})` : ''}; volta para a fila`,
+      dados: { execucaoId: e.id, agenteId: e.agenteId },
+    })
+    if (agente)
+      this.posta(
+        e,
+        agente,
+        'O motor foi reiniciado no meio deste trabalho. Retomo de onde parei; o que já foi feito não se repete.',
+        [],
+      )
   }
 
   inicia(intervaloMs: number) {
@@ -1612,7 +1717,7 @@ export class Motor {
       this.verificaPrazos()
       // acorda quem esperava uma nova tentativa e as mensagens que juntavam
       this.enfileira()
-      this.curaMemorias().catch((erro) => console.error('[motor] curadoria', erro))
+      this.curaMemorias().catch((erro) => console.error('[motor] curadoria', descreveErro(erro)))
     }, intervaloMs)
     this.verificaRotinas()
     this.verificaPrazos()
@@ -1794,8 +1899,25 @@ export class Motor {
       const ws = this.db.workspace(ap.workspaceId)
       const min = ws?.ajustes.autonomia.expiraEm
       if (!min || t - ap.criadoEm < min * 60_000) continue
-      this.decide(ap.id, 'recusada', ap.agenteId)
+      this.expira(ap.id, t)
     }
+  }
+
+  /** Ninguém decidiu a tempo: fica 'expirada' (sem botões), e a execução segue como se tivesse sido recusada. */
+  expira(aprovacaoId: Id, t = agora()) {
+    const ap = this.db.expiraAprovacao(aprovacaoId, t)
+    if (!ap) return null
+    this.avisa(ap.workspaceId, { tipo: 'aprovacao', aprovacao: ap })
+    this.db.registra({
+      workspaceId: ap.workspaceId,
+      tipo: 'aprovacao.expirada',
+      atorTipo: 'agente',
+      atorId: ap.agenteId,
+      resumo: `Expirou sem resposta: ${ap.titulo}`,
+      dados: { aprovacaoId: ap.id, execucaoId: ap.execucaoId },
+    })
+    this.retomaSePronta(ap.execucaoId)
+    return ap
   }
 
   encerra() {
@@ -1805,13 +1927,33 @@ export class Motor {
   }
 }
 
-function resumoDe(c: Chamada) {
+/** Um valor em texto para o cartão de aprovação: objetos e listas viram frases, nunca [object Object]. */
+function valorDoResumo(v: unknown, nivel = 0): string {
+  if (v === null || v === undefined || v === '') return '—'
+  if (typeof v === 'boolean') return v ? 'sim' : 'não'
+  if (typeof v === 'string') return v.length > 120 ? `${v.slice(0, 120)}…` : v
+  if (typeof v === 'number') return String(v)
+  if (Array.isArray(v)) return v.length ? v.map((x) => valorDoResumo(x, nivel + 1)).join(', ') : '—'
+  if (typeof v === 'object') {
+    const campos = Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined)
+    if (!campos.length) return '—'
+    const texto = campos.map(([k, x]) => `${NOME_CAMPO[k] ?? k}: ${valorDoResumo(x, nivel + 1)}`).join('; ')
+    return nivel > 0 ? `(${texto})` : texto
+  }
+  return String(v)
+}
+
+export function resumoDe(c: Chamada) {
   const a = c.argumentos
   if (c.nome === 'rodar_comando') return `Comando: ${String(a.comando ?? '')}`
   if (c.nome === 'chamar_api')
-    return `${String(a.metodo ?? 'POST')} ${String(a.url ?? '')}${a.corpo ? ` · corpo: ${String(a.corpo).slice(0, 200)}` : ''}`
+    return `${String(a.metodo ?? 'POST')} ${String(a.url ?? '')}${a.corpo ? ` · corpo: ${valorDoResumo(a.corpo)}` : ''}`
   return Object.entries(a)
-    .map(([k, v]) => `${k}: ${String(v).slice(0, 120)}`)
+    .map(([k, v]) =>
+      k === 'dados' && v && typeof v === 'object' && !Array.isArray(v)
+        ? valorDoResumo(v)
+        : `${NOME_CAMPO[k] ?? k}: ${valorDoResumo(v)}`,
+    )
     .join(' · ')
 }
 

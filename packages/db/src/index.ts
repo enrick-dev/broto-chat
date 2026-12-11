@@ -1,4 +1,5 @@
 import { Database } from 'bun:sqlite'
+import { chmodSync, existsSync } from 'node:fs'
 import {
   ACESSOS_PADRAO,
   type Agente,
@@ -9,6 +10,7 @@ import {
   type CargoTime,
   type ComentarioTarefa,
   type Conexao,
+  type ContaIa,
   type Conversa,
   type Convite,
   type Delegacao,
@@ -16,6 +18,7 @@ import {
   type Entrega,
   type Escopo,
   type EstadoAgente,
+  type EstadoContaIa,
   type EstadoDelegacao,
   type EstadoExecucao,
   type EstadoTarefa,
@@ -30,6 +33,7 @@ import {
   type ItemGestao,
   type ItemPlano,
   LIMITES_PADRAO,
+  type LugarDecisao,
   type Maquina,
   type MembroEquipe,
   type Memoria,
@@ -51,6 +55,7 @@ import {
   type QuemFala,
   type RegistroProgresso,
   type Rotina,
+  type RuntimeLocal,
   type Sessao,
   type Setor,
   SSO_PADRAO,
@@ -149,6 +154,8 @@ const paraAgente = (l: Linha): Agente => ({
   maquinaId: ou(l.maquina_id),
   pausado: Boolean(l.pausado),
   limiteMensal: l.limite_mensal === null || l.limite_mensal === undefined ? null : Number(l.limite_mensal),
+  limiteExecucoes:
+    l.limite_execucoes === null || l.limite_execucoes === undefined ? null : Number(l.limite_execucoes),
   sitesLiberados: json<string[] | null>(l.sites_liberados, null),
   arquivado: Boolean(l.arquivado),
   criadoEm: n(l.criado_em),
@@ -273,6 +280,8 @@ const paraAprovacao = (l: Linha): Aprovacao & { chamadaId: string } => ({
   estado: s(l.estado) as Aprovacao['estado'],
   decididaPor: ou(l.decidida_por),
   decididaEm: ou(l.decidida_em),
+  decididaOnde: l.decidida_onde ? (s(l.decidida_onde) as LugarDecisao) : null,
+  expiradaEm: l.estado === 'expirada' && l.decidida_em != null ? n(l.decidida_em) : null,
   criadoEm: n(l.criado_em),
 })
 
@@ -450,6 +459,26 @@ const paraMaquina = (l: Linha): Maquina => ({
   criadoEm: n(l.criado_em),
 })
 
+const paraContaIa = (l: Linha): ContaIa => ({
+  id: s(l.id),
+  workspaceId: s(l.workspace_id),
+  provedor: s(l.provedor) as ContaIa['provedor'],
+  apelido: s(l.apelido),
+  email: s(l.email),
+  plano: s(l.plano),
+  ordem: n(l.ordem),
+  estado: s(l.estado) as EstadoContaIa,
+  limiteAte: l.limite_ate == null ? null : n(l.limite_ate),
+  ultimos4: s(l.ultimos4),
+  ...(s(l.endereco_base)
+    ? { runtime: s(l.runtime) as RuntimeLocal | '', enderecoBase: s(l.endereco_base), modelo: s(l.modelo) }
+    : {}),
+  criadoPor: l.criado_por == null ? null : s(l.criado_por),
+  criadoEm: n(l.criado_em),
+  atualizadoEm: n(l.atualizado_em),
+  removidaEm: l.removida_em == null ? null : n(l.removida_em),
+})
+
 const paraItemCofre = (l: Linha): ItemCofre => ({
   id: s(l.id),
   workspaceId: s(l.workspace_id),
@@ -488,6 +517,12 @@ export class Banco {
     this.sql = new Database(caminho, { create: true, strict: true })
     this.sql.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
     this.migra()
+    if (caminho !== ':memory:' && !caminho.startsWith('file:')) {
+      // Só o dono lê o banco e seus arquivos auxiliares do WAL (#137).
+      for (const sufixo of ['', '-wal', '-shm']) {
+        if (existsSync(caminho + sufixo)) chmodSync(caminho + sufixo, 0o600)
+      }
+    }
   }
 
   private migra() {
@@ -997,12 +1032,13 @@ export class Banco {
   /** Execuções do mês com quem pediu, para somar o uso por pessoa. */
   execucoesDesde(workspaceId: Id, desde: number) {
     return this.todos(
-      'SELECT agente_id, pessoa_id, tokens_entrada, tokens_saida FROM execucoes WHERE workspace_id = ? AND criado_em >= ?',
+      'SELECT agente_id, pessoa_id, estado, tokens_entrada, tokens_saida FROM execucoes WHERE workspace_id = ? AND criado_em >= ?',
       workspaceId,
       desde,
     ).map((l) => ({
       agenteId: s(l.agente_id),
       pessoaId: ou<Id>(l.pessoa_id),
+      estado: s(l.estado) as EstadoExecucao,
       tokensEntrada: n(l.tokens_entrada),
       tokensSaida: n(l.tokens_saida),
     }))
@@ -1142,6 +1178,7 @@ export class Banco {
       maquinaId: 'maquina_id',
       pausado: 'pausado',
       limiteMensal: 'limite_mensal',
+      limiteExecucoes: 'limite_execucoes',
       sitesLiberados: 'sites_liberados',
       arquivado: 'arquivado',
     }
@@ -1214,6 +1251,13 @@ export class Banco {
       conversaId,
       p.tipo,
       p.id,
+    )
+  }
+
+  /** Os canais do workspace (para conferir nome repetido), sem olhar quem participa. */
+  canais(workspaceId: Id): Conversa[] {
+    return this.todos("SELECT * FROM conversas WHERE workspace_id = ? AND tipo = 'canal'", workspaceId).map(
+      paraConversa,
     )
   }
 
@@ -1708,6 +1752,14 @@ export class Banco {
     )
   }
 
+  /** Execuções rodando cujo lease já venceu (o worker sumiu): as que `recuperaExecucoes` devolve à fila. */
+  execucoesSemDono(t = Date.now()): Execucao[] {
+    return this.todos(
+      `SELECT * FROM execucoes WHERE estado = 'rodando' AND (lease_ate IS NULL OR lease_ate < ?)`,
+      t,
+    ).map(paraExecucao)
+  }
+
   /**
    * Execuções rodando cujo worker sumiu (lease vencido, ou sem lease) voltam para a fila. Seguro
    * com vários workers: quem está vivo renova o lease antes de vencer.
@@ -2121,12 +2173,23 @@ export class Banco {
     )
   }
 
-  decide(id: Id, estado: 'aprovada' | 'recusada', pessoaId: Id) {
+  decide(id: Id, estado: 'aprovada' | 'recusada', pessoaId: Id, onde?: LugarDecisao) {
     const r = this.roda(
-      `UPDATE aprovacoes SET estado = ?, decidida_por = ?, decidida_em = ? WHERE id = ? AND estado = 'pendente'`,
+      `UPDATE aprovacoes SET estado = ?, decidida_por = ?, decidida_em = ?, decidida_onde = ? WHERE id = ? AND estado = 'pendente'`,
       estado,
       pessoaId,
       Date.now(),
+      onde ?? null,
+      id,
+    )
+    return r.changes > 0 ? this.aprovacao(id) : null
+  }
+
+  /** Ninguém decidiu a tempo: sem pessoa, com a hora em que expirou. */
+  expiraAprovacao(id: Id, t = Date.now()) {
+    const r = this.roda(
+      `UPDATE aprovacoes SET estado = 'expirada', decidida_por = NULL, decidida_em = ? WHERE id = ? AND estado = 'pendente'`,
+      t,
       id,
     )
     return r.changes > 0 ? this.aprovacao(id) : null
@@ -2876,6 +2939,134 @@ export class Banco {
 
   apagaItemCofre(id: Id) {
     this.roda('DELETE FROM cofre WHERE id = ?', id)
+  }
+
+  // ---- contas de IA (a credencial mora em `segredos`, nome conta-ia:<id>; aqui só os dados da conta)
+
+  criaContaIa(
+    d: Pick<ContaIa, 'workspaceId' | 'provedor' | 'apelido' | 'email' | 'plano' | 'ultimos4' | 'criadoPor'> &
+      Partial<Pick<ContaIa, 'runtime' | 'enderecoBase' | 'modelo'>>,
+  ): ContaIa {
+    const id = novoId()
+    const agora = Date.now()
+    const ordem = n(
+      this.um(
+        'SELECT COALESCE(MAX(ordem), -1) + 1 AS o FROM contas_ia WHERE workspace_id = ? AND removida_em IS NULL',
+        d.workspaceId,
+      )?.o ?? 0,
+    )
+    this.roda(
+      `INSERT INTO contas_ia (id, workspace_id, provedor, apelido, email, plano, ordem, ultimos4, criado_por, criado_em, atualizado_em, runtime, endereco_base, modelo)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      d.workspaceId,
+      d.provedor,
+      d.apelido.trim(),
+      d.email,
+      d.plano,
+      ordem,
+      d.ultimos4,
+      d.criadoPor,
+      agora,
+      agora,
+      d.runtime ?? '',
+      d.enderecoBase ?? '',
+      d.modelo ?? '',
+    )
+    return this.contaIa(id) as ContaIa
+  }
+
+  contaIa(id: Id): ContaIa | null {
+    const l = this.um('SELECT * FROM contas_ia WHERE id = ?', id)
+    return l ? paraContaIa(l) : null
+  }
+
+  /** As contas em uso, na ordem. As removidas (que ainda podem voltar) ficam de fora. */
+  contasIa(workspaceId: Id): ContaIa[] {
+    return this.todos(
+      'SELECT * FROM contas_ia WHERE workspace_id = ? AND removida_em IS NULL ORDER BY ordem, criado_em',
+      workspaceId,
+    ).map(paraContaIa)
+  }
+
+  atualizaContaIa(
+    id: Id,
+    d: Partial<Pick<ContaIa, 'apelido' | 'email' | 'plano' | 'estado' | 'limiteAte'>>,
+  ): ContaIa | null {
+    const c = this.contaIa(id)
+    if (!c) return null
+    const x = { ...c, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) }
+    this.roda(
+      'UPDATE contas_ia SET apelido = ?, email = ?, plano = ?, estado = ?, limite_ate = ?, atualizado_em = ? WHERE id = ?',
+      x.apelido,
+      x.email,
+      x.plano,
+      x.estado,
+      x.limiteAte,
+      Date.now(),
+      id,
+    )
+    return this.contaIa(id)
+  }
+
+  /** Credencial nova: guarda os últimos 4 e a conta volta a valer (ativa, sem limite). */
+  trocaCredencialContaIa(id: Id, ultimos4: string): ContaIa | null {
+    this.roda(
+      "UPDATE contas_ia SET ultimos4 = ?, estado = 'ativa', limite_ate = NULL, atualizado_em = ? WHERE id = ?",
+      ultimos4,
+      Date.now(),
+      id,
+    )
+    return this.contaIa(id)
+  }
+
+  /** Reordena as contas em uso: `ids` é a ordem nova e tem de trazer todas elas, sem repetir. */
+  reordenaContasIa(workspaceId: Id, ids: Id[]): boolean {
+    const atuais = this.contasIa(workspaceId).map((c) => c.id)
+    if (
+      ids.length !== atuais.length ||
+      new Set(ids).size !== ids.length ||
+      !ids.every((i) => atuais.includes(i))
+    )
+      return false
+    ids.forEach((id, i) => {
+      this.roda('UPDATE contas_ia SET ordem = ?, atualizado_em = ? WHERE id = ?', i, Date.now(), id)
+    })
+    return true
+  }
+
+  /** Remove com volta: some da lista, a credencial só é apagada depois (purgaContasIaRemovidas). */
+  removeContaIa(id: Id) {
+    this.roda('UPDATE contas_ia SET removida_em = ? WHERE id = ?', Date.now(), id)
+  }
+
+  /** Traz de volta, para o fim da ordem. */
+  restauraContaIa(id: Id): ContaIa | null {
+    const c = this.contaIa(id)
+    if (!c) return null
+    const ordem = n(
+      this.um(
+        'SELECT COALESCE(MAX(ordem), -1) + 1 AS o FROM contas_ia WHERE workspace_id = ? AND removida_em IS NULL',
+        c.workspaceId,
+      )?.o ?? 0,
+    )
+    this.roda(
+      'UPDATE contas_ia SET removida_em = NULL, ordem = ?, atualizado_em = ? WHERE id = ?',
+      ordem,
+      Date.now(),
+      id,
+    )
+    return this.contaIa(id)
+  }
+
+  /** Apaga de vez as contas removidas antes de `antesDe`; devolve as apagadas para o servidor limpar o segredo. */
+  purgaContasIaRemovidas(antesDe: number): ContaIa[] {
+    const velhas = this.todos(
+      'SELECT * FROM contas_ia WHERE removida_em IS NOT NULL AND removida_em < ?',
+      antesDe,
+    ).map(paraContaIa)
+    for (const c of velhas) this.roda('DELETE FROM contas_ia WHERE id = ?', c.id)
+    return velhas
   }
 
   // ---- segredos (já chegam cifrados)

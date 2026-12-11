@@ -7,14 +7,15 @@ import type { Aviso } from '@broto/tipos'
 import { descreve, proxima, valida } from './cron'
 import { dentro, ferramenta } from './ferramentas'
 import type { Provedor } from './historico'
-import { Motor } from './motor'
+import { Motor, resumoDe } from './motor'
+import { demo } from './provedores/demo'
 
 const pastas: string[] = []
 afterEach(() => {
   for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
 })
 
-function prepara(provedor?: Provedor) {
+function prepara(provedor?: Provedor, extra: Partial<ConstructorParameters<typeof Motor>[0]> = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'broto-'))
   pastas.push(dataDir)
   const db = new Banco()
@@ -29,6 +30,7 @@ function prepara(provedor?: Provedor) {
     ollamaUrl: 'http://localhost:11434',
     claudeBin: 'claude',
     ...(provedor ? { provedorDe: () => provedor } : {}),
+    ...extra,
   })
   const agente = db.criaAgente(w.id, {
     nome: 'Teo',
@@ -124,6 +126,31 @@ describe('motor', () => {
     await motor.ocioso()
     expect(db.execucao(e.id)?.estado).toBe('pronta')
     expect(db.execucao(e.id)?.passos.some((x) => x.estado === 'falhou')).toBe(true)
+  })
+
+  test('aprovação esquecida expira, sem pessoa, e guarda onde foi decidida', async () => {
+    const { db, motor, pede, p, w } = prepara()
+    const ws = db.workspace(w.id)
+    if (ws)
+      db.atualizaWorkspace(w.id, {
+        ajustes: { ...ws.ajustes, autonomia: { ...ws.ajustes.autonomia, expiraEm: 10 } },
+      })
+    const e = pede('rode `echo um`')
+    await motor.ocioso()
+    const [ap] = db.aprovacoes(w.id, 'pendente')
+    motor.verificaPrazos((ap?.criadoEm ?? 0) + 11 * 60_000)
+    const exp = db.aprovacao(ap?.id ?? '')
+    expect(exp?.estado).toBe('expirada')
+    expect(exp?.decididaPor).toBeNull()
+    expect(exp?.expiradaEm).toBe((ap?.criadoEm ?? 0) + 11 * 60_000)
+    expect(motor.decide(ap?.id ?? '', 'aprovada', p.id)).toBeNull()
+    await motor.ocioso()
+    expect(db.execucao(e.id)?.estado).toBe('pronta')
+
+    pede('rode `echo dois`')
+    await motor.ocioso()
+    const [ap2] = db.aprovacoes(w.id, 'pendente')
+    expect(motor.decide(ap2?.id ?? '', 'aprovada', p.id, 'celular')?.decididaOnde).toBe('celular')
   })
 
   test('o demo olha só o pedido, não a conversa anterior', async () => {
@@ -346,6 +373,32 @@ describe('cron', () => {
     expect(String(await roda('buscar_cerebro', { consulta: 'deploy' }))).toContain('Nada no cérebro')
   })
 
+  test('provedor travado estoura o tempo e o cérebro de reserva responde', async () => {
+    let sinalVisto: AbortSignal | undefined
+    const travado: Provedor = {
+      responde: (p) =>
+        new Promise((_, no) => {
+          sinalVisto = p.sinal
+          p.sinal?.addEventListener('abort', () => no(new Error('abortado')))
+        }),
+    }
+    const { db, motor, agente, conversa, pede } = prepara(undefined, {
+      tempoProvedorMs: 40,
+      provedorDe: (a) => (a.provedor === 'anthropic' ? travado : demo()),
+    })
+    db.atualizaAgente(agente.id, {
+      provedor: 'anthropic',
+      modelo: 'claude-sonnet-5-5',
+      reserva: { provedor: 'demo', modelo: 'demo' },
+    })
+    pede('oi')
+    await motor.ocioso()
+    expect(sinalVisto?.aborted).toBe(true)
+    const ultima = db.mensagens(conversa.id).at(-1)
+    expect(ultima?.partes.some((p) => p.tipo === 'erro')).toBe(false)
+    expect(JSON.stringify(ultima?.partes.find((p) => p.tipo === 'passos'))).toContain('reserva')
+  })
+
   test('cérebro de reserva entra quando o principal falha', async () => {
     const quebrado: Provedor = {
       async responde() {
@@ -378,8 +431,47 @@ describe('cron', () => {
     ).toBe(true)
   })
 
+  test('agente local nunca cai para a nuvem: zero chamadas, nos dois caminhos', async () => {
+    for (const caminho of ['montar', 'executar'] as const) {
+      let chamadasNuvem = 0
+      let provedoresNuvem = 0
+      const nuvem: Provedor = {
+        async responde() {
+          chamadasNuvem++
+          return { texto: 'nuvem', chamadas: [], uso: { entrada: 1, saida: 1 } }
+        },
+      }
+      const { db, motor, agente, conversa, pede } = prepara(undefined, {
+        provedorDe: (a) => {
+          if (a.provedor === 'anthropic') {
+            provedoresNuvem++
+            return nuvem
+          }
+          if (caminho === 'montar') throw new Error('runtime local fora do ar')
+          return {
+            async responde() {
+              throw new Error('runtime local caiu')
+            },
+          }
+        },
+      })
+      db.atualizaAgente(agente.id, {
+        provedor: 'ollama',
+        modelo: 'llama3.2',
+        reserva: { provedor: 'anthropic', modelo: 'claude-sonnet-5-5' },
+      })
+      const exec = pede('oi')
+      await motor.ocioso()
+      expect(chamadasNuvem).toBe(0)
+      expect(provedoresNuvem).toBe(0)
+      const ultima = db.mensagens(conversa.id).at(-1)
+      expect(ultima?.partes.some((p) => p.tipo === 'erro')).toBe(true)
+      expect(JSON.stringify(db.execucao(exec.id)?.passos)).toContain('Bloqueei a troca para a nuvem')
+    }
+  })
+
   test('o agente principal recebe as novidades do time no turno, não no sistema', async () => {
-    // a execução da Lia também roda; guarda todos os pedidos e olha o do agente principal
+    // a execução da Seiva também roda; guarda todos os pedidos e olha o do agente principal
     const sistemas: string[] = []
     const turnos: string[] = []
     const espia: Provedor = {
@@ -391,8 +483,8 @@ describe('cron', () => {
       },
     }
     const { db, w, motor, agente, pede, p } = prepara(espia)
-    const lia = db.criaAgente(w.id, {
-      nome: 'Lia',
+    const seiva = db.criaAgente(w.id, {
+      nome: 'Seiva',
       funcao: '',
       cor: 'ouro',
       instrucoes: '',
@@ -401,7 +493,7 @@ describe('cron', () => {
       responsavelId: p.id,
     })
     db.atualizaWorkspace(w.id, { ajustes: { principalId: agente.id } })
-    db.criaExecucao({ workspaceId: w.id, agenteId: lia.id, pedido: 'x', titulo: 'Fechar custos' })
+    db.criaExecucao({ workspaceId: w.id, agenteId: seiva.id, pedido: 'x', titulo: 'Fechar custos' })
     pede('o que há de novo?')
     await motor.ocioso()
     const sistema = sistemas.find((x) => x.includes('agente principal')) ?? ''
@@ -409,15 +501,15 @@ describe('cron', () => {
     expect(sistema).not.toContain('Fechar custos')
     expect(sistema).not.toMatch(/\d{2}:\d{2}/)
     const turno = turnos.find((x) => x.includes('o que há de novo')) ?? ''
-    expect(turno).toContain('Lia: Fechar custos')
+    expect(turno).toContain('Seiva: Fechar custos')
     expect(turno).toContain('Agora:')
   })
 })
 
 describe('comunicação entre agentes', () => {
-  const comLia = (x: ReturnType<typeof prepara>) =>
+  const comSeiva = (x: ReturnType<typeof prepara>) =>
     x.db.criaAgente(x.w.id, {
-      nome: 'Lia',
+      nome: 'Seiva',
       funcao: 'Braço direito',
       cor: 'ouro',
       instrucoes: '',
@@ -429,34 +521,34 @@ describe('comunicação entre agentes', () => {
 
   test('a resposta volta para quem pediu, que continua de onde parou', async () => {
     const x = prepara()
-    const lia = comLia(x)
-    const e = x.pede('peça à Lia para rode `echo da-lia`')
+    const seiva = comSeiva(x)
+    const e = x.pede('peça à Seiva para rode `echo da-seiva`')
     await x.motor.ocioso()
-    // Lia precisa de ok para o comando: a delegação fica esperando informação
+    // Seiva precisa de ok para o comando: a delegação fica esperando informação
     const [d] = x.db.delegacoesDaOrigem(e.id)
-    expect(d?.paraAgenteId).toBe(lia.id)
+    expect(d?.paraAgenteId).toBe(seiva.id)
     expect(d?.estado).toBe('precisa_info')
     expect(x.db.execucao(e.id)?.estado).toBe('esperando')
     const [ap] = x.db.aprovacoes(x.w.id, 'pendente')
     x.motor.decide(ap?.id ?? '', 'aprovada', x.p.id)
     await x.motor.ocioso()
     expect(x.db.delegacao(d?.id ?? '')?.estado).toBe('concluida')
-    expect(x.db.delegacao(d?.id ?? '')?.resultado).toContain('da-lia')
+    expect(x.db.delegacao(d?.id ?? '')?.resultado).toContain('da-seiva')
     expect(x.db.execucao(e.id)?.estado).toBe('pronta')
     const ultima = x.db.mensagens(x.conversa.id).at(-1)
     expect(ultima?.autorId).toBe(x.agente.id)
-    expect(ultima?.texto).toContain('Resposta de Lia')
+    expect(ultima?.texto).toContain('Resposta de Seiva')
   })
 
   test('ciclo e agente que não existe voltam como erro, sem travar', async () => {
     const x = prepara()
-    comLia(x)
+    comSeiva(x)
     const e = x.pede('peça ao Zeca para olhar o deploy')
     await x.motor.ocioso()
     expect(x.db.execucao(e.id)?.estado).toBe('pronta')
     expect(x.db.mensagens(x.conversa.id).at(-1)?.texto).toContain('não existe agente chamado Zeca')
-    // Lia, a pedido de Teo, tenta pedir de volta ao Teo
-    const e2 = x.pede('peça à Lia para pedir ao Teo que veja os testes')
+    // Seiva, a pedido de Teo, tenta pedir de volta ao Teo
+    const e2 = x.pede('peça à Seiva para pedir ao Teo que veja os testes')
     await x.motor.ocioso()
     const [d] = x.db.delegacoesDaOrigem(e2.id)
     expect(d?.estado).toBe('concluida')
@@ -466,8 +558,8 @@ describe('comunicação entre agentes', () => {
 
   test('prazo vencido: quem pediu segue sabendo que não veio resposta', async () => {
     const x = prepara()
-    comLia(x)
-    const e = x.pede('peça à Lia para rode `echo demora`')
+    comSeiva(x)
+    const e = x.pede('peça à Seiva para rode `echo demora`')
     await x.motor.ocioso()
     const [d] = x.db.delegacoesDaOrigem(e.id)
     x.motor.verificaPrazos((d?.prazoEm ?? 0) + 1)
@@ -480,8 +572,8 @@ describe('comunicação entre agentes', () => {
 
   test('parar quem pediu cancela quem estava trabalhando para ele', async () => {
     const x = prepara()
-    comLia(x)
-    const e = x.pede('peça à Lia para rode `echo x`')
+    comSeiva(x)
+    const e = x.pede('peça à Seiva para rode `echo x`')
     await x.motor.ocioso()
     const [d] = x.db.delegacoesDaOrigem(e.id)
     x.motor.para(e.id)
@@ -649,5 +741,23 @@ describe('memória de conversa', () => {
     expect(primeiro?.texto.split('Conversa recente')[1]).not.toContain('mensagem 2\n')
     expect(primeiro?.texto).toContain('buscar_na_conversa')
     expect(x.db.buscaNaConversa(x.conversa.id, 'prazo estúdio')).toHaveLength(1)
+  })
+})
+
+describe('resumo do cartão de aprovação', () => {
+  test('dados de criar_agente viram campos legíveis, sem [object Object]', () => {
+    const r = resumoDe({
+      id: '1',
+      nome: 'criar_agente',
+      argumentos: {
+        dados: { nome: 'Rita', funcao: 'Suporte', acessos: { gestao: true }, ferramentas: ['a', 'b'] },
+        motivo: 'pedido',
+      },
+    } as never)
+    expect(r).not.toContain('[object Object]')
+    expect(r).toContain('Rita')
+    expect(r).toContain('Suporte')
+    expect(r).toContain('sim')
+    expect(r).toContain('a, b')
   })
 })

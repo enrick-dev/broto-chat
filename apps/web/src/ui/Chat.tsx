@@ -5,6 +5,7 @@ import { useEstado } from '../store'
 import { aprovo, cuidaDe } from '../telas/equipe/comum'
 import { Broto, COR_HEX } from './Broto'
 import { hora, iniciais } from './base'
+import { CartaoAprovacao, lembraPendente } from './CartaoAprovacao'
 import { CartaoDelegacao } from './Delegacao'
 import { CartaoProposta } from './Gestao'
 import { Icone } from './Icone'
@@ -214,19 +215,9 @@ export function Bolha({
         </p>,
       )
     else if (p.tipo === 'aprovacao') {
-      // o pedido pendente fica em cima do campo de mensagem; aqui só a decisão
+      // o pedido pendente fica em cima do campo de mensagem; aqui o cartão da decisão
       const ap = aprovacoes.find((a) => a.id === p.aprovacaoId)
-      if (ap && ap.estado !== 'pendente')
-        fora.push(
-          <p key={i} className={`marca-decisao ${ap.estado}`}>
-            <Icone nome={ap.estado === 'aprovada' ? 'feito' : 'falhou'} tamanho={13} />
-            {ap.ferramenta === 'cofre_pedir'
-              ? ap.estado === 'aprovada'
-                ? `Você guardou no cofre: ${String(ap.argumentos.nome ?? '')}`
-                : `Você recusou: ${ap.titulo}`
-              : `${ap.estado === 'aprovada' ? 'Você permitiu' : 'Você recusou'}: ${ap.titulo}`}
-          </p>,
-        )
+      if (ap && ap.estado !== 'pendente') fora.push(<CartaoAprovacao key={i} ap={ap} />)
     }
   })
   const temBolha = Boolean(m.texto.trim()) || dentro.length > 0
@@ -409,7 +400,7 @@ export function AguardandoRespostas({ ativas }: { ativas: Execucao[] }) {
   )
 }
 
-/** "Lia precisa de você": o pedido de aprovação aberto, com permitir e recusar ali mesmo. */
+/** "Seiva precisa de você": o pedido de aprovação aberto, com permitir e recusar ali mesmo. */
 export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
   const ws = useEstado((e) => e.ws) as string
   const agentes = useEstado((e) => e.painel?.agentes) ?? []
@@ -418,6 +409,9 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
   const [erro, setErro] = useState('')
   const painel = useEstado((e) => e.painel)
   const eu = useEstado((e) => e.conta?.pessoa?.id) ?? ''
+  useEffect(() => {
+    for (const ap of aprovacoes) lembraPendente(ap.id)
+  }, [aprovacoes])
   if (!aprovacoes.length) return null
   const primeira = aprovacoes[0] as Aprovacao
   const decido = (ap: Aprovacao) => {
@@ -435,8 +429,8 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
     setErro('')
     try {
       await api.decide(ws, ap.id, d, sempre)
-    } catch (e) {
-      setErro((e as Error).message)
+    } catch {
+      setErro('Não deu para registrar sua decisão. Tente de novo.')
     } finally {
       setOcupado('')
     }
@@ -484,6 +478,23 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
                   </p>
                 )}
                 <div className="linha pedido-aberto-acoes">
+                  <button
+                    type="button"
+                    className="botao botao-claro botao-p"
+                    disabled={ocupado === ap.id}
+                    onClick={() => decide(ap, 'aprovada')}
+                  >
+                    Aprovar
+                  </button>
+                  <button
+                    type="button"
+                    className="botao botao-fantasma botao-p"
+                    disabled={ocupado === ap.id}
+                    onClick={() => decide(ap, 'recusada')}
+                  >
+                    Recusar
+                  </button>
+                  <span className="espaco" />
                   {ap.liberavel && (
                     <button
                       type="button"
@@ -495,29 +506,16 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
                       Sempre permitir
                     </button>
                   )}
-                  <span className="espaco" />
-                  <button
-                    type="button"
-                    className="botao botao-fantasma botao-p"
-                    disabled={ocupado === ap.id}
-                    onClick={() => decide(ap, 'recusada')}
-                  >
-                    Recusar
-                  </button>
-                  <button
-                    type="button"
-                    className="botao botao-claro botao-p"
-                    disabled={ocupado === ap.id}
-                    onClick={() => decide(ap, 'aprovada')}
-                  >
-                    Permitir
-                  </button>
                 </div>
               </>
             )}
           </div>
         ))}
-      {erro && <p className="erro-texto pequeno">{erro}</p>}
+      {erro && (
+        <p className="erro-texto pequeno pedido-erro" role="alert">
+          <Icone nome="falhou" tamanho={13} /> {erro}
+        </p>
+      )}
     </section>
   )
 }

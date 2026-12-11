@@ -38,7 +38,7 @@ bun install
 bun run dev          # servidor em :3000 e front em :5173; abra http://localhost:5173
 ```
 
-Crie a conta na primeira tela: vem com o canal `#geral` e a agente **Lia**. Sem chave, a Lia roda
+Crie a conta na primeira tela: vem com o canal `#geral` e a agente **Seiva**. Sem chave, a Seiva roda
 em modo demonstração; com `ANTHROPIC_API_KEY` no ambiente (ou um Ollama rodando) ela usa o modelo
 de verdade. As chaves também podem ser cadastradas em **Configurações → Provedores**, cifradas no
 banco.
@@ -51,6 +51,7 @@ O comando `broto` liga tudo num passo só (é o núcleo do futuro app de computa
 
 ```bash
 bun run broto verificar      # o que este computador tem: tela, navegador, Docker
+bun run broto doctor         # diagnostica: dados, servidor no ar, /api/health e ponte MCP
 bun run broto preparar       # instala a tela e o navegador dos agentes (Linux com apt)
 bun run broto iniciar        # liga em http://localhost:3000 e abre no navegador
 bun run broto servico instalar   # liga sozinho com o computador (Linux, systemd)

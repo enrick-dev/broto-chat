@@ -59,11 +59,21 @@ export function useBalao(aberto: boolean, fecha: () => void, ancora: React.RefOb
       if (balao.current?.contains(e.target as Node)) return
       posiciona()
     }
+    // Esc com o foco dentro do balão (ex.: colunas de hora) fecha e devolve o foco ao botão
+    const esc = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || !balao.current?.contains(document.activeElement)) return
+      // o Esc é do balão: sem isto, um Modal por baixo (escuta na window) fecharia junto
+      e.stopPropagation()
+      fecha()
+      ancora.current?.focus()
+    }
     document.addEventListener('pointerdown', fora, true)
+    document.addEventListener('keydown', esc)
     window.addEventListener('scroll', rola, true)
     window.addEventListener('resize', posiciona)
     return () => {
       document.removeEventListener('pointerdown', fora, true)
+      document.removeEventListener('keydown', esc)
       window.removeEventListener('scroll', rola, true)
       window.removeEventListener('resize', posiciona)
     }

@@ -58,14 +58,14 @@ function cena(provedor: Provedor) {
       modelo: 'demo',
       responsavelId: dona.id,
     })
-  const lia = novo('Lia')
+  const seiva = novo('Seiva')
   const teo = novo('Teo')
-  db.atualizaWorkspace(w.id, { ajustes: { principalId: lia.id } })
-  const conversa = motor.direta(w.id, dona.id, lia)
+  db.atualizaWorkspace(w.id, { ajustes: { principalId: seiva.id } })
+  const conversa = motor.direta(w.id, dona.id, seiva)
   const pede = (texto: string, pessoaId = dona.id) => {
     const e = db.criaExecucao({
       workspaceId: w.id,
-      agenteId: lia.id,
+      agenteId: seiva.id,
       conversaId: conversa.id,
       pessoaId,
       pedido: texto,
@@ -73,7 +73,7 @@ function cena(provedor: Provedor) {
     motor.enfileira(e)
     return e
   }
-  return { db, w, dona, lia, teo, motor, conversa, pede }
+  return { db, w, dona, seiva, teo, motor, conversa, pede }
 }
 
 describe('braço direito', () => {
@@ -176,6 +176,48 @@ describe('braço direito', () => {
     expect(db.mudancas(w.id)).toHaveLength(0)
     // a segunda proposta tinha um cron inválido: nada foi criado e o erro voltou ao agente
     expect(db.propostas(w.id)).toHaveLength(1)
+  })
+
+  test('propor_time monta setor e agentes numa proposta só; aplicar põe cada um no setor novo', async () => {
+    const prov = roteiro([chama('propor_time', { modelo: 'marketing' }), fala('ok')])
+    const { db, w, dona, pede, motor } = cena(prov)
+    pede('monte um time de marketing')
+    await motor.ocioso()
+    const [p] = db.propostas(w.id, 'aberta')
+    expect(p?.itens.map((i) => i.tipo)).toEqual(['criar_setor', 'criar_agente', 'criar_agente'])
+    // nada muda antes de aplicar
+    expect(db.agentePorNome(w.id, 'Max')).toBeNull()
+    expect(db.setores(w.id)).toHaveLength(0)
+    const ws = db.workspace(w.id) as NonNullable<ReturnType<typeof db.workspace>>
+    for (const item of p?.itens ?? [])
+      aplicaItem(db, ws, item, { tipo: 'pessoa', id: dona.id, emNomeDe: dona.id }, () => {})
+    const setor = db.setores(w.id).find((s) => s.nome === 'Marketing')
+    expect(setor).toBeTruthy()
+    expect(db.agentePorNome(w.id, 'Max')?.setorId).toBe(setor?.id)
+    expect(db.agentePorNome(w.id, 'Rui')?.setorId).toBe(setor?.id)
+  })
+
+  test('propor_time deixa de fora quem já existe e recusa modelo desconhecido', async () => {
+    const prov = roteiro([
+      chama('propor_time', { modelo: 'circo' }),
+      chama('propor_time', { modelo: 'desenvolvimento' }),
+      fala('ok'),
+    ])
+    const { db, w, pede, motor } = cena(prov)
+    db.criaAgente(w.id, {
+      nome: 'Paula',
+      funcao: 'PM',
+      cor: 'ouro',
+      instrucoes: '',
+      provedor: 'demo',
+      modelo: 'demo',
+    })
+    pede('monte um time')
+    await motor.ocioso()
+    expect(JSON.stringify(prov.pedidos[1]?.turnos.at(-1))).toContain('modelo: um de')
+    const [p] = db.propostas(w.id, 'aberta')
+    const nomes = p?.itens.map((i) => (i.tipo === 'criar_agente' ? i.dados.nome : i.tipo))
+    expect(nomes).toEqual(['criar_setor', 'Bia'])
   })
 
   test('mandar_fazer cria a tarefa já começada na caixa do outro agente', async () => {
@@ -391,5 +433,112 @@ describe('braço direito: pessoas, cargos, setores, cofre, apps e máquinas', ()
     expect(db.conexao(cx.id)?.estado).toBe('desligada')
     const tipos = db.mudancas(w.id).map((m) => m.alvoTipo)
     expect(tipos).toEqual(['conexao', 'cargo'])
+  })
+})
+
+describe('braço direito: canais', () => {
+  test('criar canal passa pela autonomia, entra todo mundo mais os agentes e desfaz', async () => {
+    const prov = roteiro([
+      chama('gerir_canais', {
+        acao: 'criar',
+        nome: '#Vendas Time',
+        tema: 'Propostas e clientes',
+        entram: ['@Teo'],
+        motivo: 'time de vendas precisa de um lugar',
+      }),
+      fala('criei'),
+    ])
+    const { db, w, dona, teo, pede, motor } = cena(prov)
+    pede('crie um canal para vendas')
+    await motor.ocioso()
+    // gestão do time pede ok no padrão: nada criado antes de aprovar
+    const [ap] = db.aprovacoes(w.id, 'pendente')
+    expect(ap?.motivo).toContain('Gestão do time')
+    expect(db.canais(w.id).some((c) => c.nome === 'vendas-time')).toBe(false)
+    motor.decide(ap?.id as string, 'aprovada', dona.id)
+    await motor.ocioso()
+    const canal = db.canais(w.id).find((c) => c.nome === 'vendas-time')
+    expect(canal?.descricao).toBe('Propostas e clientes')
+    const membros = db.participantes(canal?.id as string)
+    expect(membros).toContainEqual({ tipo: 'pessoa', id: dona.id })
+    expect(membros).toContainEqual({ tipo: 'agente', id: teo.id })
+    const [m] = db.mudancas(w.id)
+    expect(m).toMatchObject({ alvoTipo: 'canal', acao: 'criar', alvoNome: 'vendas-time' })
+    expect(m?.depois.entram).toContain('@Teo')
+    desfaz(db, m?.id as string, dona.id, () => {})
+    expect(db.conversa(canal?.id as string)).toBeNull()
+  })
+
+  test('alterar canal muda nome, tema e membros e desfazer volta tudo', () => {
+    const { db, w, dona, teo } = cena(roteiro([]))
+    const ws = db.workspace(w.id) as NonNullable<ReturnType<typeof db.workspace>>
+    const c = db.criaConversa(w.id, 'canal', 'geral', [{ tipo: 'pessoa', id: dona.id }], {
+      descricao: 'Tudo',
+    })
+    const autor = { tipo: 'pessoa' as const, id: dona.id, emNomeDe: dona.id }
+    const item = {
+      tipo: 'alterar_canal' as const,
+      conversaId: c.id,
+      alvo: 'geral',
+      dados: { nome: 'avisos', descricao: 'Só avisos', entram: [{ tipo: 'agente' as const, id: teo.id }] },
+    }
+    confereItem(db, ws, item, dona.id)
+    const m = aplicaItem(db, ws, item, autor, () => {})
+    expect(db.conversa(c.id)).toMatchObject({ nome: 'avisos', descricao: 'Só avisos' })
+    expect(db.participantes(c.id)).toContainEqual({ tipo: 'agente', id: teo.id })
+    expect(m.antes).toMatchObject({ nome: 'geral', descricao: 'Tudo' })
+    desfaz(db, m.id, dona.id, () => {})
+    expect(db.conversa(c.id)).toMatchObject({ nome: 'geral', descricao: 'Tudo' })
+    expect(db.participantes(c.id)).not.toContainEqual({ tipo: 'agente', id: teo.id })
+  })
+
+  test('nome repetido e quem não tem permissão no canal são barrados', () => {
+    const { db, w, dona } = cena(roteiro([]))
+    const ws = db.workspace(w.id) as NonNullable<ReturnType<typeof db.workspace>>
+    db.criaConversa(w.id, 'canal', 'geral', [{ tipo: 'pessoa', id: dona.id }])
+    const outro = db.criaConversa(w.id, 'canal', 'dev', [{ tipo: 'pessoa', id: dona.id }])
+    expect(() => confereItem(db, ws, { tipo: 'criar_canal', dados: { nome: 'Geral' } }, dona.id)).toThrow(
+      'já existe o canal',
+    )
+    const caio = db.criaPessoa('caio@a.com', 'Caio', 'x')
+    db.adicionaMembro(w.id, caio.id, 'membro')
+    const apaga = { tipo: 'apagar_canal' as const, conversaId: outro.id, alvo: 'dev' }
+    expect(() => confereItem(db, ws, apaga, caio.id)).toThrow('permissão')
+    // uma exceção do canal dá a quem não tinha o direito de gerenciar
+    db.atualizaConversa(outro.id, { permissoes: [{ alvo: `pessoa:${caio.id}`, gerenciar: 'permitir' }] })
+    expect(() => confereItem(db, ws, apaga, caio.id)).not.toThrow()
+  })
+
+  test('apagar canal nunca é direto: só por proposta, aplicada por uma pessoa, sem volta', async () => {
+    const prov = roteiro([
+      chama('gerir_canais', { acao: 'apagar', canal: 'velho', motivo: 'ninguém usa' }),
+      chama('propor_mudancas', {
+        titulo: 'Limpar canais',
+        porque: 'O #velho não é usado.',
+        itens: [{ tipo: 'apagar_canal', canal: 'velho' }],
+      }),
+      fala('proposto'),
+    ])
+    const { db, w, dona, pede, motor } = cena(prov)
+    const atual = db.workspace(w.id)?.ajustes.autonomia
+    if (atual)
+      db.atualizaWorkspace(w.id, { ajustes: { autonomia: { ...atual, modo: 'autonomo', regras: [] } } })
+    const velho = db.criaConversa(w.id, 'canal', 'velho', [{ tipo: 'pessoa', id: dona.id }])
+    pede('apague o canal velho')
+    await motor.ocioso()
+    expect(JSON.stringify(prov.pedidos[1]?.turnos.at(-1))).toContain('propor_mudancas')
+    expect(db.conversa(velho.id)).not.toBeNull()
+    const [p] = db.propostas(w.id, 'aberta')
+    expect(p?.itens[0]).toMatchObject({ tipo: 'apagar_canal', alvo: 'velho' })
+    const ws = db.workspace(w.id) as NonNullable<ReturnType<typeof db.workspace>>
+    const m = aplicaItem(
+      db,
+      ws,
+      p?.itens[0] as NonNullable<typeof p>['itens'][number],
+      { tipo: 'pessoa', id: dona.id, emNomeDe: dona.id },
+      () => {},
+    )
+    expect(db.conversa(velho.id)).toBeNull()
+    expect(() => desfaz(db, m.id, dona.id, () => {})).toThrow('não volta')
   })
 })

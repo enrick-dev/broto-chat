@@ -8,7 +8,7 @@
  */
 import { timingSafeEqual } from 'node:crypto'
 import type { Banco } from '@broto/db'
-import type { Aviso, Id, MembroEquipe, Pessoa, Setor } from '@broto/tipos'
+import { type Aviso, descreveErro, type Id, type MembroEquipe, type Pessoa, type Setor } from '@broto/tipos'
 import type { Context, Env, Hono } from 'hono'
 import { hashSenha } from './auth'
 import { aleatorio } from './sso'
@@ -177,7 +177,7 @@ export function rotasScim<E extends Env>(d: {
       return await fn(c)
     } catch (e) {
       const x = e instanceof ErroScim ? e : new ErroScim(500, 'Erro interno.')
-      if (!(e instanceof ErroScim)) console.error('[scim]', e)
+      if (!(e instanceof ErroScim)) console.error('[scim]', descreveErro(e))
       return c.json(
         {
           schemas: [ERRO],

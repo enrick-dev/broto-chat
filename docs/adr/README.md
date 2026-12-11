@@ -1,5 +1,7 @@
 # Decisões de arquitetura
 
+> Nota de renome (10/12/2026, #41): o agente principal do produto, antes chamado Lia, passou a se chamar Seiva, para não confundir com a Lia da equipe de desenvolvimento. O histórico abaixo foi mantido como estava.
+
 Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR novo e o antigo ganha "Substituído por".
 
 | # | Decisão |
@@ -30,3 +32,7 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0024](0024-app-de-computador-modos-e-este-computador.md) | App de computador: onde o broto roda, e este computador para os agentes |
 | [0025](0025-conector-mcp-da-pessoa-e-ponte-do-claude-code.md) | Conector MCP da pessoa e ponte do Claude Code |
 | [0026](0026-identidade-visual-propria.md) | Identidade visual própria: papel quente, a pessoa em destaque, acento só para foco |
+| [0027](0027-ponte-mcp-e-conector-da-pessoa-detalhes.md) | Ponte MCP e conector da pessoa: limites, token e riscos (detalha o 0025) |
+| [0028](0028-varias-contas-de-ia-ordem-de-uso-e-failover.md) | Várias contas de IA: ordem de uso, failover e credenciais |
+| [0029](0029-contas-claude-distribuicao-fixar-e-limite.md) | Várias contas Claude: distribuição automática, conta fixa por agente e limite |
+| [0030](0030-limite-de-tentativas-e-cadastro-fechado.md) | Limite de tentativas e cadastro fechado |

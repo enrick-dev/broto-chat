@@ -7,6 +7,7 @@ import {
   type Agente,
   type Aviso,
   achaSecao,
+  ambienteSeguro,
   type CamadasAutonomia,
   type CategoriaAcao,
   categoriaDe,
@@ -28,6 +29,7 @@ import {
   tipoDe,
   type Workspace,
 } from '@broto/tipos'
+import { avisoDeEstouro, LIMITES_COMANDO, rodaComLimites } from './comando'
 import { FERRAMENTAS_GESTAO } from './ferramentasGestao'
 import type { GanchosGestao } from './gestao'
 import type { DefinicaoFerramenta } from './historico'
@@ -49,6 +51,8 @@ export interface Contexto {
   cofre?: (itemId: Id) => Promise<string | null>
   /** a chamada de ferramenta em curso (para ligar uma delegação à resposta que ela espera) */
   chamadaId?: string
+  /** aborta quando a execução para ou a ferramenta estoura o tempo: quem roda processo ou rede deve obedecer */
+  sinal?: AbortSignal
   /** pede trabalho a outro agente, com ciclo de vida e retorno (o motor cuida) */
   delega?: (p: PedidoDelegacao) => Saida
   /** põe um evento na caixa de entrada de um agente (mandar trabalho sem esperar) */
@@ -57,6 +61,8 @@ export interface Contexto {
   direta?: (pessoaId: Id, agente: Agente) => Id
   /** o que a gestão faz fora do banco (e-mail de convite, fechar um app, desligar uma máquina) */
   ganchos?: GanchosGestao
+  /** limites de tempo e de saída dos comandos (padrão seguro quando falta) */
+  comandos?: { segundos: number; maxSaidaKb: number }
 }
 
 export interface PedidoDelegacao {
@@ -192,7 +198,7 @@ export const FERRAMENTAS: Ferramenta[] = [
     grupo: 'comandos',
     nivel: 'escrever',
     descricao:
-      'Roda um comando de terminal (bash) na sua pasta, com limite de 60 segundos. Com segredos, as chaves do cofre entram como variáveis de ambiente (você não vê os valores).',
+      'Roda um comando de terminal (bash) na sua pasta, com limite de tempo (60 s por padrão) e de saída; passou do limite, o comando é encerrado. Com segredos, as chaves do cofre entram como variáveis de ambiente (você não vê os valores).',
     parametros: obj(
       {
         comando: str('o comando'),
@@ -219,31 +225,69 @@ export const FERRAMENTAS: Ferramenta[] = [
       }
       const esconde = (t: string) =>
         Object.values(env).reduce((x, v) => (v.length >= 4 ? x.split(v).join('••••') : x), t)
+      const lim = ctx.comandos ?? LIMITES_COMANDO
+      const comando = texto(a.comando)
+      const rastro = (
+        r: { codigo: number; estouro: 'tempo' | 'saida' | null; ms: number; bytes: number },
+        onde: string,
+      ) =>
+        ctx.db.registra({
+          workspaceId: ctx.agente.workspaceId,
+          tipo: 'comando.executado',
+          atorTipo: 'agente',
+          atorId: ctx.agente.id,
+          resumo: `${ctx.agente.nome} rodou \`${esconde(comando).slice(0, 80)}\`: ${
+            r.estouro ? `encerrado (${r.estouro === 'tempo' ? 'tempo' : 'saída'})` : `saída ${r.codigo}`
+          }`,
+          dados: {
+            execucaoId: ctx.execucao.id,
+            comando: esconde(comando).slice(0, 2000),
+            segredos: Object.keys(env),
+            onde,
+            codigo: r.codigo,
+            estouro: r.estouro,
+            ms: r.ms,
+            bytes: r.bytes,
+          },
+        })
+      const mostra = (r: { codigo: number; saida: string; estouro: 'tempo' | 'saida' | null }) => {
+        const corpo = esconde(r.saida).slice(0, LIMITE) || '(sem saída)'
+        return `${r.estouro ? `${avisoDeEstouro(r.estouro, lim)}\n` : ''}código de saída ${r.codigo}\n${corpo}`
+      }
       if (ctx.maquina) {
         const m = ctx.maquina
         if (!m.central.ligada(m.id)) throw new Error('a sua máquina está desligada agora')
+        const t0 = Date.now()
         const r = await m.central.pede<RespostaExec>(
           m.id,
-          { tipo: 'exec', agente: ctx.agente.id, comando: texto(a.comando), env, segundos: 60 },
-          75_000,
+          {
+            tipo: 'exec',
+            agente: ctx.agente.id,
+            comando,
+            env,
+            segundos: lim.segundos,
+            maxSaidaKb: lim.maxSaidaKb,
+          },
+          (lim.segundos + 15) * 1000,
         )
-        return `código de saída ${r.codigo}\n${esconde(r.saida).slice(0, LIMITE) || '(sem saída)'}`
+        rastro(
+          { codigo: r.codigo, estouro: r.estouro ?? null, ms: Date.now() - t0, bytes: r.saida.length },
+          'maquina',
+        )
+        return mostra({ codigo: r.codigo, saida: r.saida, estouro: r.estouro ?? null })
       }
       await mkdir(ctx.pasta, { recursive: true })
-      const proc = Bun.spawn(['sh', '-c', texto(a.comando)], {
-        cwd: ctx.pasta,
-        env: { ...process.env, ...env },
-        stdout: 'pipe',
-        stderr: 'pipe',
-        timeout: 60_000,
-      })
-      const [saida, erro, codigo] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-        proc.exited,
-      ])
-      const tudo = esconde(`${saida}${erro ? `\n[stderr]\n${erro}` : ''}`).slice(0, LIMITE)
-      return `código de saída ${codigo}\n${tudo || '(sem saída)'}`
+      const r = await rodaComLimites(
+        ['sh', '-c', comando],
+        {
+          cwd: ctx.pasta,
+          env: { ...ambienteSeguro(process.env), ...env },
+          ...(ctx.sinal ? { sinal: ctx.sinal } : {}),
+        },
+        lim,
+      )
+      rastro(r, 'local')
+      return mostra(r)
     },
   },
   {
@@ -262,7 +306,9 @@ export const FERRAMENTAS: Ferramenta[] = [
       if (!/^https?:\/\//.test(url)) throw new Error('use um endereço http ou https')
       confereSite(ctx, url)
       const r = await fetch(url, {
-        signal: AbortSignal.timeout(20_000),
+        signal: ctx.sinal
+          ? AbortSignal.any([ctx.sinal, AbortSignal.timeout(20_000)])
+          : AbortSignal.timeout(20_000),
         headers: { 'user-agent': 'broto.chat' },
       })
       const corpo = await r.text()
@@ -301,7 +347,9 @@ export const FERRAMENTAS: Ferramenta[] = [
         method: metodo,
         headers: { 'content-type': 'application/json' },
         ...(a.corpo ? { body: texto(a.corpo) } : {}),
-        signal: AbortSignal.timeout(20_000),
+        signal: ctx.sinal
+          ? AbortSignal.any([ctx.sinal, AbortSignal.timeout(20_000)])
+          : AbortSignal.timeout(20_000),
       })
       return `HTTP ${r.status}\n${(await r.text()).slice(0, 4000)}`
     },

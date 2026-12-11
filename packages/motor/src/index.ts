@@ -25,5 +25,25 @@ export {
   resumoMudanca,
 } from './gestao'
 export type { Chamada, Pedido, Provedor, Resposta, Turno } from './historico'
+export {
+  type Achado,
+  consultaFts,
+  type Embeddings,
+  fundeRankings,
+  IndiceFts,
+  IndiceHibrido,
+  type IndiceMemoria,
+  IndiceVetores,
+  type ItemIndice,
+} from './indiceMemoria'
 export { Motor, type OpcoesMotor, type PonteDaExecucao } from './motor'
 export { demo } from './provedores/demo'
+export {
+  avisoDeHardware,
+  type Capacidade,
+  descobreRuntimes,
+  estimaRamGb,
+  type ModeloLocal,
+  type RuntimeLocal,
+  testaCapacidade,
+} from './runtimesLocais'

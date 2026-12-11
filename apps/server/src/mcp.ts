@@ -250,7 +250,7 @@ export function catalogoDaPessoa(api: Api, nomeDaPessoa: string): CatalogoMcp {
         'Manda uma mensagem a um agente, na conversa direta desta pessoa com ele, e espera a resposta (até esperar_segundos). Se ele pedir aprovação, a resposta mostra o id para decidir com decidir_aprovacao.',
       parametros: obj(
         {
-          agente: str('nome do agente (ex.: Lia)'),
+          agente: str('nome do agente (ex.: Seiva)'),
           mensagem: str('o que dizer'),
           esperar_segundos: {
             type: 'number',

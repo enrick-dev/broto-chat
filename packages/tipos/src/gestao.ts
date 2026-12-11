@@ -28,6 +28,7 @@ export type AlvoMudanca =
   | 'cofre'
   | 'conexao'
   | 'maquina'
+  | 'canal'
 
 /** Como cada alvo aparece numa frase ("criou o cargo Vendas"). */
 export const NOME_ALVO: Record<AlvoMudanca, string> = {
@@ -41,6 +42,7 @@ export const NOME_ALVO: Record<AlvoMudanca, string> = {
   cofre: 'o item do cofre',
   conexao: 'a conexão',
   maquina: 'a máquina',
+  canal: 'o canal',
 }
 
 /** Uma mudança aplicada: o histórico que dá para ler e desfazer. */
@@ -97,7 +99,8 @@ export type DadosAgente = Partial<Omit<Pick<Agente, CampoAgente>, 'autonomia'>> 
 }
 
 export type ItemGestao =
-  | { tipo: 'criar_agente'; dados: DadosAgente & { nome: string } }
+  /** `setorNome`: um setor criado antes, no mesmo conjunto (ainda sem id quando a proposta é feita) */
+  | { tipo: 'criar_agente'; dados: DadosAgente & { nome: string; setorNome?: string } }
   | { tipo: 'alterar_agente'; agenteId: Id; dados: DadosAgente }
   | { tipo: 'alterar_ajustes'; dados: Record<string, unknown> }
   | {
@@ -125,6 +128,10 @@ export type ItemGestao =
   | { tipo: 'apagar_conexao'; conexaoId: Id; alvo: string }
   | { tipo: 'alterar_maquina'; maquinaId: Id; alvo: string; dados: { nome: string } }
   | { tipo: 'apagar_maquina'; maquinaId: Id; alvo: string }
+  // canais: quem entra e sai vem como participantes; apagar leva as mensagens junto (sem volta)
+  | { tipo: 'criar_canal'; dados: DadosCanal & { nome: string } }
+  | { tipo: 'alterar_canal'; conversaId: Id; alvo: string; dados: DadosCanal }
+  | { tipo: 'apagar_canal'; conversaId: Id; alvo: string }
 
 /** O cargo base que a gestão pode dar: dono só se passa pela tela, por quem é dono. */
 export type CargoBase = 'admin' | 'membro'
@@ -147,6 +154,15 @@ export interface DadosSetor {
   substitutoId?: Id | null
   autonomia?: Partial<PoliticaAutonomia>
 }
+export interface DadosCanal {
+  nome?: string
+  /** o tema do canal */
+  descricao?: string
+  /** quem entra (ao criar: quem começa; sem pessoas, entram todas) */
+  entram?: { tipo: 'pessoa' | 'agente'; id: Id }[]
+  /** quem sai (só ao alterar) */
+  saem?: { tipo: 'pessoa' | 'agente'; id: Id }[]
+}
 export interface DadosCofre {
   nome?: string
   descricao?: string
@@ -156,7 +172,12 @@ export interface DadosCofre {
 }
 
 /** Itens que apagam algo sem volta: o agente nunca aplica sozinho, sempre pede ok. */
-export const ITENS_SEM_VOLTA: ItemGestao['tipo'][] = ['apagar_cofre', 'apagar_conexao', 'apagar_maquina']
+export const ITENS_SEM_VOLTA: ItemGestao['tipo'][] = [
+  'apagar_cofre',
+  'apagar_conexao',
+  'apagar_maquina',
+  'apagar_canal',
+]
 
 export type EstadoProposta = 'aberta' | 'aplicada' | 'recusada' | 'falhou'
 
@@ -213,6 +234,11 @@ export function permissoesDoItem(item: ItemGestao): Permissao[] {
     case 'alterar_maquina':
     case 'apagar_maquina':
       return ['maquinas.gerenciar']
+    case 'criar_canal':
+      return ['canais.criar']
+    case 'alterar_canal':
+    case 'apagar_canal':
+      return ['canais.gerenciar']
   }
 }
 
@@ -289,11 +315,11 @@ export function limpaDadosAgente(d: Record<string, unknown>): DadosAgente {
 }
 
 /**
- * Nomes de agente são curtos e de gente, fáceis de chamar com @ e de lembrar (Lia, Tutu, Max).
+ * Nomes de agente são curtos e de gente, fáceis de chamar com @ e de lembrar (Seiva, Tutu, Max).
  * O que o agente faz vai na função, nunca no nome: "Dev SIM 1" é uma função com número.
  */
 export const NOMES_DE_AGENTE = [
-  'Lia',
+  'Seiva',
   'Tutu',
   'Max',
   'Nina',
@@ -418,6 +444,12 @@ export function descreveItem(item: ItemGestao, nomeDoAgente: (id: Id) => string)
       return `Renomear a máquina ${item.alvo} para ${item.dados.nome}`
     case 'apagar_maquina':
       return `Apagar a máquina ${item.alvo} (sem volta)`
+    case 'criar_canal':
+      return `Criar o canal #${item.dados.nome}`
+    case 'alterar_canal':
+      return `Mudar ${campos(item.dados)} do canal #${item.alvo}`
+    case 'apagar_canal':
+      return `Apagar o canal #${item.alvo} e as mensagens dele (sem volta)`
   }
 }
 
@@ -467,6 +499,8 @@ export const NOME_CAMPO: Record<string, string> = {
   substitutoId: 'substituto',
   agentes: 'quem pode usar',
   expiraEm: 'validade',
+  entram: 'quem entra',
+  saem: 'quem sai',
   ligada: 'ligada',
   email: 'e-mail',
 }

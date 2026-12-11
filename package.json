@@ -1,5 +1,6 @@
 {
   "name": "broto-chat",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -19,11 +20,12 @@
     "app:mac": "bun run --filter '@broto/desktop' build",
     "app:windows": "cd apps/desktop && PLATAFORMA=windows ARCH=x64 bun run scripts/empacota.ts",
     "app:linux": "cd apps/desktop && PLATAFORMA=linux ARCH=x64 bun run scripts/empacota.ts",
-    "app:servidor": "cd apps/desktop && bun run scripts/empacota.ts --servidor"
+    "app:servidor": "cd apps/desktop && bun run scripts/empacota.ts --servidor",
+    "smoke:release": "bun scripts/smoke-release.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.3.8",
-    "@types/bun": "1.3.3",
+    "@biomejs/biome": "2.6.10",
+    "@types/bun": "1.4.5",
     "typescript": "5.9.3"
   }
 }

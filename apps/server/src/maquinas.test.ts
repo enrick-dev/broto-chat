@@ -118,10 +118,10 @@ describe('máquinas', () => {
     const lista = (await pede('GET', `/api/w/${ws}/maquinas`)).dados
     const maq = lista[0]
     const w = await pede('GET', `/api/w/${ws}`)
-    const lia = w.dados.agentes[0]
-    await pede('PATCH', `/api/w/${ws}/agentes/${lia.id}`, {
+    const seiva = w.dados.agentes[0]
+    await pede('PATCH', `/api/w/${ws}/agentes/${seiva.id}`, {
       maquinaId: maq.id,
-      acessos: { ...lia.acessos, comandos: 'escrever', cofre: 'escrever' },
+      acessos: { ...seiva.acessos, comandos: 'escrever', cofre: 'escrever' },
       sempreAprovado: ['rodar_comando'],
     })
     const c = await pede('POST', `/api/w/${ws}/cofre`, {
@@ -135,7 +135,7 @@ describe('máquinas', () => {
     expect(minusculo.status).toBe(400)
     const { FERRAMENTAS } = await import('@broto/motor')
     const rodar = FERRAMENTAS.find((f) => f.nome === 'rodar_comando')
-    const agente = banco.agente(lia.id)
+    const agente = banco.agente(seiva.id)
     if (!rodar || !agente) throw new Error('faltou algo')
     const saida = await rodar.executa(
       {
@@ -179,16 +179,16 @@ describe('máquinas', () => {
     'tela: foto, teclado e quem assiste pela central',
     async () => {
       const id = (await pede('GET', `/api/w/${ws}/maquinas`)).dados[0].id
-      const lia = (await pede('GET', `/api/w/${ws}`)).dados.agentes[0]
-      const t = await app.maquinas.tela(id, lia.id)
+      const seiva = (await pede('GET', `/api/w/${ws}`)).dados.agentes[0]
+      const t = await app.maquinas.tela(id, seiva.id)
       expect(Buffer.from(t.png, 'base64').subarray(1, 4).toString()).toBe('PNG')
-      const foto = await fetch(`${base}/api/w/${ws}/maquinas/${id}/tela/${lia.id}/foto`, {
+      const foto = await fetch(`${base}/api/w/${ws}/maquinas/${id}/tela/${seiva.id}/foto`, {
         headers: { cookie },
       })
       expect(foto.headers.get('content-type')).toBe('image/png')
       // quem assume a tela recebe o RFB do VNC pela central
       const v = new WebSocket(
-        `${base.replace('http', 'ws')}/api/w/${ws}/maquinas/${id}/tela/${lia.id}?modo=assumir`,
+        `${base.replace('http', 'ws')}/api/w/${ws}/maquinas/${id}/tela/${seiva.id}?modo=assumir`,
         {
           headers: { cookie },
         } as never,
@@ -200,9 +200,9 @@ describe('máquinas', () => {
         setTimeout(() => falha(new Error('sem resposta')), 8000)
       })
       expect(primeiro).toStartWith('RFB 003.008')
-      expect(await ate(() => app.maquinas.assumidaPor(id, lia.id) !== null)).toBe(true)
+      expect(await ate(() => app.maquinas.assumidaPor(id, seiva.id) !== null)).toBe(true)
       v.close()
-      expect(await ate(() => app.maquinas.assumidaPor(id, lia.id) === null)).toBe(true)
+      expect(await ate(() => app.maquinas.assumidaPor(id, seiva.id) === null)).toBe(true)
     },
     30_000,
   )
@@ -227,17 +227,17 @@ describe('máquinas', () => {
       })
       try {
         const id = (await pede('GET', `/api/w/${ws}/maquinas`)).dados[0].id
-        const lia = (await pede('GET', `/api/w/${ws}`)).dados.agentes[0]
+        const seiva = (await pede('GET', `/api/w/${ws}`)).dados.agentes[0]
         await app.maquinas.pede(
           id,
-          { tipo: 'navegador', agente: lia.id, url: `http://127.0.0.1:${site.port}/` },
+          { tipo: 'navegador', agente: seiva.id, url: `http://127.0.0.1:${site.port}/` },
           60_000,
         )
         // o Chrome leva um instante para escrever a porta de depuração
         let lida: Json = null
         await ate(async () => {
           lida = await app.maquinas
-            .pede(id, { tipo: 'pagina', agente: lia.id, acao: 'ler' })
+            .pede(id, { tipo: 'pagina', agente: seiva.id, acao: 'ler' })
             .catch(() => null)
           return Boolean(lida?.pagina?.titulo === 'Busca')
         }, 20_000)
@@ -246,7 +246,7 @@ describe('máquinas', () => {
         expect(lida.pagina.campos.some((c: Json) => c.nome === 'q')).toBe(true)
         const p: Json = await app.maquinas.pede(id, {
           tipo: 'pagina',
-          agente: lia.id,
+          agente: seiva.id,
           acao: 'preencher',
           alvo: 'Termo',
           texto: 'brotos',
@@ -254,7 +254,7 @@ describe('máquinas', () => {
         expect(p.feito).toContain('Preenchi')
         const c: Json = await app.maquinas.pede(id, {
           tipo: 'pagina',
-          agente: lia.id,
+          agente: seiva.id,
           acao: 'clicar',
           alvo: 'buscar agora',
         })
@@ -262,7 +262,7 @@ describe('máquinas', () => {
         expect(
           await ate(async () => {
             const r: Json = await app.maquinas
-              .pede(id, { tipo: 'pagina', agente: lia.id, acao: 'ler' })
+              .pede(id, { tipo: 'pagina', agente: seiva.id, acao: 'ler' })
               .catch(() => null)
             return Boolean(r?.pagina?.texto?.includes('Recebido: brotos'))
           }, 10_000),

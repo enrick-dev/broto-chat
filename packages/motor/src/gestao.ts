@@ -17,6 +17,7 @@ import {
   type Aviso,
   type CargoTime,
   type Conexao,
+  type Conversa,
   type Convite,
   chaveApp,
   descreveItem,
@@ -25,9 +26,11 @@ import {
   type Maquina,
   type MembroEquipe,
   type Mudanca,
+  type Participante,
   type Permissao,
   permissoesDe,
   permissoesDoItem,
+  podeNoCanal,
   resumoDaMudanca,
   type Setor,
   type Workspace,
@@ -67,6 +70,17 @@ export function permissoesDaPessoa(db: Banco, ws: Workspace, pessoaId: Id | null
   })
 }
 
+function canalDoWs(db: Banco, ws: Workspace, id: Id): Conversa {
+  const c = doWs(db.conversa(id), ws, 'canal')
+  if (c.tipo !== 'canal') throw new Error('canal não encontrado')
+  return c
+}
+
+/** Como uma pessoa ou agente aparece no histórico do canal ("@Lia" é agente). */
+function quemEntra(db: Banco, p: Participante): string {
+  return p.tipo === 'agente' ? `@${db.agente(p.id)?.nome ?? '?'}` : (db.pessoa(p.id)?.nome ?? '?')
+}
+
 const nomeDe = (db: Banco) => (id: Id) => db.agente(id)?.nome ?? 'agente desconhecido'
 
 const doWs = <T extends { workspaceId: Id }>(x: T | null, ws: Workspace, o: string): T => {
@@ -91,6 +105,20 @@ export function confereItem(db: Banco, ws: Workspace, item: ItemGestao, pessoaId
   if (item.tipo === 'alterar_setor' && falta.length === 1 && falta[0] === 'equipe.organizar') {
     const st = db.setor(item.setorId)
     if (st && (st.responsavelId === pessoaId || st.substitutoId === pessoaId)) falta.length = 0
+  }
+  // num canal, as exceções dele (por cargo ou pessoa) valem acima do padrão
+  if ((item.tipo === 'alterar_canal' || item.tipo === 'apagar_canal') && falta.length) {
+    const conv = db.conversa(item.conversaId)
+    const m = db.membro(ws.id, pessoaId)
+    if (conv && m) {
+      const ctxPerm = {
+        cargo: m.cargo,
+        cargos: m.cargos,
+        todos: ws.ajustes.permissoesTodos,
+        cargosTime: db.cargosTime(ws.id),
+      }
+      if (podeNoCanal('gerenciar', pessoaId, ctxPerm, conv.permissoes ?? []).pode) falta.length = 0
+    }
   }
   if (falta.length) throw new Error(`quem pediu não tem permissão para isto (${falta.join(', ')})`)
   confereDados(db, ws, item)
@@ -194,6 +222,21 @@ export function confereDados(db: Banco, ws: Workspace, item: ItemGestao) {
     }
     case 'apagar_setor':
       doWs(db.setor(item.setorId), ws, 'setor')
+      return
+    case 'criar_canal':
+    case 'alterar_canal': {
+      const atual = item.tipo === 'alterar_canal' ? canalDoWs(db, ws, item.conversaId) : null
+      const nome = item.dados.nome?.toLowerCase()
+      if (nome && db.canais(ws.id).some((c) => c.nome.toLowerCase() === nome && c.id !== atual?.id))
+        throw new Error(`já existe o canal #${item.dados.nome}`)
+      for (const p of [...(item.dados.entram ?? []), ...(item.dados.saem ?? [])]) {
+        if (p.tipo === 'pessoa' ? !db.membro(ws.id, p.id) : db.agente(p.id)?.workspaceId !== ws.id)
+          throw new Error('quem entra ou sai do canal não está no time')
+      }
+      return
+    }
+    case 'apagar_canal':
+      canalDoWs(db, ws, item.conversaId)
       return
     case 'alterar_cofre':
     case 'apagar_cofre': {
@@ -306,7 +349,11 @@ function aplicaNoBanco(
         acessos: { ...ACESSOS_PADRAO, ...(d.acessos ?? {}) },
         responsavelId: d.responsavelId ?? autor.emNomeDe,
         criadoPor: autor.emNomeDe,
-        setorId: d.setorId ?? null,
+        setorId:
+          d.setorId ??
+          (d.setorNome
+            ? (db.setores(ws.id).find((x) => x.nome.toLowerCase() === d.setorNome?.toLowerCase())?.id ?? null)
+            : null),
       })
       const resto = so(d, ['autonomia', 'pausado', 'limiteMensal', 'maquinaId'])
       const final = Object.keys(resto).length
@@ -448,6 +495,61 @@ function aplicaNoBanco(
       const antes = { setor: st, agentes: agentes.map((a) => a.id), membros }
       return registra('setor', st.id, st.nome, 'apagar', antes, { apagado: true })
     }
+    case 'criar_canal': {
+      const d = item.dados
+      const pessoas = d.entram?.some((p) => p.tipo === 'pessoa')
+        ? []
+        : db.membros(ws.id).map((x) => ({ tipo: 'pessoa' as const, id: x.id }))
+      const entram = [...pessoas, ...(d.entram ?? [])]
+      const conv = db.criaConversa(ws.id, 'canal', d.nome, entram, { descricao: d.descricao ?? '' })
+      avisa({ tipo: 'conversa', conversa: conv })
+      return registra('canal', conv.id, conv.nome, 'criar', null, {
+        nome: conv.nome,
+        ...(conv.descricao ? { descricao: conv.descricao } : {}),
+        entram: entram.map((p) => quemEntra(db, p)),
+      })
+    }
+    case 'alterar_canal': {
+      const conv = canalDoWs(db, ws, item.conversaId)
+      const d = item.dados
+      const jaEsta = (p: Participante) =>
+        db.participantes(conv.id).some((x) => x.tipo === p.tipo && x.id === p.id)
+      const entram = (d.entram ?? []).filter((p) => !jaEsta(p))
+      const saem = (d.saem ?? []).filter(jaEsta)
+      const antes: Record<string, unknown> = {}
+      const depois: Record<string, unknown> = {}
+      if (d.nome !== undefined && d.nome !== conv.nome) [antes.nome, depois.nome] = [conv.nome, d.nome]
+      if (d.descricao !== undefined && d.descricao !== conv.descricao)
+        [antes.descricao, depois.descricao] = [conv.descricao, d.descricao]
+      if (entram.length) {
+        depois.entram = entram.map((p) => quemEntra(db, p))
+        antes.saem = depois.entram
+      }
+      if (saem.length) {
+        depois.saem = saem.map((p) => quemEntra(db, p))
+        antes.entram = depois.saem
+      }
+      if (!Object.keys(depois).length) throw new Error('nada muda: o canal já está assim')
+      db.atualizaConversa(conv.id, {
+        ...(depois.nome ? { nome: String(depois.nome) } : {}),
+        ...(depois.descricao !== undefined ? { descricao: String(depois.descricao) } : {}),
+      })
+      for (const p of entram) db.adicionaParticipante(conv.id, p)
+      for (const p of saem) db.removeParticipante(conv.id, p)
+      avisa({ tipo: 'conversa', conversa: db.conversa(conv.id) as Conversa })
+      return registra('canal', conv.id, conv.nome, 'alterar', antes, depois)
+    }
+    case 'apagar_canal': {
+      const conv = canalDoWs(db, ws, item.conversaId)
+      const antes = {
+        nome: conv.nome,
+        descricao: conv.descricao,
+        membros: db.participantes(conv.id).map((p) => quemEntra(db, p)),
+      }
+      db.apagaConversa(conv.id)
+      avisa({ tipo: 'conversa', conversa: conv, removida: true })
+      return registra('canal', conv.id, conv.nome, 'apagar', antes, { apagado: true })
+    }
     case 'alterar_cofre': {
       const it = db.itemCofre(item.itemId)
       if (!it) throw new Error('item do cofre não encontrado')
@@ -549,6 +651,7 @@ export function permissaoParaDesfazer(m: Mudanca): Permissao {
     cofre: 'cofre.gerenciar',
     conexao: 'apps.conectar',
     maquina: 'maquinas.gerenciar',
+    canal: m.acao === 'criar' ? 'canais.criar' : 'canais.gerenciar',
   }
   return por[m.alvoTipo]
 }
@@ -754,6 +857,49 @@ export function desfaz(
         avisa({ tipo: 'setor', setor: x })
         volta = registra(atual, antes)
       }
+      break
+    }
+    case 'canal': {
+      if (m.acao === 'apagar') throw new Error('um canal apagado não volta, nem as mensagens dele')
+      const conv = db.conversa(m.alvoId)
+      if (!conv) throw new Error('o canal não existe mais')
+      if (m.acao === 'criar') {
+        if (db.mensagens(conv.id).length)
+          throw new Error('o canal já tem mensagens; apagar é com uma pessoa, pela tela')
+        db.apagaConversa(conv.id)
+        avisa({ tipo: 'conversa', conversa: conv, removida: true })
+        volta = registra(m.depois, { apagado: true })
+        break
+      }
+      const atual = so(
+        conv,
+        Object.keys(antes).filter((k) => k === 'nome' || k === 'descricao'),
+      )
+      const quem = (nomes: unknown): Participante[] =>
+        ((nomes as string[]) ?? []).flatMap<Participante>((n) => {
+          const ag = n.startsWith('@') ? db.agentePorNome(ws.id, n.slice(1)) : null
+          const pe = n.startsWith('@') ? null : db.membros(ws.id).find((x) => x.nome === n)
+          return ag
+            ? [{ tipo: 'agente' as const, id: ag.id }]
+            : pe
+              ? [{ tipo: 'pessoa' as const, id: pe.id }]
+              : []
+        })
+      db.atualizaConversa(conv.id, {
+        ...(typeof antes.nome === 'string' ? { nome: antes.nome } : {}),
+        ...(typeof antes.descricao === 'string' ? { descricao: antes.descricao } : {}),
+      })
+      for (const p of quem(antes.entram)) db.adicionaParticipante(conv.id, p)
+      for (const p of quem(antes.saem)) db.removeParticipante(conv.id, p)
+      avisa({ tipo: 'conversa', conversa: db.conversa(conv.id) as Conversa })
+      volta = registra(
+        {
+          ...atual,
+          ...(m.depois.entram ? { saem: m.depois.entram } : {}),
+          ...(m.depois.saem ? { entram: m.depois.saem } : {}),
+        },
+        antes,
+      )
       break
     }
     case 'cofre':
