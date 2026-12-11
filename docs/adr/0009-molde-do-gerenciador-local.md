@@ -23,7 +23,7 @@ entra aqui.
   Broto e do que precisa de você.
 - `molde.css` concentra a casca, a lista, a conversa, o painel e as páginas com navegação; as
   telas antigas herdam os tokens até serem refeitas.
-- O agentes.chat (mesma licença que a nossa) segue só como referência, sem código copiado.
+- Um projeto de referência de chat de equipe (mesma licença que a nossa) segue só como referência, sem código copiado.
 
 ## Consequências
 

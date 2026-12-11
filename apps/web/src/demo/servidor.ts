@@ -1901,13 +1901,13 @@ function planeja(e: Execucao, a: Agente): Plano {
     return {
       passos: [
         'Busquei fontes recentes',
-        'Abri agentes.chat/precos',
+        'Abri nimbo.dev/precos',
         'Abri orbita.dev/docs',
         'Cruzei o que cada um oferece',
       ],
       conclui: () => ({
         texto:
-          'Resumo do que encontrei:\n\n- **agentes.chat** cobra por assento e por agente ativo; forte em canais e aprovações.\n- **Orbita** roda local primeiro, com computador por agente; fraco em trabalho em equipe.\n- **Construct** foca em automações agendadas; a conversa é secundária.\n\nO espaço livre é juntar as três coisas: conversa de time, computador local e rotinas. Quer que eu transforme isso num documento?',
+          'Resumo do que encontrei:\n\n- **Nimbo** cobra por assento e por agente ativo; forte em canais e aprovações.\n- **Orbita** roda local primeiro, com computador por agente; fraco em trabalho em equipe.\n- **Construct** foca em automações agendadas; a conversa é secundária.\n\nO espaço livre é juntar as três coisas: conversa de time, computador local e rotinas. Quer que eu transforme isso num documento?',
       }),
     }
   }
@@ -2241,7 +2241,7 @@ function semeia() {
     { tipo: 'chave', nome: 'OPENAI_API_KEY', descricao: 'Para scripts de teste', expiraEm: t0 + 5 * DIA },
     t0 - 7 * DIA,
   )
-  ana.sitesLiberados = ['agentes.chat', 'orbita.dev', 'github.com']
+  ana.sitesLiberados = ['nimbo.dev', 'orbita.dev', 'github.com']
   rui.reserva = { provedor: 'anthropic', modelo: 'claude-haiku-5-5' }
 
   // memória: o que cada um já sabe
@@ -2609,14 +2609,14 @@ function semeia() {
       ana,
       'pesquisa/concorrentes.md',
       'Radar de concorrentes',
-      '# Radar de concorrentes\n\nOrbita, agentes.chat e Coucou: preços, apps e o que cada um faz melhor.\n',
+      '# Radar de concorrentes\n\nOrbita, Nimbo e Coucou: preços, apps e o que cada um faz melhor.\n',
       2,
     ],
     [
       ana,
       'pesquisa/precos.csv',
       'Preços dos concorrentes',
-      'produto,plano,preco\nOrbita,Pro,20\nagentes.chat,Time,15\n',
+      'produto,plano,preco\nOrbita,Pro,20\nNimbo,Time,15\n',
       3,
     ],
     [
@@ -2709,21 +2709,15 @@ function semeia() {
   )
 
   // #produto
-  m(produto.id, eu, '@Ana pesquisa como agentes.chat, Orbita e Construct mostram as aprovações?', 3 * DIA)
+  m(produto.id, eu, '@Ana pesquisa como Nimbo, Orbita e Construct mostram as aprovações?', 3 * DIA)
   m(
     produto.id,
     ana,
-    'Pesquisei os três. O agentes.chat é o mais claro: cartão na conversa com aprovar, recusar e aprovar sempre. O Orbita mostra só no painel lateral, fácil de perder.',
+    'Pesquisei os três. O Nimbo é o mais claro: cartão na conversa com aprovar, recusar e aprovar sempre. O Orbita mostra só no painel lateral, fácil de perder.',
     3 * DIA - 6 * MIN,
     {
       partes: [
-        passos(
-          3 * DIA,
-          'Abri agentes.chat',
-          'Abri orbita.dev',
-          'Abri construct.computer',
-          'Comparei os fluxos',
-        ),
+        passos(3 * DIA, 'Abri Nimbo', 'Abri orbita.dev', 'Abri construct.computer', 'Comparei os fluxos'),
       ],
     },
   )
@@ -2852,7 +2846,7 @@ function semeia() {
     'Ver como os concorrentes mostram o pedido de ok',
     3 * DIA,
     {
-      resultado: 'agentes.chat mostra o motivo, Orbita só o comando. Recomendo mostrar o motivo.',
+      resultado: 'Nimbo mostra o motivo, Orbita só o comando. Recomendo mostrar o motivo.',
       atualizadoEm: t0 - 3 * DIA + 9 * MIN,
     },
     produto.id,
@@ -3004,11 +2998,8 @@ function semeia() {
   )
 
   const dAna = direta(ana)
-  m(dAna.id, eu, 'Ana, puxa os preços atuais do agentes.chat pela API pública deles', 12 * MIN)
-  disco(ana.id).set(
-    'fontes.md',
-    '# Fontes\n\n- agentes.chat/precos\n- orbita.dev/docs\n- construct.computer\n',
-  )
+  m(dAna.id, eu, 'Ana, puxa os preços atuais do Nimbo pela API pública deles', 12 * MIN)
+  disco(ana.id).set('fontes.md', '# Fontes\n\n- nimbo.dev/precos\n- orbita.dev/docs\n- construct.computer\n')
 
   const dRui = direta(rui)
   m(dRui.id, rui, 'Ajustei minha rotina de custos para sexta às 17h, como você pediu.', 2 * DIA, {
@@ -3152,13 +3143,7 @@ function semeia() {
     dBia.id,
     20 * HORA,
   )
-  rt(
-    ana,
-    'Radar de concorrentes',
-    '0 10 * * 1',
-    'Veja novidades de agentes.chat, Orbita e Construct.',
-    produto.id,
-  )
+  rt(ana, 'Radar de concorrentes', '0 10 * * 1', 'Veja novidades de Nimbo, Orbita e Construct.', produto.id)
   const desligada = rt(
     max,
     'Follow-up de contatos',
@@ -3211,15 +3196,15 @@ function semeia() {
 
   const eAna = criaExecucao({
     agenteId: ana.id,
-    pedido: 'Puxa os preços atuais do agentes.chat pela API pública deles',
-    titulo: 'Preços do agentes.chat',
+    pedido: 'Puxa os preços atuais do Nimbo pela API pública deles',
+    titulo: 'Preços do Nimbo',
     conversaId: dAna.id,
     criadoEm: t0 - 11 * MIN,
   })
   eAna.estado = 'esperando'
   eAna.passos = [
     { texto: 'Achei a documentação da API', estado: 'feito', em: t0 - 11 * MIN },
-    { texto: 'Chamar api.agentes.chat/v1/planos', estado: 'esperando', em: t0 - 10 * MIN },
+    { texto: 'Chamar api.nimbo.dev/v1/planos', estado: 'esperando', em: t0 - 10 * MIN },
   ]
   const apAna: Aprovacao = {
     id: novoId('ap'),
@@ -3228,9 +3213,9 @@ function semeia() {
     agenteId: ana.id,
     conversaId: dAna.id,
     ferramenta: 'chamar_api',
-    argumentos: { url: 'https://api.agentes.chat/v1/planos', metodo: 'GET' },
-    titulo: 'Chamar api.agentes.chat/v1/planos',
-    resumo: 'GET https://api.agentes.chat/v1/planos\nsem corpo, sem credenciais',
+    argumentos: { url: 'https://api.nimbo.dev/v1/planos', metodo: 'GET' },
+    titulo: 'Chamar api.nimbo.dev/v1/planos',
+    resumo: 'GET https://api.nimbo.dev/v1/planos\nsem corpo, sem credenciais',
     risco: 'medio',
     motivo: 'Modo cuidadoso de Ana (muda algo)',
     liberavel: true,
@@ -3261,7 +3246,7 @@ function semeia() {
       dados: {},
       criadoEm: t0 - atras,
     })
-  ev('aprovacao.pedida', 'Pediu: Chamar api.agentes.chat/v1/planos', 10 * MIN, ana)
+  ev('aprovacao.pedida', 'Pediu: Chamar api.nimbo.dev/v1/planos', 10 * MIN, ana)
   ev('tarefa.movida', 'Moveu #4 para Fazendo', 24 * MIN, teo)
   ev('agente.alterado', 'Mudou acessos de Teo', 2 * HORA, eu)
   ev('aprovacao.aprovada', 'Aprovou: Rodar bun test', 7 * HORA, marina)
@@ -3317,7 +3302,7 @@ function semeia() {
           eAna,
           ana,
           aprovada
-            ? 'A API respondeu. Planos atuais do agentes.chat:\n\n- **Grátis**: 1 agente, 100 execuções/mês\n- **Time**: R$ 49 por pessoa, agentes ilimitados\n- **Empresa**: sob consulta, com SSO\n\nQuer que eu compare com o nosso plano no documento de preços?'
+            ? 'A API respondeu. Planos atuais do Nimbo:\n\n- **Grátis**: 1 agente, 100 execuções/mês\n- **Time**: R$ 49 por pessoa, agentes ilimitados\n- **Empresa**: sob consulta, com SSO\n\nQuer que eu compare com o nosso plano no documento de preços?'
             : 'Tudo bem, não chamei a API. Posso ler a página de preços pública no lugar, se preferir.',
           [],
         )

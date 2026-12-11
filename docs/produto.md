@@ -2,7 +2,7 @@
 
 > Nota de renome (10/12/2026, #41): o agente principal do produto, antes chamado Lia, passou a se chamar Seiva, para não confundir com a Lia da equipe de desenvolvimento. O histórico abaixo foi mantido como estava.
 
-Resumo das decisões de produto tiradas das referências (agentes.chat, Gerenciador Local, Construct; ver
+Resumo das decisões de produto tiradas das referências (chat de equipe, Gerenciador Local, Construct; ver
 [pesquisa/concorrentes.md](pesquisa/concorrentes.md)).
 
 ## Princípios
