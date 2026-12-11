@@ -131,7 +131,7 @@ function ChipAgente({ agente: a }: { agente: Agente }) {
       onClick={() => vai(`/w/${ws}/a/${a.id}`)}
       data-dica={`${a.nome}${a.funcao ? ` · ${a.funcao}` : ''} · arraste para outro setor`}
     >
-      <Broto cor={a.cor} expressao={a.expressao} tamanho={18} />
+      <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={18} />
       {a.nome}
       <span
         className={`ponto-estado ${a.pausado ? 'ponto-neutro' : vivo ? 'ponto-ao-vivo' : 'ponto-pronto'}`}

@@ -252,7 +252,13 @@ function Tarefas() {
                       <span className="espaco" />
                       {a && (
                         <span className="linha pequeno" title={a.nome}>
-                          <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={24} />
+                          <Broto
+                            cor={a.cor}
+                            agenteId={a.id}
+                            estado={a.estado}
+                            expressao={a.expressao}
+                            tamanho={24}
+                          />
                         </span>
                       )}
                       {estado === 'a_fazer' && a && (
@@ -701,7 +707,7 @@ function Rotinas() {
     const a = agentes.find((x) => x.id === r.agenteId)
     return (
       <li key={r.id} className={`rotina-cartao ${aberta === r.id ? 'aberta' : ''}`}>
-        {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={28} />}
+        {a && <Broto cor={a.cor} agenteId={a.id} estado={a.estado} expressao={a.expressao} tamanho={28} />}
         <span className="item-textos">
           <span className="item-nome">{r.nome}</span>
           <span className="item-sub">
@@ -956,7 +962,15 @@ function SemanaRotinas({ rotinas, fuso }: { rotinas: RotinaD[]; fuso: string }) 
                     title={`${v.r.nome} · ${a?.nome ?? ''}`}
                   >
                     <span className="semana-hora">{hora(v.em)}</span>
-                    {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={20} />}
+                    {a && (
+                      <Broto
+                        cor={a.cor}
+                        agenteId={a.id}
+                        estado={a.estado}
+                        expressao={a.expressao}
+                        tamanho={20}
+                      />
+                    )}
                     <span className="semana-nome">{v.r.nome}</span>
                   </div>
                 )

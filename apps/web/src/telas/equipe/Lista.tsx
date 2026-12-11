@@ -337,6 +337,7 @@ function LinhaAgente({
         <button type="button" className="te-abre" onClick={() => vai(`/w/${ws}/a/${a.id}`)}>
           <Broto
             cor={a.cor}
+            agenteId={a.id}
             estado={a.pausado ? 'dormindo' : a.estado}
             expressao={a.expressao}
             tamanho={30}
@@ -628,7 +629,7 @@ export function NovoSetor({ agentes: iniciais = [], fecha }: { agentes?: Agente[
                         })
                       }
                     />
-                    <Broto cor={a.cor} expressao={a.expressao} tamanho={22} />
+                    <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={22} />
                     <span className="escolhe-agente-nomes">
                       <strong>{a.nome}</strong>
                       <span className="discreto pequeno">
@@ -737,7 +738,14 @@ function ListaPessoas() {
                 {cuida.length ? (
                   <span className="pilha-brotos" data-dica={cuida.map((a) => a.nome).join(', ')}>
                     {cuida.slice(0, 5).map((a) => (
-                      <Broto key={a.id} cor={a.cor} expressao={a.expressao} estado={a.estado} tamanho={22} />
+                      <Broto
+                        key={a.id}
+                        cor={a.cor}
+                        agenteId={a.id}
+                        expressao={a.expressao}
+                        estado={a.estado}
+                        tamanho={22}
+                      />
                     ))}
                     {cuida.length > 5 && <span className="chip-mais">+{cuida.length - 5}</span>}
                   </span>

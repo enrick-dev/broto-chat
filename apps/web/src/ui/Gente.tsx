@@ -67,7 +67,7 @@ export const opcoesAgentesMini = (agentes: Agente[], antes: Opcao[] = []): Opcao
     valor: a.id,
     rotulo: a.nome,
     ...(a.funcao ? { sub: a.funcao } : {}),
-    marca: <Broto cor={a.cor} expressao={a.expressao} tamanho={18} />,
+    marca: <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={18} />,
   })),
 ]
 

@@ -346,7 +346,7 @@ export function Conversa({
           })}
           {pensando && (
             <output className="pensando-linha" aria-label={`${agente.nome} está pensando`}>
-              <Broto cor={agente.cor} estado="pensando" tamanho={28} />
+              <Broto cor={agente.cor} agenteId={agente.id} estado="pensando" tamanho={28} />
               <span className="pensando-texto">
                 {agente.atividade || 'Pensando'}
                 <span className="reticencias" aria-hidden="true">

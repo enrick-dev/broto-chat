@@ -121,6 +121,7 @@ export function ComputadorDoAgente({ agente }: { agente: Agente }) {
                     <div className="linha tela-grande-topo">
                       <Broto
                         cor={agente.cor}
+                        agenteId={agente.id}
                         estado={agente.estado}
                         expressao={agente.expressao}
                         tamanho={24}

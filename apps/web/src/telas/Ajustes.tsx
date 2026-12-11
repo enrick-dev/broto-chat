@@ -647,7 +647,15 @@ export function Uso() {
             return (
               <div key={u.agenteId} className="linha-ajuste">
                 <div className="linha">
-                  {a && <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={36} />}
+                  {a && (
+                    <Broto
+                      cor={a.cor}
+                      agenteId={a.id}
+                      estado={a.estado}
+                      expressao={a.expressao}
+                      tamanho={36}
+                    />
+                  )}
                   <span className="item-textos">
                     <span className="item-nome">{a?.nome ?? 'Arquivado'}</span>
                     <span className="item-sub">{a ? nomeDoModelo(a.provedor, a.modelo) : ''}</span>
@@ -899,7 +907,7 @@ function Auditoria() {
     if (e.atorTipo === 'agente') {
       const a = painel?.agentes.find((x) => x.id === e.atorId)
       return a ? (
-        <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={28} />
+        <Broto cor={a.cor} agenteId={a.id} estado={a.estado} expressao={a.expressao} tamanho={28} />
       ) : (
         <span className="avatar-pessoa pequeno">?</span>
       )

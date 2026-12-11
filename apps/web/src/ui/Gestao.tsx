@@ -119,7 +119,7 @@ export function CartaoProposta({ id }: { id: string }) {
   return (
     <section className="cartao-proposta" aria-label={`Proposta: ${p.titulo}`}>
       <header className="linha">
-        {autor && <Broto cor={autor.cor} expressao={autor.expressao} tamanho={18} />}
+        {autor && <Broto cor={autor.cor} agenteId={autor.id} expressao={autor.expressao} tamanho={18} />}
         <strong className="proposta-titulo">{p.titulo}</strong>
         <span className="espaco" />
         <Etiqueta papel={ESTADO[p.estado].papel}>{ESTADO[p.estado].texto}</Etiqueta>

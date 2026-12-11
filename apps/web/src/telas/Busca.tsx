@@ -47,7 +47,14 @@ export function Busca({ fecha }: { fecha: () => void }) {
         grupo: 'Pedir',
         rotulo: `Pedir a ${pedidoPara.nome}: “${texto}”`,
         sub: 'envia na conversa direta',
-        icone: <Broto cor={pedidoPara.cor} expressao={pedidoPara.expressao} tamanho={22} />,
+        icone: (
+          <Broto
+            cor={pedidoPara.cor}
+            agenteId={pedidoPara.id}
+            expressao={pedidoPara.expressao}
+            tamanho={22}
+          />
+        ),
         faz: async () => {
           const c =
             painel.conversas.find((x) => x.agenteId === pedidoPara.id) ??
@@ -64,7 +71,7 @@ export function Busca({ fecha }: { fecha: () => void }) {
         grupo: 'Conversas',
         rotulo: a.nome,
         sub: `conversa · ${a.funcao}`,
-        icone: <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={22} />,
+        icone: <Broto cor={a.cor} agenteId={a.id} estado={a.estado} expressao={a.expressao} tamanho={22} />,
         faz: async () => {
           const c = painel.conversas.find((x) => x.agenteId === a.id) ?? (await api.conversaCom(ws, a.id))
           vai(`/w/${ws}/c/${c.id}`)
@@ -147,7 +154,9 @@ export function Busca({ fecha }: { fecha: () => void }) {
         grupo: 'Pedir',
         rotulo: `Pedir a ${principal.nome}: “${q.trim()}”`,
         sub: 'envia na conversa direta',
-        icone: <Broto cor={principal.cor} expressao={principal.expressao} tamanho={22} />,
+        icone: (
+          <Broto cor={principal.cor} agenteId={principal.id} expressao={principal.expressao} tamanho={22} />
+        ),
         faz: async () => {
           const c =
             painel.conversas.find((x) => x.agenteId === principal.id) ??

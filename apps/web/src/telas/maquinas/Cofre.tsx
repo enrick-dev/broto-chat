@@ -230,7 +230,7 @@ export function CofreSecao() {
                         })
                       }
                     >
-                      <Broto cor={a.cor} expressao={a.expressao} tamanho={16} /> {a.nome}
+                      <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={16} /> {a.nome}
                     </button>
                   )
                 })}
@@ -316,7 +316,7 @@ function DetalheCofre({ item: it, pode }: { item: ItemCofre; pode: boolean }) {
                 muda({ agentes: lista.length ? lista : null })
               }}
             >
-              <Broto cor={a.cor} expressao={a.expressao} tamanho={16} /> {a.nome}
+              <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={16} /> {a.nome}
             </button>
           )
         })}

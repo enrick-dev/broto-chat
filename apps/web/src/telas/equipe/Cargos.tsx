@@ -342,7 +342,7 @@ function AgentesDoCargo({ id }: { id: Sel }) {
         const pode = fixo || aberto || a.quemFala.cargos.includes(chave)
         return (
           <div key={a.id} className="linha-marcavel">
-            <Broto cor={a.cor} expressao={a.expressao} tamanho={24} />
+            <Broto cor={a.cor} agenteId={a.id} expressao={a.expressao} tamanho={24} />
             <span className="linha-marcavel-textos">
               <strong>{a.nome}</strong>
               <span className="discreto pequeno">

@@ -295,7 +295,13 @@ export function Casca({ caminho }: { caminho: string }) {
                 <div key={c.id} className={`aba-topo ${sel ? 'sel' : ''}`}>
                   <button type="button" className="aba-topo-abre" onClick={() => ir(`/c/${c.id}`)}>
                     {a ? (
-                      <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={18} />
+                      <Broto
+                        cor={a.cor}
+                        agenteId={a.id}
+                        estado={a.estado}
+                        expressao={a.expressao}
+                        tamanho={18}
+                      />
                     ) : (
                       <Icone nome="hash" tamanho={14} />
                     )}
@@ -411,7 +417,7 @@ export function Casca({ caminho }: { caminho: string }) {
                   ir(`/c/${c.id}`)
                 }}
               >
-                <Broto cor={a.cor} estado={a.estado} expressao={a.expressao} tamanho={26} />
+                <Broto cor={a.cor} agenteId={a.id} estado={a.estado} expressao={a.expressao} tamanho={26} />
               </button>
             ))}
           </div>
