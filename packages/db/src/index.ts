@@ -3354,21 +3354,35 @@ export class Banco {
    * Quem iniciou a ação, decidido aqui no servidor (nunca pelo que o modelo escreve):
    * pelo que foi dado, senão pela execução ligada ao evento, senão pelo ator.
    */
-  private iniciadorDe(d: Pick<Evento, 'tipo' | 'atorTipo' | 'atorId' | 'dados'>): {
+  private iniciadorDe(d: Pick<Evento, 'workspaceId' | 'tipo' | 'atorTipo' | 'atorId' | 'dados'>): {
     iniciador: IniciadorEvento
     iniciadorId: Id | null
   } {
     if (d.atorTipo === 'pessoa') return { iniciador: 'pessoa', iniciadorId: d.atorId }
     if (d.tipo.startsWith('memoria.')) return { iniciador: 'memoria', iniciadorId: d.atorId }
-    const x = typeof d.dados.execucaoId === 'string' ? this.execucao(d.dados.execucaoId) : null
+    // Só vale o que existe neste workspace: id de outro workspace ou inventado é ignorado.
+    const ws = d.workspaceId
+    const xDado = typeof d.dados.execucaoId === 'string' ? this.execucao(d.dados.execucaoId) : null
+    const x = xDado && xDado.workspaceId === ws ? xDado : null
+    const delegacaoDoWs = (id: unknown) => {
+      const l = typeof id === 'string' ? this.delegacao(id) : null
+      return l && l.workspaceId === ws ? l.id : null
+    }
+    const rotinaDoWs = (id: unknown) => {
+      const l = typeof id === 'string' ? this.rotina(id) : null
+      return l && l.workspaceId === ws ? l.id : null
+    }
     if (x) {
-      if (x.delegacaoId) return { iniciador: 'passagem', iniciadorId: x.delegacaoId }
-      if (x.rotinaId) return { iniciador: 'rotina', iniciadorId: x.rotinaId }
+      const dl = delegacaoDoWs(x.delegacaoId)
+      if (dl) return { iniciador: 'passagem', iniciadorId: dl }
+      const rt = rotinaDoWs(x.rotinaId)
+      if (rt) return { iniciador: 'rotina', iniciadorId: rt }
       if (x.pessoaId) return { iniciador: 'pessoa', iniciadorId: x.pessoaId }
     }
-    if (typeof d.dados.delegacaoId === 'string')
-      return { iniciador: 'passagem', iniciadorId: d.dados.delegacaoId }
-    if (typeof d.dados.rotinaId === 'string') return { iniciador: 'rotina', iniciadorId: d.dados.rotinaId }
+    const dl = delegacaoDoWs(d.dados.delegacaoId)
+    if (dl) return { iniciador: 'passagem', iniciadorId: dl }
+    const rt = rotinaDoWs(d.dados.rotinaId)
+    if (rt) return { iniciador: 'rotina', iniciadorId: rt }
     if (d.atorTipo === 'sistema') return { iniciador: 'sistema', iniciadorId: null }
     return { iniciador: 'nao_registrado', iniciadorId: null }
   }

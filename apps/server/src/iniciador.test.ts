@@ -69,9 +69,23 @@ describe('iniciador no rastro (#317)', () => {
       iniciador: 'pessoa',
       iniciadorId: pessoaId,
     })
-    expect(evento('delegacao.falhou', 'agente', agenteId, { delegacaoId: 'd1' })).toMatchObject({
+    const dl = banco.criaDelegacao({
+      workspaceId: ws,
+      deAgenteId: agenteId,
+      paraAgenteId: agenteId,
+      origemExecucaoId: xs.id,
+      chamadaId: 'c',
+      conversaId: 'c',
+      pedido: 'x',
+      contexto: '',
+      espera: false,
+      profundidade: 1,
+      cadeia: [],
+      prazoEm: Date.now() + 60000,
+    })
+    expect(evento('delegacao.falhou', 'agente', agenteId, { delegacaoId: dl.id })).toMatchObject({
       iniciador: 'passagem',
-      iniciadorId: 'd1',
+      iniciadorId: dl.id,
     })
     expect(evento('memoria.organizada', 'agente', agenteId)).toMatchObject({
       iniciador: 'memoria',
@@ -80,6 +94,34 @@ describe('iniciador no rastro (#317)', () => {
     // sem como saber, nunca afirma "pessoa"
     expect(evento('a.solto', 'agente', agenteId, { execucaoId: xs.id }).iniciador).toBe('pessoa')
     expect(evento('a.solto2', 'agente', agenteId).iniciador).toBe('nao_registrado')
+  })
+
+  test('id inventado ou de outro workspace não vira iniciador', () => {
+    const outro = banco.criaWorkspace('Outro', pessoaId)
+    const agenteOutro = banco.agentes(outro.id)[0]?.id as string
+    const rotinaOutra = banco.criaRotina({
+      workspaceId: outro.id,
+      agenteId: agenteOutro ?? agenteId,
+      nome: 'r',
+      quando: 'todo dia',
+      instrucao: 'x',
+    })
+    const xOutra = banco.criaExecucao({
+      workspaceId: outro.id,
+      agenteId: agenteOutro ?? agenteId,
+      pedido: 'x',
+      rotinaId: rotinaOutra.id,
+    })
+    for (const dados of [
+      { rotinaId: rotinaOutra.id },
+      { rotinaId: 'inventada' },
+      { delegacaoId: 'inventada' },
+      { execucaoId: xOutra.id },
+    ]) {
+      const e = evento('a.forjado2', 'agente', agenteId, dados)
+      expect(e.iniciador).toBe('nao_registrado')
+      expect(e.iniciadorId).toBeNull()
+    }
   })
 
   test('o modelo não define o iniciador: o que vem em dados é ignorado', () => {
