@@ -80,6 +80,7 @@ import { type Context, Hono } from 'hono'
 import { serveStatic } from 'hono/bun'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
+import { emJsonLines, enviaAuditoria, eventoExportado, periodoDaAuditoria } from './auditoria-exporta'
 import {
   abreSessao,
   confereSenha,
@@ -117,6 +118,8 @@ export interface Dependencias {
   apps?: Apps
   /** troca os provedores de nuvem (testes) */
   nuvens?: ProvedorNuvem[]
+  /** troca o fetch do webhook de auditoria (testes) */
+  fetch?: typeof fetch
 }
 
 const SEGREDOS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OLLAMA_URL'] as const
@@ -4145,6 +4148,57 @@ export function criaApp(d: Dependencias) {
       ...(q('ator') ? { atorId: q('ator') } : {}),
     })
     return c.json(lidos.filter(noEscopo).slice(0, limite))
+  })
+
+  const LIMITE_EXPORTACAO = 100_000
+
+  /** Eventos do período pedido, no escopo de quem pede, sem segredos. */
+  const eventosParaExportar = (c: Context<{ Variables: Vars }>) => {
+    const f = periodoDaAuditoria(c.req.query('desde'), c.req.query('ate'))
+    if (typeof f === 'string') throw new ErroPedido(400, f)
+    const noEscopo = eventoNoEscopo(c)
+    const lidos = db.eventos(c.get('workspace').id, LIMITE_EXPORTACAO, f)
+    return {
+      lista: lidos.filter(noEscopo).reverse().map(eventoExportado),
+      cortado: lidos.length >= LIMITE_EXPORTACAO,
+    }
+  }
+
+  const registraExportacao = (
+    c: Context<{ Variables: Vars }>,
+    destino: 'download' | 'webhook',
+    total: number,
+  ) =>
+    db.registra({
+      workspaceId: c.get('workspace').id,
+      tipo: 'auditoria.exportada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Exportou ${total} eventos da auditoria (${destino})`,
+      dados: { destino, total, desde: c.req.query('desde') ?? null, ate: c.req.query('ate') ?? null },
+    })
+
+  w.get('/auditoria/exportar', (c) => {
+    exige(c, 'auditoria.ver')
+    const { lista, cortado } = eventosParaExportar(c)
+    registraExportacao(c, 'download', lista.length)
+    return c.body(emJsonLines(lista), 200, {
+      'content-type': 'application/x-ndjson; charset=utf-8',
+      'content-disposition': 'attachment; filename="auditoria.jsonl"',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'no-store',
+      ...(cortado ? { 'x-auditoria-cortada': 'true' } : {}),
+    })
+  })
+
+  w.post('/auditoria/exportar/webhook', async (c) => {
+    exige(c, 'auditoria.ver')
+    if (!cfg.AUDITORIA_WEBHOOK_URL) throw new ErroPedido(400, 'Nenhum webhook de auditoria configurado.')
+    const { lista, cortado } = eventosParaExportar(c)
+    const r = await enviaAuditoria(cfg.AUDITORIA_WEBHOOK_URL, lista, d.fetch ?? fetch)
+    if (!r.ok) return c.json({ erro: r.erro, enviados: 0 }, 502)
+    registraExportacao(c, 'webhook', lista.length)
+    return c.json({ enviados: lista.length, cortado })
   })
 
   // ---- tempo real
