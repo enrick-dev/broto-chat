@@ -635,4 +635,15 @@ export const MIGRACOES: string[] = [
   ALTER TABLE eventos ADD COLUMN iniciador_id TEXT;
   CREATE INDEX eventos_iniciador ON eventos(workspace_id, iniciador, criado_em);
   `,
+  // resumo de volta (#293): última visita por dispositivo e o que a pessoa dispensou
+  `
+  CREATE TABLE visitas (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    pessoa_id TEXT NOT NULL REFERENCES pessoas(id) ON DELETE CASCADE,
+    dispositivo TEXT NOT NULL,
+    ultima_visita INTEGER NOT NULL DEFAULT 0,
+    dispensado_em INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (workspace_id, pessoa_id, dispositivo)
+  );
+  `,
 ]

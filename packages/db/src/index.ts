@@ -1499,6 +1499,40 @@ export class Banco {
     return this.estadoCaixa(workspaceId, pessoaId)
   }
 
+  // ---- resumo de volta (#293)
+
+  visita(
+    workspaceId: Id,
+    pessoaId: Id,
+    dispositivo: string,
+  ): { ultimaVisita: number; dispensadoEm: number } | null {
+    const l = this.um(
+      'SELECT * FROM visitas WHERE workspace_id = ? AND pessoa_id = ? AND dispositivo = ?',
+      workspaceId,
+      pessoaId,
+      dispositivo,
+    )
+    return l ? { ultimaVisita: n(l.ultima_visita), dispensadoEm: n(l.dispensado_em) } : null
+  }
+
+  marcaVisita(
+    workspaceId: Id,
+    pessoaId: Id,
+    dispositivo: string,
+    d: { ultimaVisita?: number; dispensadoEm?: number },
+  ) {
+    const x = { ultimaVisita: 0, dispensadoEm: 0, ...this.visita(workspaceId, pessoaId, dispositivo), ...d }
+    this.roda(
+      `INSERT INTO visitas (workspace_id, pessoa_id, dispositivo, ultima_visita, dispensado_em) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (workspace_id, pessoa_id, dispositivo) DO UPDATE SET ultima_visita = excluded.ultima_visita, dispensado_em = excluded.dispensado_em`,
+      workspaceId,
+      pessoaId,
+      dispositivo,
+      x.ultimaVisita,
+      x.dispensadoEm,
+    )
+  }
+
   // ---- execuções
 
   criaExecucao(
