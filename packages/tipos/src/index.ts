@@ -290,6 +290,8 @@ export interface Agente {
   pausado: boolean
   /** teto de gasto do mês deste agente em US$; null: sem teto */
   limiteMensal: number | null
+  /** teto de execuções do mês deste agente; null: sem teto */
+  limiteExecucoes: number | null
   /** sites que o navegador do agente pode abrir (domínios); null: qualquer um */
   sitesLiberados: string[] | null
   arquivado: boolean

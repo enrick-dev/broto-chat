@@ -353,3 +353,41 @@ describe('avaliador e curadoria', () => {
     expect(await motor.curaMemoria(agente.id)).toBeNull()
   })
 })
+
+describe('limite de execuções do agente', () => {
+  test('conta as execuções do mês, avisa aos 80%, barra no teto com rastro e mostra o uso por agente', () => {
+    const { db, w, motor, agente, conversa } = cena(roteiro([fala('ok')]))
+    const ws = db.workspace(w.id) as NonNullable<ReturnType<typeof db.workspace>>
+    db.atualizaAgente(agente.id, { provedor: 'anthropic', modelo: 'claude-sonnet-5-5', limiteExecucoes: 5 })
+    const ag = db.agente(agente.id) as NonNullable<ReturnType<typeof db.agente>>
+    expect(ag.limiteExecucoes).toBe(5)
+    const faz = () => {
+      const e = db.criaExecucao({
+        workspaceId: w.id,
+        agenteId: agente.id,
+        conversaId: conversa.id,
+        pedido: 'x',
+      })
+      db.atualizaExecucao(e.id, { estado: 'pronta', tokens: { entrada: 1000, saida: 0 } })
+    }
+    const niveis = () => db.eventos(w.id, 50, { tipo: 'limite.agente' }).map((x) => x.dados.nivel)
+    for (let i = 0; i < 3; i++) faz()
+    expect(motor.bloqueio(ag, ws)).toBeNull()
+    expect(niveis()).toEqual([])
+    faz() // 4 de 5: 80%
+    expect(motor.bloqueio(ag, ws)).toBeNull()
+    expect(motor.bloqueio(ag, ws)).toBeNull()
+    expect(niveis()).toEqual(['80'])
+    faz() // 5 de 5
+    expect(motor.bloqueio(ag, ws)).toContain('5 execuções')
+    expect(motor.bloqueio(ag, ws)).toContain('5 execuções')
+    expect(niveis().sort()).toEqual(['100', '80'])
+    const uso = motor.usoPorAgente(ws).find((u) => u.agenteId === agente.id)
+    expect(uso?.execucoes).toBe(5)
+    expect(uso?.gasto).toBeGreaterThan(0)
+    expect(uso?.limiteExecucoes).toBe(5)
+    // sem teto, nada barra
+    db.atualizaAgente(agente.id, { limiteExecucoes: null })
+    expect(motor.bloqueio(db.agente(agente.id) as never, ws)).toBeNull()
+  })
+})

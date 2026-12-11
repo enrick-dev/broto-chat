@@ -260,6 +260,7 @@ const esquemaAgente = z.object({
     .optional(),
   pausado: z.boolean().optional(),
   limiteMensal: z.number().positive().max(1_000_000).nullable().optional(),
+  limiteExecucoes: z.number().int().positive().max(10_000_000).nullable().optional(),
   sitesLiberados: z
     .array(
       z
@@ -1676,6 +1677,7 @@ export function criaApp(d: Dependencias) {
       quemFala: a.quemFala,
       sitesLiberados: a.sitesLiberados,
       limiteMensal: a.limiteMensal,
+      limiteExecucoes: a.limiteExecucoes,
       sempreAprovado: a.sempreAprovado,
     })
     const pronto = db.agente(novo.id) as Agente
