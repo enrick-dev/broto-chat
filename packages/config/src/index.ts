@@ -164,3 +164,5 @@ export function config(env: Record<string, string | undefined> = process.env): C
   if (env === process.env) cache = lido.data
   return lido.data
 }
+
+export { VERSAO_MINIMA_APP, VERSAO_MINIMA_SERVIDOR } from '@broto/tipos/versoes'

@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { type Config, cadastroAberto, VERSAO } from '@broto/config'
+import { type Config, cadastroAberto, VERSAO, VERSAO_MINIMA_APP } from '@broto/config'
 import type { Banco } from '@broto/db'
 import {
   Apps,
@@ -610,6 +610,7 @@ export function criaApp(d: Dependencias) {
       ok: true,
       app: 'broto.chat',
       versao: VERSAO,
+      versaoMinimaApp: VERSAO_MINIMA_APP,
       publico: cfg.PUBLIC_URL,
     }),
   )
