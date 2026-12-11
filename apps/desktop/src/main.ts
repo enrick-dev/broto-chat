@@ -492,6 +492,21 @@ const tenta = async (f: () => Promise<unknown>) => {
   }
 }
 const avisa = () => janela?.webContents.send('broto:pc:mudou')
+
+/**
+ * Entrar neste computador, sem senha (#356/#357): pede ao servidor local um bilhete de uso único
+ * com o token do app e entrega à página. Sem servidor local, ou com a entrada desligada (404),
+ * devolve null. O bilhete nunca é registrado nem guardado aqui.
+ */
+trata('entrada-local-bilhete', async () => {
+  if (!endereco()) return null
+  try {
+    const r = await sistema<{ bilhete?: unknown }>('entrada-local', {})
+    return typeof r.bilhete === 'string' && r.bilhete ? r.bilhete : null
+  } catch {
+    return null
+  }
+})
 aoMudar(() => {
   avisa()
   atualizaBandeja()
