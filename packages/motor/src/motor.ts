@@ -1010,6 +1010,16 @@ export class Motor {
       let trocou = false
       const trocaParaReserva = (erro: Error) => {
         if (trocou || !agente.reserva) throw erro
+        // ADR 0028: quem roda no local nunca cai para a nuvem, nem por erro nem por limite.
+        // claude-code também conta como nuvem: o programa é local, mas fala com a nuvem
+        if (agente.provedor === 'ollama' && agente.reserva.provedor !== 'ollama') {
+          trocou = true
+          passo(
+            `Bloqueei a troca para a nuvem (${agente.reserva.provedor}): este agente só usa modelo local.`,
+            'falhou',
+          )
+          throw erro
+        }
         trocou = true
         cerebro = { ...agente, provedor: agente.reserva.provedor, modelo: agente.reserva.modelo }
         provedor = this.provedor(cerebro)

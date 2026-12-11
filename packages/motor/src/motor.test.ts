@@ -406,6 +406,45 @@ describe('cron', () => {
     ).toBe(true)
   })
 
+  test('agente local nunca cai para a nuvem: zero chamadas, nos dois caminhos', async () => {
+    for (const caminho of ['montar', 'executar'] as const) {
+      let chamadasNuvem = 0
+      let provedoresNuvem = 0
+      const nuvem: Provedor = {
+        async responde() {
+          chamadasNuvem++
+          return { texto: 'nuvem', chamadas: [], uso: { entrada: 1, saida: 1 } }
+        },
+      }
+      const { db, motor, agente, conversa, pede } = prepara(undefined, {
+        provedorDe: (a) => {
+          if (a.provedor === 'anthropic') {
+            provedoresNuvem++
+            return nuvem
+          }
+          if (caminho === 'montar') throw new Error('runtime local fora do ar')
+          return {
+            async responde() {
+              throw new Error('runtime local caiu')
+            },
+          }
+        },
+      })
+      db.atualizaAgente(agente.id, {
+        provedor: 'ollama',
+        modelo: 'llama3.2',
+        reserva: { provedor: 'anthropic', modelo: 'claude-sonnet-5-5' },
+      })
+      const exec = pede('oi')
+      await motor.ocioso()
+      expect(chamadasNuvem).toBe(0)
+      expect(provedoresNuvem).toBe(0)
+      const ultima = db.mensagens(conversa.id).at(-1)
+      expect(ultima?.partes.some((p) => p.tipo === 'erro')).toBe(true)
+      expect(JSON.stringify(db.execucao(exec.id)?.passos)).toContain('Bloqueei a troca para a nuvem')
+    }
+  })
+
   test('o agente principal recebe as novidades do time no turno, não no sistema', async () => {
     // a execução da Seiva também roda; guarda todos os pedidos e olha o do agente principal
     const sistemas: string[] = []
