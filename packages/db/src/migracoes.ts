@@ -609,4 +609,7 @@ export const MIGRACOES: string[] = [
     PRIMARY KEY (cartao_id, acao_id)
   );
   `,
+  `
+  ALTER TABLE agentes ADD COLUMN somente_local INTEGER NOT NULL DEFAULT 0;
+  `,
 ]
