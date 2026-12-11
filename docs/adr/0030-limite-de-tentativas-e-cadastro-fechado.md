@@ -1,4 +1,4 @@
-# 0027. Limite de tentativas e cadastro fechado
+# 0030. Limite de tentativas e cadastro fechado
 
 - Status: proposto
 - Data: 2026-12-10
@@ -10,7 +10,7 @@ pessoa. Hoje `/api/conta/entrar` e `/api/conta/cadastro` aceitam qualquer númer
 qualquer um que alcance o endereço cria conta e workspace. Isso abre força bruta na senha e no
 código TOTP, enumeração de e-mails e cadastro de estranhos no servidor de alguém.
 
-(O número 0026 já é da identidade visual; este é o 0027.)
+(O número 0026 está reservado à identidade visual e o 0027 já é da ponte MCP; este é o 0030.)
 
 ## Decisão
 
