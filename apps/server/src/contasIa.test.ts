@@ -249,7 +249,16 @@ describe('contas de IA', () => {
     const lista = `/api/w/${wsOutra}/contas-ia`
     const cria = (corpo: Json) => outra('POST', lista, corpo)
     expect((await cria({ provedor: 'ollama', apelido: 'Sem endereço' })).status).toBe(400)
-    for (const ruim of ['localhost:11434', 'ftp://x/v1', 'http://eu:senha@localhost/v1', 'lixo'])
+    for (const ruim of [
+      'localhost:11434',
+      'ftp://x/v1',
+      'http://eu:senha@localhost/v1',
+      'lixo',
+      'http://169.254.169.254/latest',
+      'http://example.com/v1',
+      'http://10.0.0.5:11434/v1',
+      'http://qualquer.localhost:11434/v1',
+    ])
       expect((await cria({ provedor: 'ollama', apelido: 'Ruim', enderecoBase: ruim })).status).toBe(400)
     expect(
       (

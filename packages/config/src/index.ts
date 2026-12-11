@@ -64,6 +64,11 @@ export const esquema = z.object({
   LIMITE_JANELA_S: z.coerce.number().int().positive().default(900),
   /** teto de contas de IA em uso por workspace */
   MAX_CONTAS_IA: z.coerce.number().int().positive().default(50),
+  /** aceita contas de IA locais em rede privada (10/8, 172.16/12, 192.168/16). Link-local nunca. */
+  CONTAS_IA_REDE_PRIVADA: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   /** busca por embeddings na memória: desligada por padrão, só por escolha da pessoa */
   MEMORIA_EMBEDDINGS: z.enum(['ligado', 'desligado']).default('desligado'),
   /** modelo de embedding do Ollama usado na busca por similaridade da memória */
