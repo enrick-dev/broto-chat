@@ -25,6 +25,7 @@ import {
   type EstadoExecucao,
   type EstadoTarefa,
   type Evento,
+  type IniciadorEvento,
   type EventoEntrada,
   EXPIRA_CARTAO_MS,
   EXPIRA_GRAVACAO_MS,
@@ -523,6 +524,8 @@ const paraEvento = (l: Linha): Evento => ({
   tipo: s(l.tipo),
   atorTipo: s(l.ator_tipo) as Evento['atorTipo'],
   atorId: ou(l.ator_id),
+  iniciador: (ou(l.iniciador) ?? 'nao_registrado') as Evento['iniciador'],
+  iniciadorId: ou(l.iniciador_id),
   resumo: s(l.resumo),
   dados: json(l.dados, {}),
   criadoEm: n(l.criado_em),
@@ -3336,10 +3339,32 @@ export class Banco {
 
   // ---- auditoria
 
-  registra(d: Omit<Evento, 'id' | 'criadoEm'>): Evento {
-    const e: Evento = { ...d, id: novoId(), criadoEm: Date.now() }
+  /**
+   * Quem iniciou a ação, decidido aqui no servidor (nunca pelo que o modelo escreve):
+   * pelo que foi dado, senão pela execução ligada ao evento, senão pelo ator.
+   */
+  private iniciadorDe(
+    d: Pick<Evento, 'tipo' | 'atorTipo' | 'atorId' | 'dados'>,
+  ): { iniciador: IniciadorEvento; iniciadorId: Id | null } {
+    if (d.atorTipo === 'pessoa') return { iniciador: 'pessoa', iniciadorId: d.atorId }
+    if (d.tipo.startsWith('memoria.')) return { iniciador: 'memoria', iniciadorId: d.atorId }
+    const x = typeof d.dados.execucaoId === 'string' ? this.execucao(d.dados.execucaoId) : null
+    if (x) {
+      if (x.delegacaoId) return { iniciador: 'passagem', iniciadorId: x.delegacaoId }
+      if (x.rotinaId) return { iniciador: 'rotina', iniciadorId: x.rotinaId }
+      if (x.pessoaId) return { iniciador: 'pessoa', iniciadorId: x.pessoaId }
+    }
+    if (typeof d.dados.delegacaoId === 'string') return { iniciador: 'passagem', iniciadorId: d.dados.delegacaoId }
+    if (typeof d.dados.rotinaId === 'string') return { iniciador: 'rotina', iniciadorId: d.dados.rotinaId }
+    if (d.atorTipo === 'sistema') return { iniciador: 'sistema', iniciadorId: null }
+    return { iniciador: 'nao_registrado', iniciadorId: null }
+  }
+
+  registra(d: Omit<Evento, 'id' | 'criadoEm' | 'iniciador' | 'iniciadorId'>): Evento {
+    const e: Evento = { ...d, ...this.iniciadorDe(d), id: novoId(), criadoEm: Date.now() }
     this.roda(
-      'INSERT INTO eventos VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      `INSERT INTO eventos (id, workspace_id, tipo, ator_tipo, ator_id, resumo, dados, criado_em, iniciador, iniciador_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       e.id,
       e.workspaceId,
       e.tipo,
@@ -3348,6 +3373,8 @@ export class Banco {
       e.resumo,
       JSON.stringify(e.dados),
       e.criadoEm,
+      e.iniciador,
+      e.iniciadorId,
     )
     return e
   }
@@ -3355,7 +3382,14 @@ export class Banco {
   eventos(
     workspaceId: Id,
     limite = 100,
-    f: { desde?: number; ate?: number; atorId?: Id; tipo?: string; dado?: [string, string] } = {},
+    f: {
+      desde?: number
+      ate?: number
+      atorId?: Id
+      tipo?: string
+      dado?: [string, string]
+      iniciadores?: readonly IniciadorEvento[]
+    } = {},
   ): Evento[] {
     const onde = ['workspace_id = ?']
     const vals: unknown[] = [workspaceId]
@@ -3370,6 +3404,10 @@ export class Banco {
     if (f.atorId) {
       onde.push('ator_id = ?')
       vals.push(f.atorId)
+    }
+    if (f.iniciadores?.length) {
+      onde.push(`iniciador IN (${f.iniciadores.map(() => '?').join(',')})`)
+      vals.push(...f.iniciadores)
     }
     if (f.tipo) {
       onde.push('tipo LIKE ?')
