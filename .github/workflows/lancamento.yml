@@ -19,7 +19,9 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - name: a tag bate com a versão do app
-        run: test "v$(jq -r .version apps/desktop/package.json)" = "${GITHUB_REF_NAME}"
+        run: |
+          test "v$(jq -r .version apps/desktop/package.json)" = "${GITHUB_REF_NAME}"
+          test "$(jq -r .version package.json)" = "$(jq -r .version apps/desktop/package.json)"
       - working-directory: apps/desktop
         run: |
           ARCH=x64 bun run scripts/empacota.ts --servidor
