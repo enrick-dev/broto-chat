@@ -37,6 +37,7 @@ import {
   type MembroEquipe,
   type Memoria,
   type Mensagem,
+  type ModoResposta,
   type Mudanca,
   type PaginaWiki,
   type Parte,
@@ -165,6 +166,8 @@ const paraConversa = (l: Linha): Conversa => ({
   descricao: s(l.descricao),
   agenteId: ou(l.agente_id),
   permissoes: json<ExcecaoCanal[]>(l.permissoes, []),
+  arquivada: Boolean(l.arquivada),
+  respostas: json<Record<Id, ModoResposta>>(l.respostas, {}),
   criadoEm: n(l.criado_em),
   ...(l.nao_lidas !== undefined ? { naoLidas: n(l.nao_lidas) } : {}),
   ...(l.ultima_em !== undefined ? { ultimaEm: n(l.ultima_em) } : {}),
@@ -1313,14 +1316,25 @@ export class Banco {
     )
   }
 
-  atualizaConversa(id: Id, d: { nome?: string; descricao?: string; permissoes?: ExcecaoCanal[] }) {
+  atualizaConversa(
+    id: Id,
+    d: {
+      nome?: string
+      descricao?: string
+      permissoes?: ExcecaoCanal[]
+      arquivada?: boolean
+      respostas?: Record<Id, ModoResposta>
+    },
+  ) {
     const c = this.conversa(id)
     if (!c) return null
     this.roda(
-      'UPDATE conversas SET nome = ?, descricao = ?, permissoes = ? WHERE id = ?',
+      'UPDATE conversas SET nome = ?, descricao = ?, permissoes = ?, arquivada = ?, respostas = ? WHERE id = ?',
       d.nome?.trim() || c.nome,
       d.descricao ?? c.descricao,
       JSON.stringify(d.permissoes ?? c.permissoes ?? []),
+      (d.arquivada ?? c.arquivada) ? 1 : 0,
+      JSON.stringify(d.respostas ?? c.respostas ?? {}),
       id,
     )
     return this.conversa(id)
