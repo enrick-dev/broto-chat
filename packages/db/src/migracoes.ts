@@ -562,4 +562,7 @@ export const MIGRACOES: string[] = [
   `
   ALTER TABLE aprovacoes ADD COLUMN decidida_onde TEXT;
   `,
+  `
+  ALTER TABLE agentes ADD COLUMN somente_local INTEGER NOT NULL DEFAULT 0;
+  `,
 ]
