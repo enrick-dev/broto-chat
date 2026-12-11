@@ -45,3 +45,7 @@ e Auth0.
   sem esperar o próximo login) é o próximo passo.
 - Rotas de leitura menos usadas (busca global, auditoria) ainda não filtram por escopo; a
   auditoria já pede permissão própria.
+- O login só vale com `email_verified` igual a `true` (ou o texto `'true'`, que alguns
+  provedores mandam). Se o campo não vem, o login é recusado. Provedores que não mandam o campo
+  (o Azure AD, por exemplo) precisam ser configurados para mandá-lo; uma exceção por workspace
+  seria decisão nova.
