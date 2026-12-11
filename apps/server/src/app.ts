@@ -325,7 +325,9 @@ function validaSomenteLocal(
 }
 
 /** Reservas em ordem de tentativa: sem repetir o mesmo modelo na mesma conta. */
-function validaModeloReserva(lista: { provedor: string; modelo: string; contaId?: string | null }[] | undefined) {
+function validaModeloReserva(
+  lista: { provedor: string; modelo: string; contaId?: string | null }[] | undefined,
+) {
   const vistos = new Set<string>()
   for (const m of lista ?? []) {
     const k = `${m.contaId ?? ''}|${m.provedor}|${m.modelo}`

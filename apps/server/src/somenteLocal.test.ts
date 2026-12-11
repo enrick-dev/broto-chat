@@ -147,7 +147,9 @@ test('reserva de modelo: padrão, limite de 3, repetida, somente local e duplica
   expect(ok.dados.modeloReserva).toHaveLength(2)
   expect(banco.agente(id)?.politicaTroca).toBe('automatico')
 
-  expect((await u('PATCH', `${base}/${id}`, { modeloReserva: [m('a'), m('b'), m('c'), m('d')] })).status).toBe(400)
+  expect(
+    (await u('PATCH', `${base}/${id}`, { modeloReserva: [m('a'), m('b'), m('c'), m('d')] })).status,
+  ).toBe(400)
   expect((await u('PATCH', `${base}/${id}`, { modeloReserva: [m('a'), m('a')] })).status).toBe(400)
   expect((await u('PATCH', `${base}/${id}`, { politicaTroca: 'sempre' })).status).toBe(400)
 
