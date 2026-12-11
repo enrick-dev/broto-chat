@@ -371,6 +371,15 @@ export const api = {
   entregas: (ws: string) => pede<Entrega[]>('GET', w(ws, '/entregas')),
   urlEntrega: (ws: string, id: string) => `/api${w(ws, `/entregas/${id}/arquivo`)}`,
 
+  /** Rota do servidor ainda por vir (#254): enquanto não existe, a tela mostra o erro tratado. */
+  modelosLocais: (ws: string) =>
+    pede<import('./telas/ModelosLocais').ResultadoModelosLocais>('GET', w(ws, '/modelos-locais')),
+  testaModeloLocal: (ws: string, base: string, modelo: string) =>
+    pede<{ capacidade: import('./telas/ModelosLocais').CapacidadeLocal }>(
+      'POST',
+      w(ws, '/modelos-locais/testar'),
+      { base, modelo },
+    ).then((r) => r.capacidade),
   contasIa: (ws: string) => pede<ContaIa[]>('GET', w(ws, '/contas-ia')),
   mudaContaIa: (
     ws: string,

@@ -6,6 +6,7 @@ import { avisa } from '../ui/Avisos'
 import { Botao, Etiqueta, quando } from '../ui/base'
 import { Esqueleto, Falha } from '../ui/Estados'
 import { Menu } from '../ui/Menu'
+import { ModelosLocais } from './ModelosLocais'
 
 const NOME_PROVEDOR: Record<string, string> = {
   anthropic: 'Claude (por API)',
@@ -227,6 +228,7 @@ export function ContasIaSecao() {
           </ul>
         )}
       </section>
+      <ModelosLocais />
     </>
   )
 }
