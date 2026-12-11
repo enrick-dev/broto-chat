@@ -11,6 +11,7 @@ import {
   dentro,
   descreve,
   desfaz,
+  descobreRuntimes,
   type GanchosGestao,
   Motor,
   nomeDeHabilidade,
@@ -20,6 +21,7 @@ import {
   proxima,
   segredosDaConexao,
   slugLivre,
+  testaCapacidade,
   valida,
 } from '@broto/motor'
 import {
@@ -122,6 +124,8 @@ export interface Dependencias {
   nuvens?: ProvedorNuvem[]
   /** troca o fetch do webhook de auditoria (testes) */
   fetch?: typeof fetch
+  /** troca o fetch da descoberta e do teste de modelos locais (testes) */
+  buscaLocal?: typeof fetch
 }
 
 const SEGREDOS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OLLAMA_URL'] as const
@@ -3315,6 +3319,34 @@ export function criaApp(d: Dependencias) {
     exige(c, 'chaves.ia')
     purgaContas()
     return c.json(db.contasIa(c.get('workspace').id))
+  })
+
+  /**
+   * Runtimes locais (Ollama, LM Studio) achados em 127.0.0.1. Só lê a lista de modelos, e só
+   * quando a tela de contas pede (nada roda em segundo plano).
+   */
+  w.get('/contas-ia/locais', async (c) => {
+    exige(c, 'chaves.ia')
+    const runtimes = await descobreRuntimes(d.buscaLocal ? { busca: d.buscaLocal } : {})
+    return c.json({ runtimes })
+  })
+
+  const esquemaTesteLocal = z.object({
+    base: z.string().trim().max(500),
+    modelo: z.string().trim().min(1).max(120),
+  })
+  /** teste de capacidade: uma chamada de ferramenta inofensiva, só em endereço desta máquina */
+  w.post('/contas-ia/locais/testar', async (c) => {
+    exige(c, 'chaves.ia')
+    const b = await corpo(c, esquemaTesteLocal)
+    let host = ''
+    try {
+      host = new URL(b.base).hostname
+    } catch {}
+    if (!enderecoLocalValido(b.base) || !['127.0.0.1', 'localhost', '[::1]'].includes(host))
+      throw new ErroPedido(400, 'O teste só vale para um modelo nesta máquina (127.0.0.1).')
+    const capacidade = await testaCapacidade(b.base, b.modelo, d.buscaLocal ? { busca: d.buscaLocal } : {})
+    return c.json({ capacidade })
   })
 
   w.post('/contas-ia', async (c) => {
