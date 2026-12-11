@@ -110,6 +110,7 @@ import {
 } from './auth'
 import type { Cifra } from './cifra'
 import { criaEnviador } from './email'
+import { recusaEnderecoLocal } from './enderecoLocal'
 import { Central } from './eventos'
 import { BloqueioTotp, ipDoPedido, Limitador, limitaPorIp, recusaComEspera } from './limite'
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
@@ -401,7 +402,13 @@ export function criaApp(d: Dependencias) {
   const enderecoLocalDaConta = (ws: Id) => {
     const conta = db
       .contasIa(ws)
-      .find((x) => x.provedor === 'ollama' && x.estado === 'ativa' && x.enderecoBase)
+      .find(
+        (x) =>
+          x.provedor === 'ollama' &&
+          x.estado === 'ativa' &&
+          x.enderecoBase &&
+          !recusaEnderecoLocal(x.enderecoBase, { redePrivada: cfg.CONTAS_IA_REDE_PRIVADA }),
+      )
     return conta?.enderecoBase?.replace(/\/v1\/?$/, '')
   }
   const motor =
@@ -3703,15 +3710,8 @@ export function criaApp(d: Dependencias) {
     enderecoBase: z.string().trim().max(500).optional(),
     modelo: z.string().trim().max(120).optional(),
   })
-  /** o endereço de uma conta local tem de ser http ou https, sem usuário e senha embutidos */
-  const enderecoLocalValido = (v: string) => {
-    try {
-      const u = new URL(v)
-      return (u.protocol === 'http:' || u.protocol === 'https:') && !u.username && !u.password
-    } catch {
-      return false
-    }
-  }
+  /** recusa o endereço de uma conta local fora da regra (loopback; rede privada só com opção) */
+  const recusaEndereco = (v: string) => recusaEnderecoLocal(v, { redePrivada: cfg.CONTAS_IA_REDE_PRIVADA })
 
   w.get('/contas-ia', (c) => {
     exige(c, 'chaves.ia')
@@ -3737,11 +3737,7 @@ export function criaApp(d: Dependencias) {
   w.post('/contas-ia/locais/testar', async (c) => {
     exige(c, 'chaves.ia')
     const b = await corpo(c, esquemaTesteLocal)
-    let host = ''
-    try {
-      host = new URL(b.base).hostname
-    } catch {}
-    if (!enderecoLocalValido(b.base) || !['127.0.0.1', 'localhost', '[::1]'].includes(host))
+    if (recusaEnderecoLocal(b.base, { redePrivada: false }))
       throw new ErroPedido(400, 'O teste só vale para um modelo nesta máquina (127.0.0.1).')
     const capacidade = await testaCapacidade(b.base, b.modelo, d.buscaLocal ? { busca: d.buscaLocal } : {})
     return c.json({ capacidade })
@@ -3755,11 +3751,8 @@ export function criaApp(d: Dependencias) {
       throw new ErroPedido(400, 'Falta a chave da conta.')
     if (b.provedor === 'ollama') {
       if (!b.enderecoBase) throw new ErroPedido(400, 'Falta o endereço do modelo local.')
-      if (!enderecoLocalValido(b.enderecoBase))
-        throw new ErroPedido(
-          400,
-          'O endereço precisa começar com http:// ou https:// e não ter usuário e senha.',
-        )
+      const recusa = recusaEndereco(b.enderecoBase)
+      if (recusa) throw new ErroPedido(400, recusa)
     } else if (b.enderecoBase || b.runtime || b.modelo)
       throw new ErroPedido(400, 'Endereço, runtime e modelo valem só para conta local.')
     if (db.contasIa(ws.id).some((x) => x.apelido.toLowerCase() === b.apelido.toLowerCase()))
