@@ -371,6 +371,15 @@ export const api = {
   entregas: (ws: string) => pede<Entrega[]>('GET', w(ws, '/entregas')),
   urlEntrega: (ws: string, id: string) => `/api${w(ws, `/entregas/${id}/arquivo`)}`,
 
+  /** Rotas da #254: só leem 127.0.0.1 quando a tela abre. */
+  modelosLocais: (ws: string) =>
+    pede<import('./telas/ModelosLocais').ResultadoModelosLocais>('GET', w(ws, '/contas-ia/locais')),
+  testaModeloLocal: (ws: string, base: string, modelo: string) =>
+    pede<{ capacidade: import('./telas/ModelosLocais').CapacidadeLocal }>(
+      'POST',
+      w(ws, '/contas-ia/locais/testar'),
+      { base, modelo },
+    ).then((r) => r.capacidade),
   contasIa: (ws: string) => pede<ContaIa[]>('GET', w(ws, '/contas-ia')),
   mudaContaIa: (
     ws: string,
