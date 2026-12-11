@@ -23,7 +23,7 @@ const classe4 = (p: number[]): 'loopback' | 'privado' | 'linklocal' | 'outro' =>
 
 const classe = (hostBruto: string): 'loopback' | 'privado' | 'linklocal' | 'outro' => {
   const h = hostBruto.toLowerCase().replace(/^\[|\]$/g, '')
-  if (h === 'localhost' || h.endsWith('.localhost')) return 'loopback'
+  if (h === 'localhost') return 'loopback'
   const v4 = ipv4(h)
   if (v4) return classe4(v4)
   if (!h.includes(':')) return 'outro'
