@@ -399,6 +399,70 @@ describe('cron', () => {
     expect(JSON.stringify(ultima?.partes.find((p) => p.tipo === 'passos'))).toContain('reserva')
   })
 
+  describe('repetição em erro do provedor', () => {
+    const roda = async (erros: string[], opcoes: { reserva?: boolean } = {}) => {
+      let chamadas = 0
+      const esperas: number[] = []
+      const flaky: Provedor = {
+        async responde(p) {
+          chamadas++
+          const msg = erros[chamadas - 1]
+          if (msg) throw new Error(msg)
+          return demo().responde(p)
+        },
+      }
+      const { db, motor, agente, conversa, pede } = prepara(undefined, {
+        provedorDe: () => flaky,
+        repeticao: { repeticoes: 2, recuoMs: 100, recuoMaxMs: 1000 },
+        dorme: async (ms) => {
+          esperas.push(ms)
+        },
+      })
+      if (opcoes.reserva) db.atualizaAgente(agente.id, { reserva: { provedor: 'demo', modelo: 'demo' } })
+      pede('oi')
+      await motor.ocioso()
+      const ultima = db.mensagens(conversa.id).at(-1)
+      const passos = JSON.stringify(ultima?.partes.find((p) => p.tipo === 'passos') ?? '')
+      return { chamadas, esperas, ultima, passos }
+    }
+
+    test('429 e 503 repetem com recuo e a execução termina', async () => {
+      const r = await roda(['429 rate limit', '503 unavailable'])
+      expect(r.chamadas).toBe(3)
+      expect(r.esperas.length).toBe(2)
+      expect(r.esperas[1] ?? 0).toBeGreaterThan(r.esperas[0] ?? 0)
+      expect(r.ultima?.partes.some((p) => p.tipo === 'erro')).toBe(false)
+      expect(r.passos).toContain('tentativa 1 de 2')
+      expect(r.passos).toContain('tentativa 2 de 2')
+      expect(r.passos).toContain('429')
+    })
+
+    test('erro de rede repete', async () => {
+      const r = await roda(['fetch failed'])
+      expect(r.chamadas).toBe(2)
+    })
+
+    test('401 e 400 não repetem', async () => {
+      for (const msg of ['401 unauthorized', '400 bad request']) {
+        const r = await roda([msg, msg, msg])
+        expect(r.chamadas).toBe(1)
+        expect(r.esperas.length).toBe(0)
+      }
+    })
+
+    test('passou do teto de tentativas: falha depois de 3 chamadas', async () => {
+      const r = await roda(['503', '503', '503', '503'])
+      expect(r.chamadas).toBe(3)
+      expect(r.esperas.length).toBe(2)
+    })
+
+    test('repete no mesmo provedor antes de ir para a reserva', async () => {
+      const r = await roda(['503', '503', '503'], { reserva: true })
+      expect(r.chamadas).toBeGreaterThanOrEqual(3)
+      expect(r.passos).toContain('tentativa 2 de 2')
+    })
+  })
+
   test('cérebro de reserva entra quando o principal falha', async () => {
     const quebrado: Provedor = {
       async responde() {
@@ -432,7 +496,12 @@ describe('cron', () => {
   })
 
   test('agente local nunca cai para a nuvem: zero chamadas, nos dois caminhos', async () => {
-    for (const caminho of ['montar', 'executar'] as const) {
+    for (const [caminho, somenteLocal] of [
+      ['montar', false],
+      ['executar', false],
+      ['montar', true],
+      ['executar', true],
+    ] as const) {
       let chamadasNuvem = 0
       let provedoresNuvem = 0
       const nuvem: Provedor = {
@@ -458,6 +527,7 @@ describe('cron', () => {
       db.atualizaAgente(agente.id, {
         provedor: 'ollama',
         modelo: 'llama3.2',
+        somenteLocal,
         reserva: { provedor: 'anthropic', modelo: 'claude-sonnet-5-5' },
       })
       const exec = pede('oi')
@@ -593,7 +663,8 @@ describe('resiliência', () => {
         return { texto: 'Voltei.', chamadas: [], uso: { entrada: 1, saida: 1 } }
       },
     }
-    const x = prepara(instavel)
+    // sem repetição na chamada: o erro vai para a fila da execução
+    const x = prepara(instavel, { repeticao: { repeticoes: 0, recuoMs: 0, recuoMaxMs: 0 } })
     const e = x.pede('oi')
     await x.motor.ocioso()
     const espera = x.db.execucao(e.id)
@@ -759,5 +830,62 @@ describe('resumo do cartão de aprovação', () => {
     expect(r).toContain('Suporte')
     expect(r).toContain('sim')
     expect(r).toContain('a, b')
+  })
+})
+
+describe('freio de execuções locais', () => {
+  function local() {
+    let ativas = 0
+    let pico = 0
+    const portas: (() => void)[] = []
+    const prov: Provedor = {
+      async responde() {
+        ativas++
+        pico = Math.max(pico, ativas)
+        await new Promise<void>((ok) => portas.push(ok))
+        ativas--
+        return { texto: 'ok', chamadas: [], uso: { entrada: 1, saida: 1 } }
+      },
+    }
+    const t = prepara(prov, { paralelasLocais: 1 })
+    t.db.atualizaAgente(t.agente.id, { provedor: 'ollama', modelo: 'llama3.2' })
+    const espera = async (n: number) => {
+      for (let i = 0; i < 200 && portas.length < n; i++) await Bun.sleep(5)
+    }
+    return { ...t, portas, espera, pico: () => pico }
+  }
+
+  test('a segunda espera a vaga e roda quando a primeira termina', async () => {
+    const t = local()
+    const a = t.pede('um')
+    const b = t.pede('dois')
+    await t.espera(1)
+    await Bun.sleep(50)
+    expect(t.portas).toHaveLength(1)
+    expect(t.db.execucao(b.id)?.estado).not.toBe('pronta')
+    t.portas[0]?.()
+    await t.espera(2)
+    t.portas[1]?.()
+    await t.motor.ocioso()
+    expect(t.pico()).toBe(1)
+    expect(t.db.execucao(a.id)?.estado).toBe('pronta')
+    expect(t.db.execucao(b.id)?.estado).toBe('pronta')
+  })
+
+  test('parar quem espera não trava as demais', async () => {
+    const t = local()
+    t.pede('um')
+    const b = t.pede('dois')
+    const c = t.pede('tres')
+    await t.espera(1)
+    await Bun.sleep(50)
+    t.motor.para(b.id)
+    t.portas[0]?.()
+    await t.espera(2)
+    t.portas[1]?.()
+    await t.motor.ocioso()
+    expect(t.db.execucao(b.id)?.estado).toBe('parada')
+    expect(t.db.execucao(c.id)?.estado).toBe('pronta')
+    expect(t.pico()).toBe(1)
   })
 })

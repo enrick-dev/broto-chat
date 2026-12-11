@@ -562,4 +562,60 @@ export const MIGRACOES: string[] = [
   `
   ALTER TABLE aprovacoes ADD COLUMN decidida_onde TEXT;
   `,
+  // gravar tarefa e habilidade proposta (#277, ADR 0031): o bruto expira em 24 horas
+  `
+  ALTER TABLE habilidades ADD COLUMN estado TEXT NOT NULL DEFAULT 'ativa';
+  ALTER TABLE habilidades ADD COLUMN versao INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE habilidade_versoes (
+    habilidade_id TEXT NOT NULL REFERENCES habilidades(id) ON DELETE CASCADE,
+    versao INTEGER NOT NULL,
+    titulo TEXT NOT NULL,
+    descricao TEXT NOT NULL DEFAULT '',
+    instrucao TEXT NOT NULL,
+    criado_em INTEGER NOT NULL,
+    PRIMARY KEY (habilidade_id, versao)
+  );
+  CREATE TABLE gravacoes (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    pessoa_id TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    passos TEXT NOT NULL,
+    criado_em INTEGER NOT NULL,
+    expira_em INTEGER NOT NULL
+  );
+  CREATE INDEX gravacoes_ws ON gravacoes(workspace_id, expira_em);
+  `,
+  // cartão nativo na Conversa (#285, ADR 0032): o servidor guarda o que desenhou e o que cada ação fez
+  `
+  CREATE TABLE cartoes (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    conversa_id TEXT NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+    mensagem_id TEXT,
+    pessoa_id TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'aberto',
+    conteudo TEXT NOT NULL,
+    criado_em INTEGER NOT NULL,
+    expira_em INTEGER NOT NULL
+  );
+  CREATE INDEX cartoes_ws ON cartoes(workspace_id, conversa_id);
+  CREATE TABLE cartao_acoes (
+    cartao_id TEXT NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE,
+    acao_id TEXT NOT NULL,
+    pessoa_id TEXT NOT NULL,
+    resultado TEXT NOT NULL,
+    criado_em INTEGER NOT NULL,
+    PRIMARY KEY (cartao_id, acao_id)
+  );
+  `,
+  // canais: arquivar de verdade e como cada agente responde (#196)
+  `
+  ALTER TABLE conversas ADD COLUMN arquivada INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE conversas ADD COLUMN respostas TEXT NOT NULL DEFAULT '{}';
+  `,
+  // agente somente local (#267)
+  `
+  ALTER TABLE agentes ADD COLUMN somente_local INTEGER NOT NULL DEFAULT 0;
+  `,
 ]

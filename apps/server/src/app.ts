@@ -9,6 +9,7 @@ import {
   confereDesfazer,
   confereItem,
   dentro,
+  descobreRuntimes,
   descreve,
   desfaz,
   type GanchosGestao,
@@ -20,6 +21,7 @@ import {
   proxima,
   segredosDaConexao,
   slugLivre,
+  testaCapacidade,
   valida,
 } from '@broto/motor'
 import {
@@ -48,11 +50,13 @@ import {
   type Evento,
   EXPRESSOES_BROTO,
   escopoDe,
+  filtraPassos,
   GRUPOS_FERRAMENTAS,
   gerenciaAgente,
   HABILIDADES_PRONTAS,
   type Id,
   inicioDoMes,
+  instrucaoDosPassos,
   limiteDe,
   type Mudanca,
   montaCaixa,
@@ -70,16 +74,20 @@ import {
   podeFalar,
   podeNoCanal,
   type RespostaSaude,
+  redige,
   type Setor,
   SSO_PADRAO,
   saudeDo,
   setoresVisiveis,
   somaUsoPorPessoa,
+  TIPOS_DE_PASSO,
   TODAS_PERMISSOES,
   type Workspace,
 } from '@broto/tipos'
 import { type Context, Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { serveStatic } from 'hono/bun'
+import { secureHeaders } from 'hono/secure-headers'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import { emJsonLines, enviaAuditoria, eventoExportado, periodoDaAuditoria } from './auditoria-exporta'
@@ -122,7 +130,14 @@ export interface Dependencias {
   nuvens?: ProvedorNuvem[]
   /** troca o fetch do webhook de auditoria (testes) */
   fetch?: typeof fetch
+  /** troca o fetch da descoberta e do teste de modelos locais (testes) */
+  buscaLocal?: typeof fetch
 }
+
+const laco = (h: string) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]'
+
+/** o maior corpo que a API aceita (10 MB); mais que isso volta 413 */
+const LIMITE_CORPO = 10 * 1024 * 1024
 
 const SEGREDOS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OLLAMA_URL'] as const
 
@@ -261,6 +276,7 @@ const esquemaAgente = z.object({
     })
     .optional(),
   pausado: z.boolean().optional(),
+  somenteLocal: z.boolean().optional(),
   limiteMensal: z.number().positive().max(1_000_000).nullable().optional(),
   limiteExecucoes: z.number().int().positive().max(10_000_000).nullable().optional(),
   sitesLiberados: z
@@ -281,6 +297,14 @@ const esquemaAgente = z.object({
  * O servidor do broto.chat: API em /api, tempo real em /api/w/:ws/eventos (SSE) e, em
  * produção, o front compilado. Um processo só.
  */
+const PROVEDORES_LOCAIS = ['ollama', 'demo']
+/** Agente "somente local" nunca usa a nuvem: nem como cérebro nem como reserva. */
+function validaSomenteLocal(provedor: string, reserva: { provedor: string } | null | undefined) {
+  if (!PROVEDORES_LOCAIS.includes(provedor) || (reserva && !PROVEDORES_LOCAIS.includes(reserva.provedor))) {
+    throw new ErroPedido(400, 'Agente somente local só pode usar provedor local, também na reserva.')
+  }
+}
+
 export function criaApp(d: Dependencias) {
   const { config: cfg, db, cifra } = d
   const central = new Central()
@@ -318,11 +342,33 @@ export function criaApp(d: Dependencias) {
     enderecoInterno: () => cfg.ENDERECO_INTERNO ?? `http://localhost:${cfg.PORT}`,
     dataDir: cfg.DATA_DIR,
     programaMaquina: cfg.MAQUINA_BIN,
+    origemPermitida: (origem, host) => {
+      try {
+        const o = new URL(origem)
+        return (
+          o.origin === new URL(cfg.PUBLIC_URL).origin ||
+          (host !== null && o.host === host) ||
+          (laco(new URL(cfg.PUBLIC_URL).hostname) && laco(o.hostname))
+        )
+      } catch {
+        return false
+      }
+    },
   })
   // o que a gestão faz fora do banco; preenchido mais abaixo (o e-mail nasce depois do motor)
   const ganchosGestao: GanchosGestao = {}
   // o motor nasce antes do e-mail; o aviso dele passa pelo mesmo caminho
   let avisaDoMotor = (ws: Id, a: Aviso) => central.avisa(ws, a)
+  /**
+   * Endereço do runtime local da primeira conta local ativa (ADR 0028), sem o /v1 que o motor
+   * acrescenta. Vence o segredo antigo OLLAMA_URL. Conta removida, desativada ou inválida não conta.
+   */
+  const enderecoLocalDaConta = (ws: Id) => {
+    const conta = db
+      .contasIa(ws)
+      .find((x) => x.provedor === 'ollama' && x.estado === 'ativa' && x.enderecoBase)
+    return conta?.enderecoBase?.replace(/\/v1\/?$/, '')
+  }
   const motor =
     d.motor ??
     new Motor({
@@ -330,9 +376,18 @@ export function criaApp(d: Dependencias) {
       db,
       dataDir: cfg.DATA_DIR,
       avisa: (ws, a) => avisaDoMotor(ws, a),
-      chave: (ws, n) => chaves.get(`${ws}:${n}`) || ambiente[n] || undefined,
+      chave: (ws, n) =>
+        (n === 'OLLAMA_URL' && enderecoLocalDaConta(ws)) ||
+        chaves.get(`${ws}:${n}`) ||
+        ambiente[n] ||
+        undefined,
       ollamaUrl: cfg.OLLAMA_URL,
       claudeBin: cfg.CLAUDE_BIN,
+      repeticao: {
+        repeticoes: cfg.PROVEDOR_REPETICOES,
+        recuoMs: cfg.PROVEDOR_RECUO_MS,
+        recuoMaxMs: cfg.PROVEDOR_RECUO_MAX_MS,
+      },
       openaiBase: cfg.OPENAI_BASE_URL,
       maquinas,
       cofre: async (id) => {
@@ -445,6 +500,29 @@ export function criaApp(d: Dependencias) {
     app.use(caminho, limitaPorIp(porTokenIp, ipDe))
   app.use('/api/conta/cadastro', async (c, next) =>
     c.req.method === 'POST' ? limitaPorIp(porCadastro, ipDe, true)(c, next) : next(),
+  )
+  // cabeçalhos de segurança em toda resposta; HSTS só quando o endereço é https
+  app.use(
+    '*',
+    secureHeaders({
+      xContentTypeOptions: true,
+      xFrameOptions: 'DENY',
+      contentSecurityPolicy: { frameAncestors: ["'none'"] },
+      referrerPolicy: 'same-origin',
+      strictTransportSecurity: cfg.PUBLIC_URL.startsWith('https:')
+        ? 'max-age=15552000; includeSubDomains'
+        : false,
+      crossOriginResourcePolicy: false,
+      crossOriginOpenerPolicy: false,
+    }),
+  )
+  // corpo grande demais é recusado antes de ser lido (413)
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: LIMITE_CORPO,
+      onError: (c) => c.json({ erro: 'O pedido é grande demais.' }, 413),
+    }),
   )
 
   app.onError((erro, c) => {
@@ -1563,12 +1641,15 @@ export function criaApp(d: Dependencias) {
     const b = await corpo(c, esquemaAgente)
     if (db.agentePorNome(ws.id, b.nome)) throw new ErroPedido(409, `Já existe um agente chamado ${b.nome}.`)
     if (b.setorId) doWs(db.setor(b.setorId), ws)
-    const a = db.criaAgente(ws.id, {
-      ...b,
+    if (b.somenteLocal) validaSomenteLocal(b.provedor, b.reserva)
+    const { somenteLocal, ...resto } = b
+    let a = db.criaAgente(ws.id, {
+      ...resto,
       setorId: b.setorId ?? null,
       responsavelId: c.get('pessoa').id,
       criadoPor: c.get('pessoa').id,
     })
+    if (somenteLocal) a = db.atualizaAgente(a.id, { somenteLocal: true }) as Agente
     db.registra({
       workspaceId: ws.id,
       tipo: 'agente.criado',
@@ -1627,6 +1708,8 @@ export function criaApp(d: Dependencias) {
     if (mudancas.maquinaId) doWs(db.maquina(mudancas.maquinaId), ws)
     validaOrganizacao(ws, antes, mudancas)
     exigeGerencia(c, antes)
+    const final = { ...antes, ...mudancas }
+    if (final.somenteLocal) validaSomenteLocal(final.provedor, final.reserva)
     const a = db.atualizaAgente(antes.id, mudancas) as Agente
     const campos = Object.keys(mudancas).join(', ')
     const mudou = Object.keys(mudancas).filter(
@@ -1684,6 +1767,7 @@ export function criaApp(d: Dependencias) {
       sitesLiberados: a.sitesLiberados,
       limiteMensal: a.limiteMensal,
       limiteExecucoes: a.limiteExecucoes,
+      somenteLocal: a.somenteLocal,
       sempreAprovado: a.sempreAprovado,
     })
     const pronto = db.agente(novo.id) as Agente
@@ -1804,6 +1888,55 @@ export function criaApp(d: Dependencias) {
     return conv
   }
 
+  // ---- cartões nativos na Conversa (ADR 0032)
+
+  w.get('/cartoes/:id', (c) => {
+    const ws = c.get('workspace')
+    const k = db.cartao(c.req.param('id'))
+    if (!k || k.workspaceId !== ws.id) throw new ErroPedido(404, 'Cartão não encontrado.')
+    conversaVisivel(c, k.conversaId)
+    return c.json(k)
+  })
+
+  // a tela manda só {acaoId}; o servidor executa o que ELE gravou. Repetir não repete o efeito.
+  w.post('/cartoes/:id/acao', async (c) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
+    const b = await corpo(c, z.object({ acaoId: z.string().min(1).max(100) }))
+    const k = db.cartao(c.req.param('id'))
+    if (!k || k.workspaceId !== ws.id || k.pessoaId !== p.id)
+      throw new ErroPedido(404, 'Cartão não encontrado.')
+    conversaVisivel(c, k.conversaId)
+    const botao = k.cartao.acoes.find((x) => x.acaoId === b.acaoId)
+    if (!botao) throw new ErroPedido(404, 'Esse botão não existe neste cartão.')
+    const r = db.executaAcaoCartao(
+      k.id,
+      botao.acaoId,
+      p.id,
+      () => {
+        if (botao.acao === 'abrir') return { acao: 'abrir', abrir: botao.alvo ?? '' }
+        if (botao.acao === 'ver_na_tela') return { acao: 'ver_na_tela', rota: botao.alvo ?? '' }
+        // aprovar não executa: leva ao cartão de aprovação, com a autonomia da pessoa valendo
+        return { acao: 'aprovar', encaminhado: 'aprovacao', alvo: botao.alvo ?? '' }
+      },
+      botao.acao === 'aprovar',
+    )
+    if (!r.ok) {
+      if (r.motivo === 'fechado') throw new ErroPedido(409, 'Este cartão já foi resolvido ou expirou.')
+      throw new ErroPedido(404, 'Cartão não encontrado.')
+    }
+    if (!r.repetida)
+      db.registra({
+        workspaceId: ws.id,
+        tipo: 'cartao.acao',
+        atorTipo: 'pessoa',
+        atorId: p.id,
+        resumo: `Usou o botão ${botao.acao} de um cartão`,
+        dados: { cartaoId: k.id, acao: botao.acao },
+      })
+    return c.json({ ...r.resultado, repetida: r.repetida })
+  })
+
   w.get('/conversas/:id', (c) => {
     const conv = conversaVisivel(c, c.req.param('id'))
     return c.json({ conversa: conv, participantes: db.participantes(conv.id) })
@@ -1827,9 +1960,38 @@ export function criaApp(d: Dependencias) {
           )
           .max(200)
           .optional(),
+        arquivada: z.boolean().optional(),
+        respostas: z.record(z.string(), z.enum(['chamado', 'sempre', 'nunca'])).optional(),
       }),
     )
     exigeNoCanal(c, conv, 'gerenciar')
+    if ((b.arquivada !== undefined || b.respostas) && conv.tipo !== 'canal')
+      throw new ErroPedido(400, 'Só canais podem ser arquivados ou ter modo de resposta.')
+    if (b.respostas) {
+      for (const id of Object.keys(b.respostas))
+        if (db.agente(id)?.workspaceId !== conv.workspaceId)
+          throw new ErroPedido(400, 'Agente que não é desta equipe.')
+      // só guarda o que foge do padrão
+      b.respostas = Object.fromEntries(Object.entries(b.respostas).filter(([, m]) => m !== 'chamado'))
+      db.registra({
+        workspaceId: conv.workspaceId,
+        tipo: 'conversa.respostas',
+        atorTipo: 'pessoa',
+        atorId: c.get('pessoa').id,
+        resumo: `Mudou como os agentes respondem em #${conv.nome}`,
+        dados: { conversaId: conv.id, antes: conv.respostas ?? {} },
+      })
+    }
+    if (b.arquivada !== undefined && b.arquivada !== Boolean(conv.arquivada)) {
+      db.registra({
+        workspaceId: conv.workspaceId,
+        tipo: b.arquivada ? 'conversa.arquivada' : 'conversa.desarquivada',
+        atorTipo: 'pessoa',
+        atorId: c.get('pessoa').id,
+        resumo: `${b.arquivada ? 'Arquivou' : 'Desarquivou'} o canal #${conv.nome}`,
+        dados: { conversaId: conv.id },
+      })
+    }
     if (b.permissoes) {
       // ninguém mexe em quem está acima: só o dono muda exceções de admins e donos
       if (c.get('cargo') !== 'dono') {
@@ -1968,6 +2130,7 @@ export function criaApp(d: Dependencias) {
     )
     if (b.threadId && db.mensagem(b.threadId)?.conversaId !== conv.id)
       throw new ErroPedido(400, 'Thread de outra conversa.')
+    if (conv.arquivada) throw new ErroPedido(409, 'Este canal está arquivado. Desarquive para escrever.')
     exigeNoCanal(c, conv, 'enviar')
     // quem vai responder: confere antes de gravar a mensagem
     const chamados = [...b.texto.matchAll(/@([\p{L}\d_-]+)/gu)]
@@ -2000,7 +2163,8 @@ export function criaApp(d: Dependencias) {
       }
     }
 
-    // quem responde: na conversa direta, o agente; no canal, quem foi chamado com @
+    // quem responde: na conversa direta, o agente; no canal, quem foi chamado com @,
+    // ajustado pelo modo de cada agente ('sempre' responde a tudo, 'nunca' não responde)
     const alvos = new Map<Id, Agente>()
     if (conv.tipo === 'direta' && conv.agenteId) {
       const a = db.agente(conv.agenteId)
@@ -2011,6 +2175,16 @@ export function criaApp(d: Dependencias) {
       if (a) {
         alvos.set(a.id, a)
         db.adicionaParticipante(conv.id, { tipo: 'agente', id: a.id })
+      }
+    }
+    if (conv.tipo === 'canal') {
+      const modos = conv.respostas ?? {}
+      for (const [id, modo] of Object.entries(modos)) {
+        if (modo === 'nunca') alvos.delete(id)
+        else if (modo === 'sempre' && !alvos.has(id)) {
+          const a = db.agente(id)
+          if (a && !a.arquivado && a.workspaceId === ws.id) alvos.set(a.id, a)
+        }
       }
     }
     // cada agente recebe na caixa de entrada: mensagens seguidas viram uma execução só
@@ -2615,13 +2789,14 @@ export function criaApp(d: Dependencias) {
     agenteId: z.string().nullable().default(null),
   })
 
-  w.get('/habilidades', (c) => c.json(db.habilidades(c.get('workspace').id)))
+  w.get('/habilidades', (c) => c.json(db.habilidades(c.get('workspace').id, true)))
 
   w.post('/habilidades', async (c) => {
     const ws = c.get('workspace')
     const b = await corpo(c, esquemaHabilidade)
     if (b.agenteId) doWs(db.agente(b.agenteId), ws)
-    if (db.habilidadePorNome(ws.id, b.nome)) throw new ErroPedido(409, `Já existe a habilidade /${b.nome}.`)
+    if (db.habilidadePorNome(ws.id, b.nome, true))
+      throw new ErroPedido(409, `Já existe a habilidade /${b.nome}.`)
     const h = db.criaHabilidade({ workspaceId: ws.id, ...b })
     avisa(ws.id, { tipo: 'habilidade', habilidade: h })
     return c.json(h, 201)
@@ -2631,7 +2806,7 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const h = doWs(db.habilidade(c.req.param('id')), ws)
     const b = await corpo(c, esquemaHabilidade.partial())
-    if (b.nome && b.nome !== h.nome && db.habilidadePorNome(ws.id, b.nome))
+    if (b.nome && b.nome !== h.nome && db.habilidadePorNome(ws.id, b.nome, true))
       throw new ErroPedido(409, `Já existe a habilidade /${b.nome}.`)
     const enviado = (await c.req.json().catch(() => ({}))) as Record<string, unknown>
     const mudancas = Object.fromEntries(Object.entries(b).filter(([k]) => k in enviado))
@@ -2662,7 +2837,7 @@ export function criaApp(d: Dependencias) {
       throw new ErroPedido(400, `Não deu para ler a skill: ${(erro as Error).message}.`)
     }
     const nome = nomeDeHabilidade(lida.nome)
-    if (db.habilidadePorNome(ws.id, nome)) throw new ErroPedido(409, `Já existe a habilidade /${nome}.`)
+    if (db.habilidadePorNome(ws.id, nome, true)) throw new ErroPedido(409, `Já existe a habilidade /${nome}.`)
     const h = db.criaHabilidade({ workspaceId: ws.id, ...lida, nome, agenteId: b.agenteId })
     avisa(ws.id, { tipo: 'habilidade', habilidade: h })
     return c.json(h, 201)
@@ -2674,6 +2849,134 @@ export function criaApp(d: Dependencias) {
     db.apagaHabilidade(h.id)
     avisa(ws.id, { tipo: 'habilidade', habilidade: h, removida: true })
     return c.json({ ok: true })
+  })
+
+  // ---- gravar tarefa e propor habilidade (#277, ADR 0031): só local, filtro de segredos no servidor
+
+  const soLocal = () => {
+    let host = ''
+    try {
+      host = new URL(cfg.PUBLIC_URL).hostname
+    } catch {}
+    if (!laco(host)) throw new ErroPedido(403, 'Gravar uma tarefa só vale no servidor desta máquina.')
+  }
+
+  const esquemaGravacao = z.object({
+    titulo: z.string().trim().min(1).max(120),
+    passos: z
+      .array(
+        z.object({
+          tipo: z.enum(TIPOS_DE_PASSO),
+          alvo: z.string().trim().max(500),
+          valor: z.string().max(2000).optional(),
+          campo: z.string().max(40).optional(),
+          autocompletar: z.string().max(80).optional(),
+        }),
+      )
+      .min(1)
+      .max(200),
+  })
+
+  const gravacaoDaPessoa = (c: Context, id: string) => {
+    const g = db.gravacao(id)
+    if (!g || g.workspaceId !== c.get('workspace').id || g.pessoaId !== c.get('pessoa').id)
+      throw new ErroPedido(404, 'Gravação não encontrada (ela some sozinha em 24 horas).')
+    return g
+  }
+
+  w.post('/gravacoes', async (c) => {
+    soLocal()
+    const ws = c.get('workspace')
+    const b = await corpo(c, esquemaGravacao)
+    const passos = filtraPassos(b.passos)
+    const g = db.criaGravacao({
+      workspaceId: ws.id,
+      pessoaId: c.get('pessoa').id,
+      titulo: redige(b.titulo),
+      passos,
+    })
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'gravacao.criada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Gravou uma tarefa (${passos.length} passos, ${passos.filter((p) => p.sensivel).length} sensíveis)`,
+      dados: { gravacaoId: g.id },
+    })
+    return c.json(g, 201)
+  })
+
+  w.get('/gravacoes/:id', (c) => {
+    soLocal()
+    return c.json(gravacaoDaPessoa(c, c.req.param('id')))
+  })
+
+  // aprovar guarda só a habilidade (proposta, versão 1) e apaga o bruto
+  w.post('/gravacoes/:id/aprovar', async (c) => {
+    soLocal()
+    const ws = c.get('workspace')
+    const g = gravacaoDaPessoa(c, c.req.param('id'))
+    const b = await corpo(
+      c,
+      z.object({
+        nome: esquemaHabilidade.shape.nome,
+        titulo: z.string().trim().min(1).max(120).optional(),
+        descricao: z.string().trim().max(300).default(''),
+      }),
+    )
+    if (db.habilidadePorNome(ws.id, b.nome, true))
+      throw new ErroPedido(409, `Já existe a habilidade /${b.nome}.`)
+    const h = db.aprovaGravacao(g.id, {
+      nome: b.nome,
+      titulo: redige(b.titulo ?? g.titulo),
+      descricao: redige(b.descricao),
+      instrucao: instrucaoDosPassos(g.passos),
+    })
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'gravacao.aprovada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Aprovou a gravação como habilidade proposta /${b.nome}`,
+      dados: { habilidadeId: h?.id },
+    })
+    if (h) avisa(ws.id, { tipo: 'habilidade', habilidade: h })
+    return c.json(h, 201)
+  })
+
+  // descartar apaga o bruto; a trilha guarda quem e quando, sem conteúdo
+  w.delete('/gravacoes/:id', (c) => {
+    soLocal()
+    const ws = c.get('workspace')
+    const g = gravacaoDaPessoa(c, c.req.param('id'))
+    db.apagaGravacao(g.id)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'gravacao.descartada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: 'Descartou uma gravação',
+      dados: { gravacaoId: g.id },
+    })
+    return c.json({ ok: true })
+  })
+
+  // ativar: a pessoa revisou a proposta; passa a valer para os agentes
+  w.post('/habilidades/:id/ativar', (c) => {
+    const ws = c.get('workspace')
+    const h = doWs(db.habilidade(c.req.param('id')), ws)
+    if (h.estado !== 'proposta') throw new ErroPedido(409, 'Esta habilidade já está ativa.')
+    const nova = db.ativaHabilidade(h.id)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'habilidade.ativada',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Ativou a habilidade /${h.nome} (versão ${h.versao ?? 1})`,
+      dados: { habilidadeId: h.id },
+    })
+    if (nova) avisa(ws.id, { tipo: 'habilidade', habilidade: nova })
+    return c.json(nova)
   })
 
   // ---- wiki
@@ -3271,6 +3574,8 @@ export function criaApp(d: Dependencias) {
   }
   // a credencial de uma conta removida não pode esperar alguém abrir a lista: o servidor limpa sozinho
   setInterval(purgaContas, 60_000).unref()
+  // gravação vencida (24 horas, ADR 0031) some do disco mesmo que ninguém a leia
+  setInterval(() => db.expiraGravacoes(), 60_000).unref()
   /** só mostra os 4 últimos caracteres quando a chave é longa o bastante para não vazar demais */
   const ultimos4De = (credencial?: string) =>
     credencial && credencial.length >= 12 ? credencial.slice(-4) : ''
@@ -3315,6 +3620,34 @@ export function criaApp(d: Dependencias) {
     exige(c, 'chaves.ia')
     purgaContas()
     return c.json(db.contasIa(c.get('workspace').id))
+  })
+
+  /**
+   * Runtimes locais (Ollama, LM Studio) achados em 127.0.0.1. Só lê a lista de modelos, e só
+   * quando a tela de contas pede (nada roda em segundo plano).
+   */
+  w.get('/contas-ia/locais', async (c) => {
+    exige(c, 'chaves.ia')
+    const runtimes = await descobreRuntimes(d.buscaLocal ? { busca: d.buscaLocal } : {})
+    return c.json({ runtimes })
+  })
+
+  const esquemaTesteLocal = z.object({
+    base: z.string().trim().max(500),
+    modelo: z.string().trim().min(1).max(120),
+  })
+  /** teste de capacidade: uma chamada de ferramenta inofensiva, só em endereço desta máquina */
+  w.post('/contas-ia/locais/testar', async (c) => {
+    exige(c, 'chaves.ia')
+    const b = await corpo(c, esquemaTesteLocal)
+    let host = ''
+    try {
+      host = new URL(b.base).hostname
+    } catch {}
+    if (!enderecoLocalValido(b.base) || !['127.0.0.1', 'localhost', '[::1]'].includes(host))
+      throw new ErroPedido(400, 'O teste só vale para um modelo nesta máquina (127.0.0.1).')
+    const capacidade = await testaCapacidade(b.base, b.modelo, d.buscaLocal ? { busca: d.buscaLocal } : {})
+    return c.json({ capacidade })
   })
 
   w.post('/contas-ia', async (c) => {
@@ -3905,6 +4238,7 @@ export function criaApp(d: Dependencias) {
       }
       try {
         validaOrganizacao(ws, a, m)
+        if (a.somenteLocal) validaSomenteLocal(m.provedor ?? a.provedor, a.reserva)
       } catch (e) {
         recusados.push({ id, nome: a.nome, motivo: (e as Error).message })
         continue

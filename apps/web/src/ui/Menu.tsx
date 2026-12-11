@@ -32,6 +32,9 @@ export function Menu({
   icone = 'pontos',
   gatilho,
   className = '',
+  classeBase,
+  aberto: abertoFora,
+  aoMudar,
 }: {
   itens: ItemMenu[]
   rotulo: string
@@ -39,10 +42,24 @@ export function Menu({
   /** algo no lugar do ícone (um texto) */
   gatilho?: ReactNode
   className?: string
+  /** troca as classes do botão (o padrão é botao-icone, ou botao-fantasma com gatilho) */
+  classeBase?: string
+  /** controle de fora (ex.: abrir pelo botão direito); sem isso o menu cuida do próprio estado */
+  aberto?: boolean
+  aoMudar?: (aberto: boolean) => void
 }) {
-  const [aberto, setAberto] = useState(false)
+  const [abertoDentro, setAbertoDentro] = useState(false)
+  const aberto = abertoFora ?? abertoDentro
+  const setAberto = (v: boolean | ((x: boolean) => boolean)) => {
+    const novo = typeof v === 'function' ? v(aberto) : v
+    setAbertoDentro(novo)
+    aoMudar?.(novo)
+  }
   const botao = useRef<HTMLButtonElement>(null)
-  const fecha = useCallback(() => setAberto(false), [])
+  const fecha = useCallback(() => {
+    setAbertoDentro(false)
+    aoMudar?.(false)
+  }, [aoMudar])
   const { balao, pos } = useBalao(aberto, fecha, botao)
   const validos = itens.filter((i) => !i.desativado)
   if (!itens.length) return null
@@ -57,7 +74,7 @@ export function Menu({
       <button
         ref={botao}
         type="button"
-        className={gatilho ? `botao botao-fantasma botao-p ${className}` : `botao-icone ${className}`}
+        className={`${classeBase ?? (gatilho ? 'botao botao-fantasma botao-p' : 'botao-icone')} ${className}`}
         aria-label={rotulo}
         aria-haspopup="menu"
         aria-expanded={aberto}

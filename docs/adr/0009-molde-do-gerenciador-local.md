@@ -1,6 +1,6 @@
 # 0009. A interface no molde do Gerenciador Local
 
-- Status: aceito
+- Status: substituído por [0026](0026-identidade-visual-propria.md)
 - Data: 2026-12-10
 
 ## Contexto

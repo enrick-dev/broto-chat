@@ -370,6 +370,14 @@ function aplicaNoBanco(
     case 'alterar_agente': {
       const a = db.agente(item.agenteId) as Agente
       const d = { ...item.dados } as Record<string, unknown>
+      // ADR 0028: agente somente local nunca vai para a nuvem; só uma pessoa liga ou desliga isso
+      if (
+        a.somenteLocal &&
+        typeof d.provedor === 'string' &&
+        d.provedor !== 'ollama' &&
+        d.provedor !== 'demo'
+      )
+        throw new Error(`${a.nome} é somente local: não dá para trocar para a nuvem (${d.provedor}).`)
       // acessos e autonomia juntam com o que já existe: mudar um grupo não apaga os outros
       if (item.dados.acessos) d.acessos = { ...a.acessos, ...item.dados.acessos }
       if (item.dados.autonomia) d.autonomia = { ...a.autonomia, ...item.dados.autonomia }

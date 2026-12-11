@@ -39,13 +39,13 @@ export const claro = {
   sobrePrincipal: '#faf6ee',
   acento: '#1a5fcf',
   sobreAcento: '#ffffff',
-  atencao: '#9a6700',
-  aoVivo: '#1f6fe5',
-  pronto: '#1d7a50',
-  risco: '#b5560f',
-  erro: '#c93b37',
-  ia: '#6d4fd6',
-  agendado: '#0e7490',
+  atencao: '#8b5d00',
+  aoVivo: '#1b62cb',
+  pronto: '#1c744c',
+  risco: '#a44e0e',
+  erro: '#b93633',
+  ia: '#6b4ed3',
+  agendado: '#0d6f8a',
 } as const
 
 /** cor do mascote e do logo, igual nos dois temas */

@@ -8,6 +8,8 @@ import {
   type Aprovacao,
   type Cargo,
   type CargoTime,
+  type Cartao,
+  type CartaoGravado,
   type ComentarioTarefa,
   type Conexao,
   type ContaIa,
@@ -24,8 +26,11 @@ import {
   type EstadoTarefa,
   type Evento,
   type EventoEntrada,
+  EXPIRA_CARTAO_MS,
+  EXPIRA_GRAVACAO_MS,
   type ExcecaoCanal,
   type Execucao,
+  type Gravacao,
   type Habilidade,
   type Id,
   type Idioma,
@@ -38,11 +43,13 @@ import {
   type MembroEquipe,
   type Memoria,
   type Mensagem,
+  type ModoResposta,
   type Mudanca,
   type PaginaWiki,
   type Parte,
   type Participante,
   type Passo,
+  type PassoGravado,
   type Permissao,
   type Pessoa,
   PREFERENCIAS_PADRAO,
@@ -54,6 +61,7 @@ import {
   QUEM_FALA_PADRAO,
   type QuemFala,
   type RegistroProgresso,
+  type ResultadoAcaoCartao,
   type Rotina,
   type RuntimeLocal,
   type Sessao,
@@ -62,6 +70,9 @@ import {
   type Tarefa,
   type Workspace,
 } from '@broto/tipos'
+
+export { AVISO_CARTAO_RECUSADO, publicaCartao } from './cartao'
+
 import { MIGRACOES } from './migracoes'
 
 type Linha = Record<string, unknown>
@@ -153,6 +164,7 @@ const paraAgente = (l: Linha): Agente => ({
   criadoPor: ou(l.criado_por),
   maquinaId: ou(l.maquina_id),
   pausado: Boolean(l.pausado),
+  somenteLocal: Boolean(l.somente_local),
   limiteMensal: l.limite_mensal === null || l.limite_mensal === undefined ? null : Number(l.limite_mensal),
   limiteExecucoes:
     l.limite_execucoes === null || l.limite_execucoes === undefined ? null : Number(l.limite_execucoes),
@@ -169,6 +181,8 @@ const paraConversa = (l: Linha): Conversa => ({
   descricao: s(l.descricao),
   agenteId: ou(l.agente_id),
   permissoes: json<ExcecaoCanal[]>(l.permissoes, []),
+  arquivada: Boolean(l.arquivada),
+  respostas: json<Record<Id, ModoResposta>>(l.respostas, {}),
   criadoEm: n(l.criado_em),
   ...(l.nao_lidas !== undefined ? { naoLidas: n(l.nao_lidas) } : {}),
   ...(l.ultima_em !== undefined ? { ultimaEm: n(l.ultima_em) } : {}),
@@ -419,6 +433,8 @@ const paraHabilidade = (l: Linha): Habilidade => ({
   titulo: s(l.titulo),
   descricao: s(l.descricao),
   instrucao: s(l.instrucao),
+  estado: s(l.estado) === 'proposta' ? 'proposta' : 'ativa',
+  versao: n(l.versao) || 1,
   usos: n(l.usos),
   criadoEm: n(l.criado_em),
   atualizadoEm: n(l.atualizado_em),
@@ -1177,6 +1193,7 @@ export class Banco {
       quemFala: 'quem_fala',
       maquinaId: 'maquina_id',
       pausado: 'pausado',
+      somenteLocal: 'somente_local',
       limiteMensal: 'limite_mensal',
       limiteExecucoes: 'limite_execucoes',
       sitesLiberados: 'sites_liberados',
@@ -1331,14 +1348,25 @@ export class Banco {
     )
   }
 
-  atualizaConversa(id: Id, d: { nome?: string; descricao?: string; permissoes?: ExcecaoCanal[] }) {
+  atualizaConversa(
+    id: Id,
+    d: {
+      nome?: string
+      descricao?: string
+      permissoes?: ExcecaoCanal[]
+      arquivada?: boolean
+      respostas?: Record<Id, ModoResposta>
+    },
+  ) {
     const c = this.conversa(id)
     if (!c) return null
     this.roda(
-      'UPDATE conversas SET nome = ?, descricao = ?, permissoes = ? WHERE id = ?',
+      'UPDATE conversas SET nome = ?, descricao = ?, permissoes = ?, arquivada = ?, respostas = ? WHERE id = ?',
       d.nome?.trim() || c.nome,
       d.descricao ?? c.descricao,
       JSON.stringify(d.permissoes ?? c.permissoes ?? []),
+      (d.arquivada ?? c.arquivada) ? 1 : 0,
+      JSON.stringify(d.respostas ?? c.respostas ?? {}),
       id,
     )
     return this.conversa(id)
@@ -2581,16 +2609,185 @@ export class Banco {
     return l ? paraHabilidade(l) : null
   }
 
-  habilidadePorNome(workspaceId: Id, nome: string): Habilidade | null {
+  /** Por padrão só habilidade ativa: proposta não é usada por agente nenhum (ADR 0031). */
+  habilidadePorNome(workspaceId: Id, nome: string, incluiPropostas = false): Habilidade | null {
     const l = this.um('SELECT * FROM habilidades WHERE workspace_id = ? AND nome = ?', workspaceId, nome)
-    return l ? paraHabilidade(l) : null
+    const h = l ? paraHabilidade(l) : null
+    return h && (incluiPropostas || h.estado !== 'proposta') ? h : null
   }
 
-  habilidades(workspaceId: Id): Habilidade[] {
+  habilidades(workspaceId: Id, incluiPropostas = false): Habilidade[] {
     return this.todos(
       'SELECT * FROM habilidades WHERE workspace_id = ? ORDER BY usos DESC, titulo',
       workspaceId,
-    ).map(paraHabilidade)
+    )
+      .map(paraHabilidade)
+      .filter((h) => incluiPropostas || h.estado !== 'proposta')
+  }
+
+  // ---- cartões nativos na Conversa (ADR 0032)
+
+  private paraCartao(l: Linha): CartaoGravado {
+    const vencido = n(l.expira_em) <= Date.now()
+    const estado = s(l.estado) as CartaoGravado['estado']
+    return {
+      id: s(l.id),
+      workspaceId: s(l.workspace_id),
+      conversaId: s(l.conversa_id),
+      mensagemId: ou(l.mensagem_id),
+      pessoaId: s(l.pessoa_id),
+      estado: estado === 'aberto' && vencido ? 'expirado' : estado,
+      cartao: JSON.parse(s(l.conteudo)) as Cartao,
+      criadoEm: n(l.criado_em),
+      expiraEm: n(l.expira_em),
+    }
+  }
+
+  /** O servidor gera o id; o cartão já chega validado por `validaCartao`. */
+  criaCartao(d: {
+    workspaceId: Id
+    conversaId: Id
+    mensagemId?: Id | null
+    pessoaId: Id
+    cartao: Cartao
+  }): CartaoGravado {
+    const id = novoId()
+    const agora = Date.now()
+    this.roda(
+      'INSERT INTO cartoes (id, workspace_id, conversa_id, mensagem_id, pessoa_id, estado, conteudo, criado_em, expira_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id,
+      d.workspaceId,
+      d.conversaId,
+      d.mensagemId ?? null,
+      d.pessoaId,
+      'aberto',
+      JSON.stringify(d.cartao),
+      agora,
+      agora + EXPIRA_CARTAO_MS,
+    )
+    return this.cartao(id) as CartaoGravado
+  }
+
+  cartao(id: Id): CartaoGravado | null {
+    const l = this.um('SELECT * FROM cartoes WHERE id = ?', id)
+    return l ? this.paraCartao(l) : null
+  }
+
+  ligaCartaoMensagem(id: Id, mensagemId: Id) {
+    this.roda('UPDATE cartoes SET mensagem_id = ? WHERE id = ?', mensagemId, id)
+  }
+
+  /**
+   * Executa a ação do cartão uma vez só. Repetir o mesmo par devolve o resultado da primeira vez
+   * (`repetida: true`). Cartão resolvido ou expirado recusa (`motivo`). Tudo em uma transação.
+   */
+  executaAcaoCartao(
+    cartaoId: Id,
+    acaoId: string,
+    pessoaId: Id,
+    calcula: (c: CartaoGravado) => ResultadoAcaoCartao | null,
+    resolve: boolean,
+  ):
+    | { ok: true; resultado: ResultadoAcaoCartao; repetida: boolean }
+    | { ok: false; motivo: 'sem_cartao' | 'sem_acao' | 'fechado' } {
+    return this.sql.transaction(() => {
+      const c = this.cartao(cartaoId)
+      if (!c) return { ok: false as const, motivo: 'sem_cartao' as const }
+      const antes = this.um(
+        'SELECT resultado FROM cartao_acoes WHERE cartao_id = ? AND acao_id = ?',
+        cartaoId,
+        acaoId,
+      )
+      if (antes)
+        return {
+          ok: true as const,
+          resultado: JSON.parse(s(antes.resultado)) as ResultadoAcaoCartao,
+          repetida: true,
+        }
+      if (c.estado !== 'aberto') return { ok: false as const, motivo: 'fechado' as const }
+      const r = calcula(c)
+      if (!r) return { ok: false as const, motivo: 'sem_acao' as const }
+      this.roda(
+        'INSERT INTO cartao_acoes (cartao_id, acao_id, pessoa_id, resultado, criado_em) VALUES (?, ?, ?, ?, ?)',
+        cartaoId,
+        acaoId,
+        pessoaId,
+        JSON.stringify(r),
+        Date.now(),
+      )
+      if (resolve) this.roda("UPDATE cartoes SET estado = 'resolvido' WHERE id = ?", cartaoId)
+      return { ok: true as const, resultado: r, repetida: false }
+    })()
+  }
+
+  // ---- gravações (ADR 0031): o bruto existe só até aprovar, descartar ou expirar em 24 horas
+
+  criaGravacao(d: { workspaceId: Id; pessoaId: Id; titulo: string; passos: PassoGravado[] }): Gravacao {
+    const id = novoId()
+    const agora = Date.now()
+    this.roda(
+      'INSERT INTO gravacoes (id, workspace_id, pessoa_id, titulo, passos, criado_em, expira_em) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      id,
+      d.workspaceId,
+      d.pessoaId,
+      d.titulo,
+      JSON.stringify(d.passos),
+      agora,
+      agora + EXPIRA_GRAVACAO_MS,
+    )
+    return this.gravacao(id) as Gravacao
+  }
+
+  /** Apaga as vencidas e devolve quantas foram. Roda antes de toda leitura. */
+  expiraGravacoes(agora = Date.now()): { id: Id; workspaceId: Id }[] {
+    const venceu = this.todos('SELECT id, workspace_id FROM gravacoes WHERE expira_em <= ?', agora).map(
+      (l) => ({
+        id: s(l.id),
+        workspaceId: s(l.workspace_id),
+      }),
+    )
+    if (venceu.length) this.roda('DELETE FROM gravacoes WHERE expira_em <= ?', agora)
+    return venceu
+  }
+
+  gravacao(id: Id): Gravacao | null {
+    this.expiraGravacoes()
+    const l = this.um('SELECT * FROM gravacoes WHERE id = ?', id)
+    if (!l) return null
+    return {
+      id: s(l.id),
+      workspaceId: s(l.workspace_id),
+      pessoaId: s(l.pessoa_id),
+      titulo: s(l.titulo),
+      passos: JSON.parse(s(l.passos)) as PassoGravado[],
+      criadoEm: n(l.criado_em),
+      expiraEm: n(l.expira_em),
+    }
+  }
+
+  apagaGravacao(id: Id) {
+    this.roda('DELETE FROM gravacoes WHERE id = ?', id)
+  }
+
+  /** Aprova: guarda só a habilidade (proposta ou nova versão) e apaga o bruto, na mesma transação. */
+  aprovaGravacao(id: Id, d: { nome: string; titulo: string; descricao: string; instrucao: string }) {
+    const g = this.gravacao(id)
+    if (!g) return null
+    let h: Habilidade | null = null
+    this.sql.transaction(() => {
+      h = this.criaHabilidade({ workspaceId: g.workspaceId, ...d })
+      this.roda("UPDATE habilidades SET estado = 'proposta' WHERE id = ?", h.id)
+      this.roda(
+        'INSERT INTO habilidade_versoes (habilidade_id, versao, titulo, descricao, instrucao, criado_em) VALUES (?, 1, ?, ?, ?, ?)',
+        h.id,
+        d.titulo,
+        d.descricao,
+        d.instrucao,
+        Date.now(),
+      )
+      this.apagaGravacao(id)
+    })()
+    return h ? this.habilidade((h as Habilidade).id) : null
   }
 
   atualizaHabilidade(
@@ -2611,6 +2808,11 @@ export class Banco {
       Date.now(),
       id,
     )
+    return this.habilidade(id)
+  }
+
+  ativaHabilidade(id: Id) {
+    this.roda("UPDATE habilidades SET estado = 'ativa', atualizado_em = ? WHERE id = ?", Date.now(), id)
     return this.habilidade(id)
   }
 

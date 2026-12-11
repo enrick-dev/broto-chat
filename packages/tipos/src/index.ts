@@ -4,6 +4,7 @@
  */
 
 import { POLITICA_WORKSPACE_PADRAO, type PoliticaAutonomia, type PoliticaWorkspace } from './autonomia'
+import type { Cartao } from './cartao'
 import { REGRAS_CEREBRO_PADRAO, type RegrasCerebro } from './cerebro'
 import {
   type CargoTime,
@@ -288,6 +289,8 @@ export interface Agente {
   maquinaId: Id | null
   /** pausado: não responde nem roda rotinas até voltar */
   pausado: boolean
+  /** somente local: nunca cai para a nuvem, nem como reserva nem em falha do provedor local */
+  somenteLocal: boolean
   /** teto de gasto do mês deste agente em US$; null: sem teto */
   limiteMensal: number | null
   /** teto de execuções do mês deste agente; null: sem teto */
@@ -300,6 +303,9 @@ export interface Agente {
 
 export type TipoConversa = 'canal' | 'direta'
 
+/** Como um agente responde num canal: só quando chamado com @, a toda mensagem, ou nunca. */
+export type ModoResposta = 'chamado' | 'sempre' | 'nunca'
+
 export interface Conversa {
   id: Id
   workspaceId: Id
@@ -310,6 +316,10 @@ export interface Conversa {
   agenteId: Id | null
   /** exceções de permissão neste canal (por cargo, pessoa ou todos) */
   permissoes?: ExcecaoCanal[]
+  /** canal arquivado: sai da lista e não recebe mensagens, mas volta ao desarquivar */
+  arquivada?: boolean
+  /** modo de resposta por agente (agenteId); sem entrada vale 'chamado' */
+  respostas?: Record<Id, ModoResposta>
   criadoEm: number
   naoLidas?: number
   ultimaEm?: number
@@ -339,6 +349,7 @@ export type Parte =
       acao?: 'criar' | 'alterar' | 'apagar'
     }
   | { tipo: 'proposta'; propostaId: Id }
+  | { tipo: 'cartao'; cartaoId: Id; cartao: Cartao }
   | { tipo: 'erro'; texto: string }
   | { tipo: 'memoria'; memoriaId: Id; texto: string }
   | { tipo: 'pagina'; paginaId: Id; titulo: string; nova: boolean }
@@ -640,6 +651,9 @@ export interface Habilidade {
   titulo: string
   descricao: string
   instrucao: string
+  /** proposta (nasce de uma gravação) não é usada por agente nenhum até a pessoa aprovar */
+  estado?: 'proposta' | 'ativa'
+  versao?: number
   usos: number
   criadoEm: number
   atualizadoEm: number
@@ -1175,10 +1189,12 @@ export const HABILIDADES_PRONTAS: Pick<Habilidade, 'nome' | 'titulo' | 'descrica
 export * from './ambiente'
 export * from './autonomia'
 export * from './caixa'
+export * from './cartao'
 export * from './cerebro'
 export * from './computador'
 export * from './equipe'
 export * from './gestao'
+export * from './gravacao'
 export * from './logSeguro'
 export * from './maquina'
 export * from './skill'
