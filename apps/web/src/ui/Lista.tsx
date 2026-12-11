@@ -318,7 +318,13 @@ export function ListaLateral({
           </form>
         )}
         {apagar === c?.id && c && (
-          <div className="confirma-lista" role="alertdialog" aria-label="Apagar o canal">
+          <div
+            className="confirma-lista"
+            role="alertdialog"
+            aria-label="Apagar o canal"
+            onKeyDown={(e) => e.key === 'Escape' && setApagar(null)}
+            ref={(el) => el?.querySelector<HTMLButtonElement>('button')?.focus()}
+          >
             <p>
               Apagar <strong>#{c.nome}</strong> com todas as mensagens? Não dá para desfazer.
             </p>
