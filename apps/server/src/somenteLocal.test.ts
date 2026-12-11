@@ -159,4 +159,52 @@ test('reserva de modelo: padrão, limite de 3, repetida, somente local e duplica
   const dup = await u('POST', `${base}/${id}/duplicar`, {})
   expect(dup.dados.agente.modeloReserva).toHaveLength(2)
   expect(dup.dados.agente.politicaTroca).toBe('automatico')
+
+  // conta da reserva: precisa ser do workspace e do mesmo provedor
+  const meuCookie = cookie
+  const outro = (
+    await u('POST', '/api/conta/cadastro', {
+      nome: 'Outro',
+      email: 'outro@local.test',
+      senha: 'senha-bem-longa-1',
+    })
+  ).dados.workspaces[0].id
+  cookie = meuCookie
+  const contaAlheia = banco.criaContaIa({
+    workspaceId: outro,
+    provedor: 'ollama',
+    apelido: 'alheia',
+    email: '',
+    plano: '',
+    ultimos4: '',
+    criadoPor: 'x',
+    // biome-ignore lint/suspicious/noExplicitAny: campos mínimos de teste
+  } as any)
+  const contaMinha = banco.criaContaIa({
+    workspaceId: ws,
+    provedor: 'ollama',
+    apelido: 'minha',
+    email: '',
+    plano: '',
+    ultimos4: '',
+    criadoPor: 'x',
+    // biome-ignore lint/suspicious/noExplicitAny: campos mínimos de teste
+  } as any)
+  const comConta = (contaId: string, provedor = 'ollama') => ({ provedor, modelo: 'z', contaId })
+  expect((await u('PATCH', `${base}/${id}`, { modeloReserva: [comConta(contaAlheia.id)] })).status).toBe(400)
+  expect((await u('PATCH', `${base}/${id}`, { modeloReserva: [comConta('nao-existe')] })).status).toBe(400)
+  expect(
+    (await u('PATCH', `${base}/${id}`, { modeloReserva: [comConta(contaMinha.id, 'openai')] })).status,
+  ).toBe(400)
+  expect(
+    (
+      await u('POST', base, {
+        nome: 'Rv2',
+        provedor: 'ollama',
+        modelo: 'l',
+        modeloReserva: [comConta(contaAlheia.id)],
+      })
+    ).status,
+  ).toBe(400)
+  expect((await u('PATCH', `${base}/${id}`, { modeloReserva: [comConta(contaMinha.id)] })).status).toBe(200)
 })

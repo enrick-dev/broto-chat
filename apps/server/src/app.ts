@@ -1661,6 +1661,21 @@ export function criaApp(d: Dependencias) {
     c.json(doEscopo(c, db.agentes(c.get('workspace').id, c.req.query('arquivados') === '1'), (a) => a.id)),
   )
 
+  /** Cada reserva com conta precisa de uma conta deste workspace, do mesmo provedor. */
+  const validaContasReserva = (
+    ws: Workspace,
+    lista: { provedor: string; contaId?: string | null }[] | undefined,
+  ) => {
+    for (const m of lista ?? []) {
+      if (!m.contaId) continue
+      const conta = db.contaIa(m.contaId)
+      if (!conta || conta.workspaceId !== ws.id)
+        throw new ErroPedido(400, 'A conta da reserva não existe neste workspace.')
+      if (conta.provedor !== m.provedor)
+        throw new ErroPedido(400, 'O provedor da reserva não é o da conta escolhida.')
+    }
+  }
+
   w.post('/agentes', async (c) => {
     const ws = c.get('workspace')
     exige(c, 'agentes.criar')
@@ -1669,6 +1684,7 @@ export function criaApp(d: Dependencias) {
     if (b.setorId) doWs(db.setor(b.setorId), ws)
     if (b.somenteLocal) validaSomenteLocal(b.provedor, b.reserva, b.modeloReserva)
     validaModeloReserva(b.modeloReserva)
+    validaContasReserva(ws, b.modeloReserva)
     const { somenteLocal, modeloReserva, politicaTroca, ...resto } = b
     let a = db.criaAgente(ws.id, {
       ...resto,
@@ -1739,6 +1755,7 @@ export function criaApp(d: Dependencias) {
     const final = { ...antes, ...mudancas }
     if (final.somenteLocal) validaSomenteLocal(final.provedor, final.reserva, final.modeloReserva)
     validaModeloReserva(mudancas.modeloReserva)
+    validaContasReserva(ws, mudancas.modeloReserva)
     const a = db.atualizaAgente(antes.id, mudancas) as Agente
     const campos = Object.keys(mudancas).join(', ')
     const mudou = Object.keys(mudancas).filter(
