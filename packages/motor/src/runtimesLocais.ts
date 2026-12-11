@@ -138,3 +138,42 @@ export async function testaCapacidade(
     return 'nao_testado'
   }
 }
+
+/**
+ * Lê o contexto real de um modelo do Ollama (POST /api/show). Vale o `num_ctx` do Modelfile;
+ * sem ele, o Ollama usa um padrão baixo (4096), mesmo que o modelo aguente mais. Se o runtime
+ * não for o Ollama ou falhar, devolve undefined e o motor segue com o orçamento padrão.
+ */
+export async function lerContextoLocal(
+  base: string,
+  modelo: string,
+  opcoes: Opcoes = {},
+): Promise<number | undefined> {
+  const busca = opcoes.busca ?? fetch
+  const origem = base.replace(/\/v1\/?$/, '').replace(/\/$/, '')
+  try {
+    const resp = await comLimite(busca, `${origem}/api/show`, opcoes.ms ?? 2000, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: modelo }),
+    })
+    if (!resp.ok) return undefined
+    const d = (await resp.json()) as { parameters?: unknown }
+    const m = typeof d.parameters === 'string' ? /^\s*num_ctx\s+(\d+)/m.exec(d.parameters) : null
+    return m ? Number(m[1]) : PADRAO_OLLAMA_CTX
+  } catch {
+    return undefined
+  }
+}
+
+/** Contexto padrão do Ollama quando o Modelfile não define `num_ctx`. */
+export const PADRAO_OLLAMA_CTX = 4096
+
+/**
+ * Orçamento da conversa em caracteres para um contexto de N tokens: cerca de 35% da janela
+ * (o resto fica para sistema, ferramentas e resposta), a ~3,5 caracteres por token.
+ */
+export function orcamentoDeContexto(tokens: number, padrao = 12_000): number {
+  if (!Number.isFinite(tokens) || tokens <= 0) return padrao
+  return Math.max(1500, Math.min(padrao, Math.round(tokens * 3.5 * 0.35)))
+}

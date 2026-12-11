@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { avisoDeHardware, descobreRuntimes, estimaRamGb, testaCapacidade } from './runtimesLocais'
+import {
+  avisoDeHardware,
+  descobreRuntimes,
+  estimaRamGb,
+  lerContextoLocal,
+  orcamentoDeContexto,
+  testaCapacidade,
+} from './runtimesLocais'
 
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status })
 const GB = 1024 ** 3
@@ -53,5 +60,38 @@ describe('runtimes locais', () => {
         },
       }),
     ).toBe('nao_testado')
+  })
+})
+
+describe('contexto de modelo local', () => {
+  const resp =
+    (corpo: unknown, ok = true) =>
+    async () =>
+      ({ ok, json: async () => corpo }) as unknown as Response
+
+  test('lê o num_ctx do Modelfile', async () => {
+    const n = await lerContextoLocal('http://127.0.0.1:11434/v1', 'x', {
+      busca: resp({ parameters: 'stop "a"\nnum_ctx                        8192' }),
+    })
+    expect(n).toBe(8192)
+  })
+
+  test('sem num_ctx vale o padrão baixo do Ollama', async () => {
+    expect(await lerContextoLocal('http://h', 'x', { busca: resp({ parameters: 'stop "a"' }) })).toBe(4096)
+  })
+
+  test('runtime sem /api/show ou com falha: undefined', async () => {
+    expect(await lerContextoLocal('http://h', 'x', { busca: resp({}, false) })).toBeUndefined()
+    const cai = async () => {
+      throw new Error('off')
+    }
+    expect(await lerContextoLocal('http://h', 'x', { busca: cai })).toBeUndefined()
+  })
+
+  test('orçamento cresce com o contexto e tem piso e teto', () => {
+    expect(orcamentoDeContexto(4096)).toBe(5018)
+    expect(orcamentoDeContexto(512)).toBe(1500)
+    expect(orcamentoDeContexto(131072)).toBe(12000)
+    expect(orcamentoDeContexto(0)).toBe(12000)
   })
 })

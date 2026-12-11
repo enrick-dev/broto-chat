@@ -105,6 +105,7 @@ import { anthropic } from './provedores/anthropic'
 import { claudeCode } from './provedores/claudeCode'
 import { demo } from './provedores/demo'
 import { openai } from './provedores/openai'
+import { lerContextoLocal, orcamentoDeContexto } from './runtimesLocais'
 
 export interface OpcoesMotor {
   db: Banco
@@ -126,6 +127,8 @@ export interface OpcoesMotor {
   apps?: Apps
   /** execuções ao mesmo tempo, em agentes diferentes */
   paralelas?: number
+  /** execuções de modelo local ao mesmo tempo (padrão 2) */
+  paralelasLocais?: number
   /** voltas de ferramenta por execução antes de desistir */
   maxVoltas?: number
   /** as máquinas onde os agentes trabalham (tela, navegador, comandos) */
@@ -326,7 +329,7 @@ export class Motor {
       this.emCurso.set(e.id, ctrl)
       this.avisa(e.workspaceId, { tipo: 'execucao', execucao: rodando })
       this.marcaDelegacao(rodando, 'trabalhando')
-      this.roda(rodando, ctrl.signal)
+      this.rodaComFreio(rodando, ctrl.signal)
         .catch((erro) => console.error('[motor]', descreveErro(erro)))
         .finally(() => {
           this.emCurso.delete(e.id)
@@ -334,6 +337,38 @@ export class Motor {
           this.processa()
         })
     }
+  }
+
+  private locaisRodando = 0
+  private esperaLocal: (() => void)[] = []
+
+  /** Modelo local roda poucas execuções juntas (ADR 0005): as demais esperam a vez. */
+  private async rodaComFreio(e: Execucao, sinal: AbortSignal) {
+    const agente = this.db.agente(e.agenteId)
+    if (agente?.provedor !== 'ollama') return this.roda(e, sinal)
+    const max = this.o.paralelasLocais ?? 2
+    while (this.locaisRodando >= max) {
+      if (sinal.aborted) return
+      await new Promise<void>((ok) => this.esperaLocal.push(ok))
+    }
+    this.locaisRodando++
+    try {
+      await this.roda(e, sinal)
+    } finally {
+      this.locaisRodando--
+      this.esperaLocal.shift()?.()
+    }
+  }
+
+  /** Contexto real do modelo local, lido uma vez e guardado. */
+  private ctxLocal = new Map<string, number | undefined>()
+  private async orcamentoLocal(agente: Agente, ws: Workspace): Promise<number | undefined> {
+    if (agente.provedor !== 'ollama' || this.o.provedorDe) return undefined
+    const base = `${this.o.chave(ws.id, 'OLLAMA_URL') ?? this.o.ollamaUrl}`
+    const k = `${base}|${agente.modelo}`
+    if (!this.ctxLocal.has(k)) this.ctxLocal.set(k, await lerContextoLocal(base, agente.modelo))
+    const t = this.ctxLocal.get(k)
+    return t ? orcamentoDeContexto(t) : undefined
   }
 
   /** Para uma execução: aborta o provedor e marca como parada. */
@@ -709,7 +744,7 @@ export class Motor {
    * O primeiro turno leva tudo que muda a cada execução (hora, novidades do time, conversa). O
    * sistema fica estável entre execuções, e assim o prefixo cabe no cache do provedor.
    */
-  private primeiroTurno(e: Execucao, agente: Agente, ws: Workspace): Turno {
+  private primeiroTurno(e: Execucao, agente: Agente, ws: Workspace, orcamento?: number): Turno {
     const agoraTexto = `Agora: ${new Date().toLocaleString('pt-BR', { timeZone: ws.ajustes.fuso, dateStyle: 'full', timeStyle: 'short' })}.`
     let contexto =
       ws.ajustes.principalId === agente.id
@@ -718,7 +753,7 @@ export class Motor {
     if (e.conversaId) {
       const resumo = this.db.resumoConversa(e.conversaId, e.threadId)
       const linhas = depoisDo(this.linhasDa(e.conversaId, e.threadId), resumo)
-      const { recentes, deFora } = janela(linhas)
+      const { recentes, deFora } = janela(linhas, orcamento)
       const partes = [
         resumo ? `Resumo do que veio antes nesta conversa:\n${resumo.texto}` : '',
         recentes.length ? `Conversa recente:\n${recentes.map(formata).join('\n')}` : '',
@@ -837,7 +872,8 @@ export class Motor {
     const pasta = pastaDoAgente(this.o.dataDir, agente.id)
     await mkdir(pasta, { recursive: true })
     const historico = db.historico<Turno>(e.id)
-    if (!historico.length) historico.push(this.primeiroTurno(e, agente, ws))
+    if (!historico.length)
+      historico.push(this.primeiroTurno(e, agente, ws, await this.orcamentoLocal(agente, ws)))
     let passos: Passo[] = [...e.passos]
     const partes: Parte[] = []
     const ctx: Contexto = {
