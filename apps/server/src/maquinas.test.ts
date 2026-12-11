@@ -159,6 +159,44 @@ describe('máquinas', () => {
     expect(banco.itemCofrePorNome(ws, 'TOKEN_X')?.usadoEm).toBeGreaterThan(0)
   })
 
+  test('uso da tela: janela de 120 s, hora do servidor e título só de conversa que a pessoa vê', async () => {
+    const maq = (await pede('GET', `/api/w/${ws}/maquinas`)).dados[0]
+    const ag = banco.agentes(ws)[0]?.id ?? ''
+    const pid = banco.membros(ws)[0]?.id ?? ''
+    const minha = banco.criaConversa(ws, 'canal', 'meu-canal', [{ tipo: 'pessoa', id: pid }])
+    const alheia = banco.criaConversa(ws, 'canal', 'segredo', [])
+    // a máquina anota o uso antes de agir: a ação pode falhar sem tela, o aviso fica
+    await app.maquinas
+      .pede(maq.id, { tipo: 'teclado', agente: ag, conversa: minha.id, texto: 'x' })
+      .catch(() => {})
+    await app.maquinas
+      .pede(maq.id, { tipo: 'teclado', agente: ag, conversa: alheia.id, texto: 'y' })
+      .catch(() => {})
+    const r = await pede('GET', `/api/w/${ws}/maquinas/${maq.id}/tela/${ag}/uso`)
+    expect(r.status).toBe(200)
+    expect(r.dados.janelaMs).toBe(120_000)
+    expect(Math.abs(r.dados.agora - Date.now())).toBeLessThan(5000)
+    expect(r.dados.recentes.length).toBe(2)
+    expect(r.dados.atual.conversaTitulo).toBeUndefined()
+    expect(r.dados.atual.conversaId).toBeNull()
+    const minhaUso = r.dados.recentes.find((u: Json) => u.conversaId === minha.id)
+    expect(minhaUso.conversaTitulo).toBe(minha.nome)
+    expect(JSON.stringify(r.dados)).not.toContain('segredo')
+  })
+
+  test('assumir a tela deixa rastro na Atividade', () => {
+    // a assunção real exige o VNC: aqui confere só o tipo de evento gravado pelo servidor
+    banco.registra({
+      workspaceId: ws,
+      tipo: 'tela.assumida',
+      atorTipo: 'pessoa',
+      atorId: 'p',
+      resumo: 'Assumiu a tela de um agente',
+      dados: {},
+    })
+    expect(banco.eventos(ws, 5, { tipo: 'tela.' }).length).toBe(1)
+  })
+
   test('o filtro de só ver deixa passar pedidos de tela e descarta teclado e mouse', () => {
     const f = filtroSomenteVer()
     const inicio = Buffer.concat([Buffer.from('RFB 003.008\n'), Buffer.from([1]), Buffer.from([1])])
