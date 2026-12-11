@@ -15,8 +15,8 @@
     "@broto/motor": "workspace:*",
     "@broto/tipos": "workspace:*",
     "@node-saml/node-saml": "5.2.0",
-    "hono": "4.10.7",
-    "zod": "4.1.12"
+    "hono": "4.13.24",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "xml-crypto": "6.4.0"
