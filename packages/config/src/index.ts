@@ -66,6 +66,10 @@ export const esquema = z.object({
   MAX_CONTAS_IA: z.coerce.number().int().positive().default(50),
   /** busca por embeddings na memória: desligada por padrão, só por escolha da pessoa */
   MEMORIA_EMBEDDINGS: z.enum(['ligado', 'desligado']).default('desligado'),
+  /** tempo máximo de um comando do agente, em segundos (padrão 60, no máximo 600) */
+  COMANDO_TIMEOUT_S: z.coerce.number().int().min(1).max(600).default(60),
+  /** saída máxima de um comando do agente, em KB; passou disso, o comando é encerrado (padrão 256) */
+  COMANDO_MAX_SAIDA_KB: z.coerce.number().int().min(1).max(10_240).default(256),
   /** intervalo do agendador de rotinas, em ms */
   AGENDADOR_MS: z.coerce.number().int().positive().default(30_000),
 })

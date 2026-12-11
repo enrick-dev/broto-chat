@@ -337,6 +337,7 @@ export function criaApp(d: Dependencias) {
         return v ? await cifra.decifra(v) : null
       },
       ganchos: ganchosGestao,
+      comandos: { segundos: cfg.COMANDO_TIMEOUT_S, maxSaidaKb: cfg.COMANDO_MAX_SAIDA_KB },
       enderecoPonte: () => cfg.ENDERECO_INTERNO ?? `http://localhost:${cfg.PORT}`,
     })
   const enviador = criaEnviador(cfg.SMTP_URL, cfg.SMTP_DE)

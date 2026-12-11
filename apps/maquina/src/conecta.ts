@@ -49,12 +49,38 @@ async function exec(
     stdout: 'pipe',
     stderr: 'pipe',
   })
-  const limite = setTimeout(() => p.kill(), Math.min(600, o.segundos ?? 120) * 1000)
-  const [saida, erro] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()])
+  let estouro: 'tempo' | 'saida' | undefined
+  const encerra = (m: 'tempo' | 'saida') => {
+    if (estouro) return
+    estouro = m
+    p.kill('SIGKILL')
+  }
+  const limite = setTimeout(() => encerra('tempo'), Math.min(600, o.segundos ?? 120) * 1000)
+  const teto = Math.min(10_240, Math.max(1, o.maxSaidaKb ?? 256)) * 1024
+  const orc = { resta: teto }
+  const le = async (f: ReadableStream<Uint8Array>) => {
+    const partes: Uint8Array[] = []
+    const leitor = f.getReader()
+    for (;;) {
+      const { done, value } = await leitor.read()
+      if (done) break
+      if (orc.resta <= 0) continue
+      const parte = value.length > orc.resta ? value.slice(0, orc.resta) : value
+      orc.resta -= parte.length
+      partes.push(parte)
+      if (value.length > parte.length || orc.resta <= 0) encerra('saida')
+    }
+    return new TextDecoder().decode(Buffer.concat(partes))
+  }
+  const [saida, erro] = await Promise.all([le(p.stdout), le(p.stderr)])
   const codigo = await p.exited
   clearTimeout(limite)
   const tudo = `${saida}${erro ? `${saida ? '\n' : ''}${erro}` : ''}`
-  return { saida: tudo.length > LIMITE_SAIDA ? `${tudo.slice(0, LIMITE_SAIDA)}\n… (cortado)` : tudo, codigo }
+  return {
+    saida: tudo.length > LIMITE_SAIDA ? `${tudo.slice(0, LIMITE_SAIDA)}\n… (cortado)` : tudo,
+    codigo,
+    ...(estouro ? { estouro } : {}),
+  }
 }
 
 /**

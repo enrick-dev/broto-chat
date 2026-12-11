@@ -141,6 +141,8 @@ export interface OpcoesMotor {
   workerId?: string
   /** quanto tempo uma execução fica presa a este processo sem renovar (padrão 60 s) */
   leaseMs?: number
+  /** limites dos comandos que o agente roda (padrão: 60 s e 256 KB de saída) */
+  comandos?: { segundos: number; maxSaidaKb: number }
   /** espera antes de consumir mensagens, para juntar as que chegam em sequência (padrão 800 ms) */
   juntaMs?: number
 }
@@ -796,6 +798,7 @@ export class Motor {
         : {}),
       ...(this.o.cofre ? { cofre: this.o.cofre } : {}),
       ...(this.o.ganchos ? { ganchos: this.o.ganchos } : {}),
+      ...(this.o.comandos ? { comandos: this.o.comandos } : {}),
     }
     ctx.delega = (p) => this.delega(e, agente, ctx.chamadaId ?? '', p, partes)
     ctx.recebe = (d) => {
