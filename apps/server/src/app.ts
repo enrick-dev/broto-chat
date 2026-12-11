@@ -26,6 +26,7 @@ import {
   type AcaoCanal,
   type Agente,
   type AjustesSso,
+  type Aprovacao,
   type Aviso,
   agentesVisiveis,
   CATALOGO_APPS,
@@ -2158,7 +2159,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.get('/aprovacoes', (c) => {
-    const estado = c.req.query('estado') as 'pendente' | 'aprovada' | 'recusada' | undefined
+    const estado = c.req.query('estado') as Aprovacao['estado'] | undefined
     return c.json(db.aprovacoes(c.get('workspace').id, estado))
   })
 
@@ -2176,6 +2177,8 @@ export function criaApp(d: Dependencias) {
         // cofre_pedir: o que a pessoa digitou no cartão; vai direto para o cofre
         valor: z.string().min(1).max(20_000).optional(),
         usuario: z.string().trim().max(200).optional(),
+        // onde a pessoa decidiu (o cartão mostra "Você aprovou no celular")
+        onde: z.enum(['conversa', 'caixa', 'celular']).optional(),
       }),
     )
     if (ap.ferramenta === 'cofre_pedir' && b.decisao === 'aprovada') {
@@ -2221,7 +2224,7 @@ export function criaApp(d: Dependencias) {
         avisa(ws.id, { tipo: 'cofre', item: it })
       }
     }
-    const feita = motor.decide(ap.id, b.decisao, c.get('pessoa').id)
+    const feita = motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde)
     if (!feita) throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
     if (b.sempre && b.decisao === 'aprovada' && ap.liberavel) {
       const a = db.agente(ap.agenteId)

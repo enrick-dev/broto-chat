@@ -549,4 +549,8 @@ export const MIGRACOES: string[] = [
   );
   CREATE INDEX contas_ia_ws ON contas_ia(workspace_id, ordem);
   `,
+  // onde a aprovação foi decidida (conversa, caixa, celular), #260
+  `
+  ALTER TABLE aprovacoes ADD COLUMN decidida_onde TEXT;
+  `,
 ]

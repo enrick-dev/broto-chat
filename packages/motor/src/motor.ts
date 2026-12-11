@@ -17,6 +17,7 @@ import {
   type Idioma,
   type ItemPlano,
   inicioDoMes,
+  type LugarDecisao,
   leVerificacao,
   limiteDe,
   MAX_BLOQUEIOS,
@@ -209,6 +210,7 @@ export class Motor {
     const fim = Date.now() + 30 * 60_000
     while (Date.now() < fim && !sinal?.aborted) {
       const ap = this.db.aprovacao(aprovacaoId)
+      if (ap && ap.estado === 'expirada') return 'expirou'
       if (ap && ap.estado !== 'pendente') return ap.estado
       await new Promise((r) => setTimeout(r, 1000))
     }
@@ -355,8 +357,8 @@ export class Motor {
   }
 
   /** Decide uma aprovação. Quando a execução não espera mais nada, volta para a fila. */
-  decide(aprovacaoId: Id, estado: 'aprovada' | 'recusada', pessoaId: Id) {
-    const ap = this.db.decide(aprovacaoId, estado, pessoaId)
+  decide(aprovacaoId: Id, estado: 'aprovada' | 'recusada', pessoaId: Id, onde?: LugarDecisao) {
+    const ap = this.db.decide(aprovacaoId, estado, pessoaId, onde)
     if (!ap) return null
     this.avisa(ap.workspaceId, { tipo: 'aprovacao', aprovacao: ap })
     this.db.registra({
@@ -1807,8 +1809,25 @@ export class Motor {
       const ws = this.db.workspace(ap.workspaceId)
       const min = ws?.ajustes.autonomia.expiraEm
       if (!min || t - ap.criadoEm < min * 60_000) continue
-      this.decide(ap.id, 'recusada', ap.agenteId)
+      this.expira(ap.id, t)
     }
+  }
+
+  /** Ninguém decidiu a tempo: fica 'expirada' (sem botões), e a execução segue como se tivesse sido recusada. */
+  expira(aprovacaoId: Id, t = agora()) {
+    const ap = this.db.expiraAprovacao(aprovacaoId, t)
+    if (!ap) return null
+    this.avisa(ap.workspaceId, { tipo: 'aprovacao', aprovacao: ap })
+    this.db.registra({
+      workspaceId: ap.workspaceId,
+      tipo: 'aprovacao.expirada',
+      atorTipo: 'agente',
+      atorId: ap.agenteId,
+      resumo: `Expirou sem resposta: ${ap.titulo}`,
+      dados: { aprovacaoId: ap.id, execucaoId: ap.execucaoId },
+    })
+    this.retomaSePronta(ap.execucaoId)
+    return ap
   }
 
   encerra() {
