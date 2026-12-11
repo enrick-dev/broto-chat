@@ -5,6 +5,7 @@ import { alternaConversa, recarrega, useEstado } from '../store'
 import { Broto } from './Broto'
 import { Icone } from './Icone'
 import { Menu } from './Menu'
+import { ItemComPonteiro } from './ponteiro'
 
 /** Data curta da lista: hora se for hoje, "ontem", dia da semana ou dia e mês. */
 function dataCurta(t: number) {
@@ -31,6 +32,8 @@ interface Item {
  * recente para o mais antigo, com as fixadas no topo. Quem precisa de você ganha um cadeado no
  * Broto (o número mora no Início). Recolhida, mostra só os Brotos.
  */
+const ocupadoAgente = (e?: string) => e === 'pensando' || e === 'trabalhando'
+
 export function ListaLateral({
   compacta,
   conversaAberta,
@@ -129,7 +132,12 @@ export function ListaLateral({
     const nome = a?.nome ?? `#${c?.nome}`
     if (compacta)
       return (
-        <li key={i.chave}>
+        <ItemComPonteiro
+          key={i.chave}
+          agenteId={a?.id}
+          expressao={a?.expressao}
+          ocupado={ocupadoAgente(a?.estado)}
+        >
           <button
             type="button"
             className={`lista-avatar ${sel ? 'sel' : ''}`}
@@ -150,11 +158,17 @@ export function ListaLateral({
               <span className="ponto-novo" />
             ) : null}
           </button>
-        </li>
+        </ItemComPonteiro>
       )
     const aberto = menuItem === i.chave
     return (
-      <li key={i.chave} className={`lista-li ${aberto ? 'com-menu' : ''}`}>
+      <ItemComPonteiro
+        key={i.chave}
+        agenteId={a?.id}
+        expressao={a?.expressao}
+        ocupado={ocupadoAgente(a?.estado)}
+        className={`lista-li ${aberto ? 'com-menu' : ''}`}
+      >
         <button
           type="button"
           className={`lista-item ${sel ? 'sel' : ''} ${nao && !mudo ? 'nao-lida' : ''}`}
@@ -298,7 +312,7 @@ export function ListaLateral({
             </div>
           </div>
         )}
-      </li>
+      </ItemComPonteiro>
     )
   }
 
