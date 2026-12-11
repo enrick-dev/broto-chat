@@ -96,4 +96,12 @@ test('somente local: padrão falso, valida provedor e reserva, duplica e deixa r
 
   const copia = await u('POST', `${base}/${local.dados.agente.id}/duplicar`)
   expect(copia.dados.agente.somenteLocal).toBe(true)
+
+  // lote: a mesma regra, sem atalho
+  const lote = await u('POST', `${base}/lote`, {
+    itens: [{ id: local.dados.agente.id, provedor: 'anthropic', modelo: 'x' }],
+  })
+  expect(lote.dados.feitos).toHaveLength(0)
+  expect(lote.dados.recusados).toHaveLength(1)
+  expect(banco.agente(local.dados.agente.id)?.provedor).toBe('ollama')
 })

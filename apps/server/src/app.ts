@@ -4233,6 +4233,7 @@ export function criaApp(d: Dependencias) {
       }
       try {
         validaOrganizacao(ws, a, m)
+        if (a.somenteLocal) validaSomenteLocal(m.provedor ?? a.provedor, a.reserva)
       } catch (e) {
         recusados.push({ id, nome: a.nome, motivo: (e as Error).message })
         continue
