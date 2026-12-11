@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { type Config, cadastroAberto, VERSAO } from '@broto/config'
@@ -116,6 +116,7 @@ import { BloqueioTotp, ipDoPedido, Limitador, limitaPorIp, recusaComEspera } fro
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
 import { catalogoDaPessoa, respondeMcp } from './mcp'
 import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
+import { caminhoSeguro, criaLog, type Log, Metricas, observa, tokenMetricasCerto } from './observabilidade'
 import { rotasSso, SEGREDO_SSO, workspacesDoDominio } from './rotasSso'
 import { hashTokenScim, novoTokenScim, rotasScim } from './scim'
 import { descobre } from './sso'
@@ -135,9 +136,13 @@ export interface Dependencias {
   nuvens?: ProvedorNuvem[]
   /** troca o fetch do webhook de auditoria (testes) */
   fetch?: typeof fetch
+  /** troca o log (testes) */
+  log?: Log
   /** troca o fetch da descoberta e do teste de modelos locais (testes) */
   buscaLocal?: typeof fetch
 }
+
+const hashDe = (x: string) => createHash('sha256').update(x).digest()
 
 const laco = (h: string) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]'
 
@@ -451,7 +456,7 @@ export function criaApp(d: Dependencias) {
       para: cv.email,
       assunto: `${nome} chamou você para o ${ws.nome} no broto.chat`,
       texto: `${nome} chamou você para o time ${ws.nome}, onde pessoas e agentes trabalham juntos.\n\nEntre por aqui:\n${cfg.PUBLIC_URL}/convite/${cv.token}`,
-    }).catch((e) => console.error('convite:', descreveErro(e)))
+    }).catch((e) => log.error('convite', { erro: descreveErro(e) }))
   }
   ganchosGestao.conexaoMudou = (cx, ligar) => {
     void apps
@@ -461,7 +466,7 @@ export function criaApp(d: Dependencias) {
         const nova = await apps.testa(cx)
         avisa(cx.workspaceId, { tipo: 'conexao', conexao: nova })
       })
-      .catch((e) => console.error('app:', descreveErro(e)))
+      .catch((e) => log.error('app', { erro: descreveErro(e) }))
   }
   ganchosGestao.conexaoApagada = (cx) => {
     void apps.fecha(cx.id).catch(() => {})
@@ -522,7 +527,7 @@ export function criaApp(d: Dependencias) {
       if (so && m.id !== so) continue
       if (para && !para.includes(m.id)) continue
       if (emSilencio(db.preferencias(wsId, m.id), ws.ajustes.fuso)) continue
-      enviador({ para: m.email, assunto, texto }).catch((e) => console.error('e-mail:', descreveErro(e)))
+      enviador({ para: m.email, assunto, texto }).catch((e) => log.error('e-mail', { erro: descreveErro(e) }))
     }
   }
   const avisa = (ws: Id, a: Aviso) => {
@@ -532,6 +537,9 @@ export function criaApp(d: Dependencias) {
   avisaDoMotor = avisa
 
   const app = new Hono<{ Variables: Vars }>()
+  const log = d.log ?? criaLog(cfg.LOG_NIVEL, cfg.LOG_FORMATO)
+  const metricas = new Metricas()
+  app.use('*', observa(log, metricas))
 
   // ---- limite de tentativas (issue #36)
   const janelaMs = cfg.LIMITE_JANELA_S * 1000
@@ -572,8 +580,18 @@ export function criaApp(d: Dependencias) {
 
   app.onError((erro, c) => {
     if (erro instanceof ErroPedido) return c.json({ erro: erro.message }, erro.status)
-    console.error(descreveErro(erro))
+    log.error('erro não tratado', {
+      erro: descreveErro(erro),
+      metodo: c.req.method,
+      caminho: caminhoSeguro(c.req.path),
+    })
     return c.json({ erro: 'Algo deu errado do nosso lado.' }, 500)
+  })
+
+  // métricas locais (texto do Prometheus): só com o token do servidor, nunca sem ele
+  app.get('/api/metricas', (c) => {
+    if (!tokenMetricasCerto(cfg.METRICAS_TOKEN, c)) throw new ErroPedido(401, 'Sem acesso às métricas.')
+    return c.text(metricas.texto())
   })
 
   app.get('/api/health', (c) =>
@@ -631,8 +649,7 @@ export function criaApp(d: Dependencias) {
   const doApp = (c: Context) => {
     const t = c.req.header('x-broto-app') ?? ''
     const certo = cfg.APP_TOKEN ?? ''
-    if (!certo || t.length !== certo.length || !timingSafeEqual(Buffer.from(t), Buffer.from(certo)))
-      throw new ErroPedido(404, 'Não encontrado.')
+    if (!certo || !timingSafeEqual(hashDe(t), hashDe(certo))) throw new ErroPedido(404, 'Não encontrado.')
   }
   app.get('/api/sistema/estado', (c) => {
     doApp(c)
@@ -1379,7 +1396,7 @@ export function criaApp(d: Dependencias) {
         .then(() => {
           enviado = true
         })
-        .catch((e) => console.error('convite:', descreveErro(e)))
+        .catch((e) => log.error('convite', { erro: descreveErro(e) }))
     }
     db.registra({
       workspaceId: ws.id,
