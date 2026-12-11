@@ -28,7 +28,7 @@ jobs:
           ARCH=arm64 bun run scripts/empacota.ts --servidor
           PLATAFORMA=linux ARCH=x64 bun run scripts/empacota.ts
           PLATAFORMA=windows ARCH=x64 bun run scripts/empacota.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: servidor-e-pc
           path: |
@@ -48,7 +48,7 @@ jobs:
         run: |
           PLATAFORMA=mac ARCH=arm64 bun run scripts/empacota.ts
           PLATAFORMA=mac ARCH=x64 bun run scripts/empacota.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mac
           path: apps/desktop/build/*.zip
