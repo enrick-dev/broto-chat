@@ -5,6 +5,7 @@ import type {
   Cargo,
   CargoTime,
   Conexao,
+  ContaIa,
   Conversa,
   Convite,
   Delegacao,
@@ -368,6 +369,16 @@ export const api = {
 
   entregas: (ws: string) => pede<Entrega[]>('GET', w(ws, '/entregas')),
   urlEntrega: (ws: string, id: string) => `/api${w(ws, `/entregas/${id}/arquivo`)}`,
+
+  contasIa: (ws: string) => pede<ContaIa[]>('GET', w(ws, '/contas-ia')),
+  mudaContaIa: (
+    ws: string,
+    id: string,
+    d: { apelido?: string; email?: string; plano?: string; estado?: 'ativa' | 'desativada' },
+  ) => pede<ContaIa>('PATCH', w(ws, `/contas-ia/${id}`), d),
+  removeContaIa: (ws: string, id: string) =>
+    pede<{ ok: true; voltaAte: number }>('DELETE', w(ws, `/contas-ia/${id}`)),
+  restauraContaIa: (ws: string, id: string) => pede<ContaIa>('POST', w(ws, `/contas-ia/${id}/restaurar`)),
 
   provedores: (ws: string) => pede<Provedores>('GET', w(ws, '/provedores')),
   salvaSegredo: (ws: string, nome: string, valor: string) =>
