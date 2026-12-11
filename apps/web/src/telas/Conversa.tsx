@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { vai } from '../rota'
 import { muda, ouveAvisos, useEstado } from '../store'
-import { Broto } from '../ui/Broto'
+import { Broto, reage } from '../ui/Broto'
 import {
   AguardandoRespostas,
   Bolha,
@@ -339,6 +339,7 @@ export function Conversa({
                   comoFizAberto={comoFiz}
                   abreThread={(t) => vai(`/w/${ws}/c/${id}/t/${t}`)}
                   edita={(mid, t) => api.editaMensagem(ws, mid, t)}
+                  aoEditar={agente ? () => reage(agente.id, 'inclina-curioso') : undefined}
                   refaz={m.id === ultimaDoAgente?.id ? () => api.refaz(ws, id).catch(() => {}) : undefined}
                 />
               </div>
