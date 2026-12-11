@@ -56,9 +56,7 @@ export function VistaAprovacao({
       <strong id={idTitulo} ref={titulo} tabIndex={-1} className="cartao-aprovacao-titulo">
         {tituloDe(ap)}
       </strong>
-      <p className="cartao-aprovacao-rastro discreto pequeno" role="status">
-        {rastro}
-      </p>
+      <output className="cartao-aprovacao-rastro discreto pequeno">{rastro}</output>
     </section>
   )
 }

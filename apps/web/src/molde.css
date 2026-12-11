@@ -917,6 +917,7 @@ body {
   border-radius: 4px;
 }
 .cartao-aprovacao-rastro {
+  display: block;
   margin: 0;
 }
 
