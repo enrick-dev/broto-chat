@@ -9,6 +9,7 @@
 import {
   type Agente,
   type CargoBase,
+  type DadosCanal,
   descreveItem,
   type Id,
   ITENS_SEM_VOLTA,
@@ -23,6 +24,7 @@ import {
   NOME_CAMPO,
   nomeModo,
   type Parte,
+  type Participante,
   PERMISSOES,
   resumoPolitica,
   valorLegivel,
@@ -94,6 +96,28 @@ const achaApp = (ctx: Contexto, ref: string) => {
   const lista = ctx.db.conexoes(ctx.agente.workspaceId)
   return lista.find((c) => igual(c.slug, ref)) ?? acha(lista, ref, 'app')
 }
+/** Nome de canal como a tela grava: sem #, minúsculo, hífen no lugar de espaço. */
+const nomeCanal = (v: unknown) =>
+  txt(v).trim().replace(/^#/, '').toLowerCase().replace(/\s+/g, '-').slice(0, 60)
+
+function achaCanal(ctx: Contexto, ref: string) {
+  const nome = nomeCanal(ref)
+  const todos = ctx.db.canais(ctx.agente.workspaceId)
+  const c = todos.find((x) => x.nome.toLowerCase() === nome)
+  if (!c)
+    throw new Error(`não há canal "${ref}". Canais: ${todos.map((x) => `#${x.nome}`).join(', ') || 'nenhum'}`)
+  return c
+}
+
+/** "@Lia" é agente; um nome ou e-mail é pessoa (e, sem @, cai para agente se não achar a pessoa). */
+function achaMembro(ctx: Contexto, ref: string): Participante {
+  const r = ref.trim()
+  if (r.startsWith('@')) return { tipo: 'agente', id: achaAgente(ctx, r).id }
+  const pessoa = ctx.db.membros(ctx.agente.workspaceId).find((x) => igual(x.email, r) || igual(x.nome, r))
+  if (pessoa) return { tipo: 'pessoa', id: pessoa.id }
+  return { tipo: 'agente', id: achaAgente(ctx, r).id }
+}
+
 const achaMaquina = (ctx: Contexto, ref: string) =>
   acha(ctx.db.maquinas(ctx.agente.workspaceId), ref, 'máquina')
 
@@ -220,6 +244,9 @@ const TIPOS: ItemGestao['tipo'][] = [
   'apagar_conexao',
   'alterar_maquina',
   'apagar_maquina',
+  'criar_canal',
+  'alterar_canal',
+  'apagar_canal',
 ]
 
 /** "maquina": nome vira maquinaId (null tira a máquina). */
@@ -336,6 +363,28 @@ function itemNovo(
         if (!['app', 'nome', 'ligada'].includes(k))
           throw new Error('de um app só mudam o nome e ligar/desligar; endereço e token só pela tela')
       return { tipo, conexaoId: c.id, alvo: c.nome, dados: semVazio(dados, tipo) }
+    }
+    case 'criar_canal':
+    case 'alterar_canal': {
+      const dados: DadosCanal = {}
+      const v = (k: string) => d[k] ?? bruto[k]
+      if (v('nome') !== undefined && txt(v('nome')).trim()) dados.nome = nomeCanal(v('nome'))
+      const tema = v('tema') ?? v('descricao')
+      if (tema !== undefined) dados.descricao = txt(tema).trim().slice(0, 300)
+      if (v('entram') !== undefined) dados.entram = lista(v('entram')).map((n) => achaMembro(ctx, n))
+      if (v('saem') !== undefined) dados.saem = lista(v('saem')).map((n) => achaMembro(ctx, n))
+      if (tipo === 'criar_canal') {
+        if (!dados.nome) throw new Error('criar_canal: diga o nome')
+        if (dados.saem) throw new Error('criar_canal: não há quem tirar num canal novo')
+        return { tipo, dados: { ...dados, nome: dados.nome } }
+      }
+      const c = achaCanal(ctx, ref('canal'))
+      semVazio(dados, 'alterar_canal')
+      return { tipo, conversaId: c.id, alvo: c.nome, dados }
+    }
+    case 'apagar_canal': {
+      const c = achaCanal(ctx, ref('canal'))
+      return { tipo, conversaId: c.id, alvo: c.nome }
     }
     case 'alterar_maquina':
     case 'apagar_maquina': {
@@ -749,6 +798,31 @@ export const FERRAMENTAS_GESTAO: Ferramenta[] = [
       `${txt(a.acao) === 'apagar' ? 'Apagar' : txt(a.acao) === 'criar' ? 'Criar' : 'Mudar'} o setor ${txt(a.setor) || txt((a.dados as Record<string, unknown>)?.nome)}`,
   ),
   gerir(
+    'gerir_canais',
+    `Cria ou muda um canal: nome, tema, quem entra e quem sai (pessoas por nome ou e-mail; agentes com @, como @Lia). Num canal novo, todas as pessoas entram, mais os agentes que você listar. Dá para desfazer.${SEM_VOLTA}`,
+    {
+      acao: str('criar ou alterar'),
+      canal: str('alterar: o nome do canal de hoje'),
+      nome: str('criar: o nome; alterar: o nome novo (opcional)'),
+      tema: str('o tema do canal, em uma frase'),
+      entram: { type: 'array', items: { type: 'string' }, description: 'quem entra (@Agente ou pessoa)' },
+      saem: { type: 'array', items: { type: 'string' }, description: 'quem sai (só ao alterar)' },
+    },
+    (a) => {
+      const { acao: _, motivo: __, ...resto } = a
+      return {
+        tipo: acaoEm(a, { criar: 'criar_canal', alterar: 'alterar_canal', apagar: 'apagar_canal' }),
+        ...resto,
+      }
+    },
+    (a) =>
+      txt(a.acao) === 'criar'
+        ? `Criar o canal #${nomeCanal(a.nome)}`
+        : txt(a.acao) === 'apagar'
+          ? `Apagar o canal #${nomeCanal(a.canal)}`
+          : `Mudar o canal #${nomeCanal(a.canal)}`,
+  ),
+  gerir(
     'gerir_cofre',
     `Muda um item do cofre sem tocar no segredo: nome, descricao, agentes (nomes, ou "todos") que podem usar e validade (data, ou null). O valor, o login e o site só mudam pela tela.${SEM_VOLTA}`,
     {
@@ -837,7 +911,7 @@ export const FERRAMENTAS_GESTAO: Ferramenta[] = [
     nivel: 'escrever',
     categoria: 'tarefas',
     descricao:
-      'Propõe um conjunto de mudanças para uma pessoa aplicar ou recusar de uma vez (nada muda antes disso). Use para reorganizações, mudanças grandes, ou quando quem pediu não pode aplicar. Cada item: {tipo, dados: {...}} mais a referência ao alvo por nome (agente, pessoa, cargo, setor, item, app ou maquina). Tipos: criar_agente, alterar_agente, alterar_ajustes, criar_rotina, convidar_pessoa (dados: email, cargo), alterar_pessoa (pessoa; dados: papel, cargos, setores, escopo), remover_pessoa, criar_cargo, alterar_cargo, apagar_cargo, criar_setor, alterar_setor, apagar_setor, alterar_cofre, apagar_cofre, alterar_conexao (app; dados: nome, ligada), apagar_conexao, alterar_maquina (dados: nome), apagar_maquina. Apagar cofre, app ou máquina só vai por aqui.',
+      'Propõe um conjunto de mudanças para uma pessoa aplicar ou recusar de uma vez (nada muda antes disso). Use para reorganizações, mudanças grandes, ou quando quem pediu não pode aplicar. Cada item: {tipo, dados: {...}} mais a referência ao alvo por nome (agente, pessoa, cargo, setor, item, app ou maquina). Tipos: criar_agente, alterar_agente, alterar_ajustes, criar_rotina, convidar_pessoa (dados: email, cargo), alterar_pessoa (pessoa; dados: papel, cargos, setores, escopo), remover_pessoa, criar_cargo, alterar_cargo, apagar_cargo, criar_setor, alterar_setor, apagar_setor, alterar_cofre, apagar_cofre, alterar_conexao (app; dados: nome, ligada), apagar_conexao, alterar_maquina (dados: nome), apagar_maquina, criar_canal (dados: nome, tema, entram), alterar_canal (canal; dados: nome, tema, entram, saem), apagar_canal (canal). Apagar canal, cofre, app ou máquina só vai por aqui.',
     parametros: obj(
       {
         titulo: str('título curto da proposta'),

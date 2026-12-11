@@ -980,7 +980,7 @@ export type Aviso =
   | { tipo: 'delegacao'; delegacao: Delegacao }
   | { tipo: 'tarefa'; tarefa: Tarefa }
   | { tipo: 'rotina'; rotina: Rotina }
-  | { tipo: 'conversa'; conversa: Conversa }
+  | { tipo: 'conversa'; conversa: Conversa; removida?: boolean }
   | { tipo: 'memoria'; memoria: Memoria; removida?: boolean }
   | { tipo: 'habilidade'; habilidade: Habilidade; removida?: boolean }
   | { tipo: 'entrega'; entrega: Entrega }
