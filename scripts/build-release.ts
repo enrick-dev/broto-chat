@@ -23,7 +23,9 @@ await $`bun run --filter '@broto/web' build`.cwd(raiz)
 passo('servidor')
 rmSync(saida, { recursive: true, force: true })
 mkdirSync(saida, { recursive: true })
-await $`bun build --compile --minify ${join(raiz, 'apps', 'server', 'src', 'main.ts')} --outfile ${binario}`.cwd(raiz)
+await $`bun build --compile --minify ${join(raiz, 'apps', 'server', 'src', 'main.ts')} --outfile ${binario}`.cwd(
+  raiz,
+)
 
 passo('smoke test (health, ponte MCP e nome da Seiva)')
 await $`bun ${join(raiz, 'scripts', 'smoke-release.ts')} ${binario} ${web}`.cwd(raiz)
