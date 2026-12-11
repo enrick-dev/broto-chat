@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { Barra, comandosDisponiveis, type GanchosBarra, type PedidoBarra } from './barra'
+import {
+  Barra,
+  COMANDOS_BARRA,
+  comandosDisponiveis,
+  executaAprovado,
+  type GanchosBarra,
+  leTexto,
+  type PedidoBarra,
+} from './barra'
 
 const base: PedidoBarra = {
   chave: 'k1',
@@ -47,5 +55,60 @@ describe('barra', () => {
     expect((await barra.executa({ ...base, chave: 'k3', texto: 'oi Seiva' })).estado).toBe('pedido')
     expect(chamadas.seiva).toBe(1)
     expect(chamadas.rastro[0]).toContain('barra:')
+  })
+  test('chave não colide quando a pessoa tem dois pontos', async () => {
+    const { barra, chamadas } = monta()
+    await barra.executa({ ...base, pessoa: 'a:b', chave: 'c' })
+    await barra.executa({ ...base, pessoa: 'a', chave: 'b:c' })
+    expect(chamadas.executa).toBe(2)
+  })
+  test('mesma chave com pedido diferente é recusada', async () => {
+    const { barra, chamadas } = monta()
+    await barra.executa(base)
+    const r = await barra.executa({ ...base, texto: '/continuar' })
+    expect(r.estado).toBe('recusado')
+    expect(chamadas.executa).toBe(1)
+  })
+  test('erro do gancho não vaza e não fica guardado; registra que falha não rejeita', async () => {
+    let falha = true
+    const detalhes: unknown[] = []
+    const barra = new Barra({
+      executa: async () => {
+        if (falha) throw new Error('segredo interno')
+        return { estado: 'feito' }
+      },
+      criaCartao: async () => 'c',
+      enviaASeiva: async () => ({ estado: 'pedido' }),
+      registra: () => {
+        throw new Error('rastro fora')
+      },
+      erro: (e) => detalhes.push(e),
+    })
+    const r = await barra.executa(base)
+    expect(r).toEqual({ estado: 'recusado', motivo: 'Não deu certo. Tente de novo' })
+    expect(detalhes.length).toBe(2)
+    falha = false
+    expect((await barra.executa(base)).estado).toBe('feito')
+  })
+  test('executaAprovado recusa comando que pede ok', async () => {
+    const { chamadas } = monta()
+    const assumir = COMANDOS_BARRA.find((c) => c.nome === 'assumir')
+    if (!assumir) throw new Error('sem assumir')
+    const g: GanchosBarra = {
+      executa: async () => (chamadas.executa++, { estado: 'feito' }),
+      criaCartao: async () => 'c',
+      enviaASeiva: async () => ({ estado: 'pedido' }),
+      registra: () => {},
+    }
+    expect((await executaAprovado(g, assumir, '', base)).estado).toBe('recusado')
+    expect(chamadas.executa).toBe(0)
+  })
+  test('argumento mantém maiúsculas e segredo é filtrado no rastro', async () => {
+    const l = leTexto('/ir Maquina-ABC', comandosDisponiveis('conversa', ['ver']))
+    expect(l.tipo === 'comando' && l.argumento).toBe('Maquina-ABC')
+    const { barra, chamadas } = monta()
+    await barra.executa({ ...base, chave: 'k9', texto: 'use sk-abcdefghijklmnop123' })
+    expect(chamadas.rastro[0]).toContain('[segredo]')
+    expect(chamadas.rastro[0]).not.toContain('sk-abc')
   })
 })
