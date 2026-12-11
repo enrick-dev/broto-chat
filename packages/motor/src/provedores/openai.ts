@@ -40,9 +40,17 @@ export function openai(base: string, chave?: string, opcoes: { local?: boolean }
       }
       if (!r.ok) {
         const texto = (await r.text()).slice(0, 300)
-        if (opcoes.local && (r.status === 404 || /not found|not.*loaded|pull/i.test(texto)))
+        if (
+          opcoes.local &&
+          /model|not.*loaded|pull/i.test(texto) &&
+          /not found|not.*loaded|pull|404/i.test(`${r.status} ${texto}`)
+        )
           throw new Error(
             `O modelo "${p.modelo}" não está baixado no runtime local. Baixe o modelo e tente de novo.`,
+          )
+        if (opcoes.local && r.status === 404)
+          throw new Error(
+            `O endereço ${base} respondeu 404. Confira a URL do runtime local (em geral termina em /v1).`,
           )
         throw new Error(`${base} respondeu ${r.status}: ${texto}`)
       }
