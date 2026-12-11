@@ -3,7 +3,7 @@ import {
   Barra,
   COMANDOS_BARRA,
   comandosDisponiveis,
-  executaAprovado,
+  executaSemOk,
   type GanchosBarra,
   leTexto,
   type PedidoBarra,
@@ -90,7 +90,7 @@ describe('barra', () => {
     falha = false
     expect((await barra.executa(base)).estado).toBe('feito')
   })
-  test('executaAprovado recusa comando que pede ok', async () => {
+  test('executaSemOk recusa comando que pede ok', async () => {
     const { chamadas } = monta()
     const assumir = COMANDOS_BARRA.find((c) => c.nome === 'assumir')
     if (!assumir) throw new Error('sem assumir')
@@ -100,7 +100,7 @@ describe('barra', () => {
       enviaASeiva: async () => ({ estado: 'pedido' }),
       registra: () => {},
     }
-    expect((await executaAprovado(g, assumir, '', base)).estado).toBe('recusado')
+    expect((await executaSemOk(g, assumir, '', base)).estado).toBe('recusado')
     expect(chamadas.executa).toBe(0)
   })
   test('argumento mantém maiúsculas e segredo é filtrado no rastro', async () => {

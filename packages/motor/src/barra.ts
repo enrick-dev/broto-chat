@@ -182,8 +182,8 @@ export class Barra {
 
 const MOTIVO_FALHA = 'Não deu certo. Tente de novo'
 
-// Executa direto um comando já aprovado. Recusa o que pede ok: só o cartão libera.
-export async function executaAprovado(
+// Executa só comando que não pede ok. A execução pós-aprovação terá caminho próprio na integração (revalida permissão e confere o cartão).
+export async function executaSemOk(
   g: GanchosBarra,
   c: ComandoBarra,
   argumento: string,
