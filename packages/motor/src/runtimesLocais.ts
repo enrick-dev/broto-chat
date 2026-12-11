@@ -50,7 +50,7 @@ async function comLimite(busca: Busca, url: string, ms: number, init: RequestIni
   const c = new AbortController()
   const t = setTimeout(() => c.abort(), ms)
   try {
-    return await busca(url, { ...init, signal: c.signal })
+    return await busca(url, { ...init, redirect: 'error', signal: c.signal })
   } finally {
     clearTimeout(t)
   }
