@@ -4702,7 +4702,7 @@ kbd {
 .saude-cartao {
   background: var(--superficie);
   border: 1px solid var(--linha);
-  border-radius: 12px;
+  border-radius: var(--raio-cartao);
   min-width: 0;
 }
 .saude-cabeca {
