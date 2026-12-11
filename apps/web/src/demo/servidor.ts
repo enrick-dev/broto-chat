@@ -3541,7 +3541,7 @@ function para(e: Execucao) {
 }
 
 function trata(p: Pedido): [number, unknown] {
-  const [r0, r1, r2, r3, r4, r5] = p.partes
+  const [r0, r1, r2, r3, r4, r5, r6] = p.partes
   const b = p.corpo
   const m = p.metodo
 
@@ -3824,6 +3824,20 @@ function trata(p: Pedido): [number, unknown] {
       if (r4 === 'token' && m === 'POST') {
         const token = `bm_${Math.random().toString(36).slice(2, 14)}`
         return [200, { token, comando: comandoMaquina(token) }]
+      }
+      if (r4 === 'tela' && r5 && r6 === 'uso') {
+        exige(agente(r5))
+        const outro = agentes.find((a) => a.id !== r5)
+        const t = agora()
+        const atual = {
+          conversaId: null,
+          conversaTitulo: 'Revisar o PR 149',
+          agenteId: r5,
+          em: t - 4_000,
+          acoes: 6,
+        }
+        const recente = { conversaId: null, agenteId: outro?.id ?? r5, em: t - 70_000, acoes: 3 }
+        return [200, { agora: t, janelaMs: 120_000, atual, ultimo: atual, recentes: [atual, recente] }]
       }
       if (r4 === 'tela' && r5) {
         exige(agente(r5))
