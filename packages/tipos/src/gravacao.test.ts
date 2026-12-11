@@ -51,4 +51,18 @@ describe('filtro de segredos da gravação', () => {
     expect(t).not.toContain('hunter2')
     expect(t).toContain('cartão de aprovação')
   })
+
+  test('chave longa no alvo de clicar ou escolher some e marca sensível', () => {
+    const chave = 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'
+    for (const tipo of ['clicar', 'escolher', 'abrir'] as const) {
+      const [p] = filtraPassos([{ tipo, alvo: `https://x/api?k=${chave}` }])
+      expect(p?.alvo).toBe(OCULTO)
+      expect(p?.sensivel).toBe(true)
+    }
+  })
+  test('endereço com usuário e senha marca o passo como sensível', () => {
+    const [p] = filtraPassos([{ tipo: 'abrir', alvo: 'https://usuario:senha@host.com/x' }])
+    expect(p?.alvo).not.toContain('senha@')
+    expect(p?.sensivel).toBe(true)
+  })
 })

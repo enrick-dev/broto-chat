@@ -51,6 +51,7 @@ import {
   EXPRESSOES_BROTO,
   escopoDe,
   filtraPassos,
+  redige,
   GRUPOS_FERRAMENTAS,
   gerenciaAgente,
   HABILIDADES_PRONTAS,
@@ -2764,7 +2765,7 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const b = await corpo(c, esquemaGravacao)
     const passos = filtraPassos(b.passos)
-    const g = db.criaGravacao({ workspaceId: ws.id, pessoaId: c.get('pessoa').id, titulo: b.titulo, passos })
+    const g = db.criaGravacao({ workspaceId: ws.id, pessoaId: c.get('pessoa').id, titulo: redige(b.titulo), passos })
     db.registra({
       workspaceId: ws.id,
       tipo: 'gravacao.criada',
@@ -2798,8 +2799,8 @@ export function criaApp(d: Dependencias) {
       throw new ErroPedido(409, `Já existe a habilidade /${b.nome}.`)
     const h = db.aprovaGravacao(g.id, {
       nome: b.nome,
-      titulo: b.titulo ?? g.titulo,
-      descricao: b.descricao,
+      titulo: redige(b.titulo ?? g.titulo),
+      descricao: redige(b.descricao),
       instrucao: instrucaoDosPassos(g.passos),
     })
     db.registra({
@@ -3444,6 +3445,8 @@ export function criaApp(d: Dependencias) {
   }
   // a credencial de uma conta removida não pode esperar alguém abrir a lista: o servidor limpa sozinho
   setInterval(purgaContas, 60_000).unref()
+  // gravação vencida (24 horas, ADR 0031) some do disco mesmo que ninguém a leia
+  setInterval(() => db.expiraGravacoes(), 60_000).unref()
   /** só mostra os 4 últimos caracteres quando a chave é longa o bastante para não vazar demais */
   const ultimos4De = (credencial?: string) =>
     credencial && credencial.length >= 12 ? credencial.slice(-4) : ''

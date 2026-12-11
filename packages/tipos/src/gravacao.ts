@@ -70,7 +70,8 @@ export function filtraPassos(brutos: PassoBruto[]): PassoGravado[] {
     }
     // endereço com usuário e senha, ou token no alvo
     let alvo = redige(alvoOriginal)
-    if (CARTAO.test(alvo) || JWT.test(alvo)) {
+    if (alvo !== alvoOriginal) sensivel = true
+    if (CARTAO.test(alvo) || JWT.test(alvo) || CHAVE_LONGA.test(alvo)) {
       alvo = OCULTO
       sensivel = true
     }
