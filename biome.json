@@ -41,7 +41,7 @@
     }
   },
   "files": {
-    "includes": ["**", "!**/public/broto-pet.js", "!**/dist"]
+    "includes": ["**", "!**/public/broto-pet.js", "!**/public/chapeu3d.js", "!**/public/chapeus", "!**/dist"]
   },
   "overrides": [
     {
