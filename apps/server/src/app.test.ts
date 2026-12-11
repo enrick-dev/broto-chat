@@ -218,7 +218,7 @@ describe('api', () => {
   test('/api inexistente é 404 em JSON', async () => {
     const r = await app.app.request('/api/nao-existe')
     expect(r.status).toBe(404)
-    expect((await r.json()).erro).toBe('Não encontrado.')
+    expect(((await r.json()) as { erro: string }).erro).toBe('Não encontrado.')
   })
 
   test('rotina por webhook dispara com o segredo do endereço', async () => {
