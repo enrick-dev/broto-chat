@@ -40,7 +40,10 @@ export async function diagnostico({ versao, dados, servidor, busca = fetch }: Op
         if (saude.publico) r.push({ ok: true, texto: `endereço público: ${saude.publico}` })
         else r.push({ ok: false, texto: '/api/health sem o campo publico' })
         if (saude.versao && saude.versao !== versao) {
-          r.push({ ok: false, texto: `versão do servidor (${saude.versao}) difere da do comando (${versao})` })
+          r.push({
+            ok: false,
+            texto: `versão do servidor (${saude.versao}) difere da do comando (${versao})`,
+          })
         }
       } else r.push({ ok: false, texto: `${base} respondeu, mas não parece um broto.chat` })
     }
@@ -51,7 +54,8 @@ export async function diagnostico({ versao, dados, servidor, busca = fetch }: Op
   if (saude) {
     try {
       const res = await pede('/api/mcp/ponte')
-      if (res.status === 404) r.push({ ok: false, texto: 'ponte MCP não encontrada (/api/mcp/ponte deu 404)' })
+      if (res.status === 404)
+        r.push({ ok: false, texto: 'ponte MCP não encontrada (/api/mcp/ponte deu 404)' })
       else r.push({ ok: true, texto: `ponte MCP presente (respondeu ${res.status})` })
     } catch {
       r.push({ ok: false, texto: 'ponte MCP não respondeu' })

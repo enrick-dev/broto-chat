@@ -4,9 +4,9 @@ import { homedir, platform } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { spawn, spawnSync } from 'bun'
+import raiz from '../../../package.json'
 import { conectaMaquina } from '../../maquina/src/conecta'
 import { recursos, tem } from '../../maquina/src/tela'
-import raiz from '../../../package.json'
 import { diagnostico } from './doctor'
 
 /**

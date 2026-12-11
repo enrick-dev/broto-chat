@@ -25,7 +25,12 @@ test('tudo certo', async () => {
 })
 
 test('servidor fora do ar e pasta ausente', async () => {
-  const r = await diagnostico({ versao: '1.0.0', dados: '/nao/existe/broto', servidor: 'http://x', busca: falso({}) })
+  const r = await diagnostico({
+    versao: '1.0.0',
+    dados: '/nao/existe/broto',
+    servidor: 'http://x',
+    busca: falso({}),
+  })
   expect(r.filter((c) => !c.ok).length).toBe(2)
 })
 
