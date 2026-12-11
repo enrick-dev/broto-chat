@@ -349,7 +349,21 @@ export class Motor {
     const max = this.o.paralelasLocais ?? 2
     while (this.locaisRodando >= max) {
       if (sinal.aborted) return
-      await new Promise<void>((ok) => this.esperaLocal.push(ok))
+      // sair por aborto tira o waiter da fila, para não consumir a vez de outro
+      const saiu = await new Promise<boolean>((ok) => {
+        const vez = () => {
+          sinal.removeEventListener('abort', aborta)
+          ok(false)
+        }
+        const aborta = () => {
+          const i = this.esperaLocal.indexOf(vez)
+          if (i >= 0) this.esperaLocal.splice(i, 1)
+          ok(true)
+        }
+        this.esperaLocal.push(vez)
+        sinal.addEventListener('abort', aborta, { once: true })
+      })
+      if (saiu) return
     }
     this.locaisRodando++
     try {
@@ -360,15 +374,20 @@ export class Motor {
     }
   }
 
-  /** Contexto real do modelo local, lido uma vez e guardado. */
-  private ctxLocal = new Map<string, number | undefined>()
+  /** Contexto real do modelo local, guardado só quando a leitura deu certo e por pouco tempo. */
+  private ctxLocal = new Map<string, { t: number; ate: number }>()
   private async orcamentoLocal(agente: Agente, ws: Workspace): Promise<number | undefined> {
     if (agente.provedor !== 'ollama' || this.o.provedorDe) return undefined
     const base = `${this.o.chave(ws.id, 'OLLAMA_URL') ?? this.o.ollamaUrl}`
     const k = `${base}|${agente.modelo}`
-    if (!this.ctxLocal.has(k)) this.ctxLocal.set(k, await lerContextoLocal(base, agente.modelo))
-    const t = this.ctxLocal.get(k)
-    return t ? orcamentoDeContexto(t) : undefined
+    let c = this.ctxLocal.get(k)
+    if (!c || c.ate < agora()) {
+      const t = await lerContextoLocal(base, agente.modelo)
+      c = t ? { t, ate: agora() + 5 * 60_000 } : undefined
+      if (c) this.ctxLocal.set(k, c)
+      else this.ctxLocal.delete(k)
+    }
+    return c ? orcamentoDeContexto(c.t) : undefined
   }
 
   /** Para uma execução: aborta o provedor e marca como parada. */

@@ -761,3 +761,60 @@ describe('resumo do cartão de aprovação', () => {
     expect(r).toContain('a, b')
   })
 })
+
+describe('freio de execuções locais', () => {
+  function local() {
+    let ativas = 0
+    let pico = 0
+    const portas: (() => void)[] = []
+    const prov: Provedor = {
+      async responde() {
+        ativas++
+        pico = Math.max(pico, ativas)
+        await new Promise<void>((ok) => portas.push(ok))
+        ativas--
+        return { texto: 'ok', chamadas: [], uso: { entrada: 1, saida: 1 } }
+      },
+    }
+    const t = prepara(prov, { paralelasLocais: 1 })
+    t.db.atualizaAgente(t.agente.id, { provedor: 'ollama', modelo: 'llama3.2' })
+    const espera = async (n: number) => {
+      for (let i = 0; i < 200 && portas.length < n; i++) await Bun.sleep(5)
+    }
+    return { ...t, portas, espera, pico: () => pico }
+  }
+
+  test('a segunda espera a vaga e roda quando a primeira termina', async () => {
+    const t = local()
+    const a = t.pede('um')
+    const b = t.pede('dois')
+    await t.espera(1)
+    await Bun.sleep(50)
+    expect(t.portas).toHaveLength(1)
+    expect(t.db.execucao(b.id)?.estado).not.toBe('pronta')
+    t.portas[0]?.()
+    await t.espera(2)
+    t.portas[1]?.()
+    await t.motor.ocioso()
+    expect(t.pico()).toBe(1)
+    expect(t.db.execucao(a.id)?.estado).toBe('pronta')
+    expect(t.db.execucao(b.id)?.estado).toBe('pronta')
+  })
+
+  test('parar quem espera não trava as demais', async () => {
+    const t = local()
+    t.pede('um')
+    const b = t.pede('dois')
+    const c = t.pede('tres')
+    await t.espera(1)
+    await Bun.sleep(50)
+    t.motor.para(b.id)
+    t.portas[0]?.()
+    await t.espera(2)
+    t.portas[1]?.()
+    await t.motor.ocioso()
+    expect(t.db.execucao(b.id)?.estado).toBe('parada')
+    expect(t.db.execucao(c.id)?.estado).toBe('pronta')
+    expect(t.pico()).toBe(1)
+  })
+})
