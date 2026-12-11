@@ -501,6 +501,8 @@ export interface Aprovacao {
   motivo: string
   /** "aprovar e liberar sempre" resolve (nenhuma regra de perguntar no caminho) */
   liberavel: boolean
+  /** decidido só pelo servidor: ação que não volta (apagar, dinheiro, enviar); pede "segurar para aprovar" */
+  irreversivel?: boolean
   estado: 'pendente' | 'aprovada' | 'recusada' | 'expirada'
   /** quem decidiu; null quando ninguém decidiu (expirada) */
   decididaPor: Id | null
@@ -508,12 +510,21 @@ export interface Aprovacao {
   decididaEm: number | null
   /** onde a pessoa decidiu; ausente em pedidos antigos e nos expirados */
   decididaOnde?: LugarDecisao | null
+  /** como a pessoa decidiu (rastro) */
+  decididaMetodo?: MetodoDecisao | null
+  /** quanto tempo segurou o botão, em ms (só em ação irreversível aprovada) */
+  segurouMs?: number | null
   /** hora em que expirou (só em 'expirada') */
   expiradaEm?: number | null
   criadoEm: number
 }
 
 export type LugarDecisao = 'conversa' | 'caixa' | 'celular'
+
+export type MetodoDecisao = 'toque' | 'segurar' | 'segurar_teclado' | 'dois_passos'
+
+/** Tempo mínimo segurando o botão para aprovar uma ação irreversível. */
+export const SEGURAR_MIN_MS = 1000
 
 export type EstadoTarefa = 'a_fazer' | 'fazendo' | 'revisao' | 'feita'
 

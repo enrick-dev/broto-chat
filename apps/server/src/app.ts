@@ -12,6 +12,7 @@ import {
   descobreRuntimes,
   descreve,
   desfaz,
+  ErroDecisao,
   type GanchosGestao,
   Motor,
   nomeDeHabilidade,
@@ -2491,6 +2492,9 @@ export function criaApp(d: Dependencias) {
         usuario: z.string().trim().max(200).optional(),
         // onde a pessoa decidiu (o cartão mostra "Você aprovou no celular")
         onde: z.enum(['conversa', 'caixa', 'celular']).optional(),
+        // como aprovou: segurar o botão (ms), tecla, dois passos ou toque; ação que não volta pede segurar
+        metodo: z.enum(['toque', 'segurar', 'segurar_teclado', 'dois_passos']).optional(),
+        segurouMs: z.number().int().min(0).max(600_000).optional(),
       }),
     )
     if (ap.ferramenta === 'cofre_pedir' && b.decisao === 'aprovada') {
@@ -2536,7 +2540,16 @@ export function criaApp(d: Dependencias) {
         avisa(ws.id, { tipo: 'cofre', item: it })
       }
     }
-    const feita = motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde)
+    let feita: ReturnType<typeof motor.decide>
+    try {
+      feita = motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, {
+        metodo: b.metodo,
+        segurouMs: b.segurouMs,
+      })
+    } catch (e) {
+      if (e instanceof ErroDecisao) throw new ErroPedido(400, e.message)
+      throw e
+    }
     if (!feita) throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
     if (b.sempre && b.decisao === 'aprovada' && ap.liberavel) {
       const a = db.agente(ap.agenteId)

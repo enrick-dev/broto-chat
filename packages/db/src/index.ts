@@ -44,6 +44,7 @@ import {
   type MembroEquipe,
   type Memoria,
   type Mensagem,
+  type MetodoDecisao,
   type ModoResposta,
   type Mudanca,
   type PaginaWiki,
@@ -298,6 +299,9 @@ const paraAprovacao = (l: Linha): Aprovacao & { chamadaId: string } => ({
   risco: s(l.risco) as Aprovacao['risco'],
   motivo: s(l.motivo),
   liberavel: l.liberavel === undefined ? true : Boolean(l.liberavel),
+  irreversivel: Boolean(l.irreversivel),
+  decididaMetodo: l.decidida_metodo ? (s(l.decidida_metodo) as MetodoDecisao) : null,
+  segurouMs: l.segurou_ms == null ? null : Number(l.segurou_ms),
   estado: s(l.estado) as Aprovacao['estado'],
   decididaPor: ou(l.decidida_por),
   decididaEm: ou(l.decidida_em),
@@ -2207,7 +2211,7 @@ export class Banco {
     const id = novoId()
     this.roda(
       `INSERT INTO aprovacoes (id, workspace_id, execucao_id, agente_id, conversa_id, ferramenta, argumentos, chamada_id,
-        titulo, resumo, risco, motivo, liberavel, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        titulo, resumo, risco, motivo, liberavel, irreversivel, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       d.workspaceId,
       d.execucaoId,
@@ -2221,6 +2225,7 @@ export class Banco {
       d.risco,
       d.motivo,
       Number(d.liberavel),
+      Number(d.irreversivel ?? false),
       Date.now(),
     )
     return this.aprovacao(id) as Aprovacao & { chamadaId: string }
@@ -2259,13 +2264,21 @@ export class Banco {
     )
   }
 
-  decide(id: Id, estado: 'aprovada' | 'recusada', pessoaId: Id, onde?: LugarDecisao) {
+  decide(
+    id: Id,
+    estado: 'aprovada' | 'recusada',
+    pessoaId: Id,
+    onde?: LugarDecisao,
+    como?: { metodo?: MetodoDecisao; segurouMs?: number },
+  ) {
     const r = this.roda(
-      `UPDATE aprovacoes SET estado = ?, decidida_por = ?, decidida_em = ?, decidida_onde = ? WHERE id = ? AND estado = 'pendente'`,
+      `UPDATE aprovacoes SET estado = ?, decidida_por = ?, decidida_em = ?, decidida_onde = ?, decidida_metodo = ?, segurou_ms = ? WHERE id = ? AND estado = 'pendente'`,
       estado,
       pessoaId,
       Date.now(),
       onde ?? null,
+      como?.metodo ?? null,
+      como?.segurouMs ?? null,
       id,
     )
     return r.changes > 0 ? this.aprovacao(id) : null

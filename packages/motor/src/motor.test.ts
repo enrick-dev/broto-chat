@@ -7,7 +7,7 @@ import type { Aviso } from '@broto/tipos'
 import { descreve, proxima, valida } from './cron'
 import { dentro, ferramenta } from './ferramentas'
 import type { Provedor } from './historico'
-import { Motor, resumoDe } from './motor'
+import { ErroDecisao, Motor, resumoDe } from './motor'
 import { demo } from './provedores/demo'
 
 const pastas: string[] = []
@@ -938,5 +938,67 @@ describe('freio de execuções locais', () => {
     expect(t.db.execucao(b.id)?.estado).toBe('parada')
     expect(t.db.execucao(c.id)?.estado).toBe('pronta')
     expect(t.pico()).toBe(1)
+  })
+})
+
+describe('segurar para aprovar (#199)', () => {
+  function pendente(irreversivel: boolean) {
+    const { db, motor, p, w, agente, conversa } = prepara()
+    const e = db.criaExecucao({
+      workspaceId: w.id,
+      agenteId: agente.id,
+      conversaId: conversa.id,
+      pedido: 'x',
+    } as never)
+    const ap = db.criaAprovacao({
+      workspaceId: w.id,
+      execucaoId: e.id,
+      agenteId: agente.id,
+      conversaId: conversa.id,
+      ferramenta: 'apagar_algo',
+      argumentos: {},
+      chamadaId: 'c1',
+      titulo: 'Apagar',
+      resumo: '',
+      risco: 'alto',
+      motivo: '',
+      liberavel: false,
+      irreversivel,
+    })
+    return { db, motor, p, ap }
+  }
+
+  test('irreversível: toque e segurar curto são barrados; segurar 1s aprova e deixa rastro', () => {
+    const { db, motor, p, ap } = pendente(true)
+    expect(() => motor.decide(ap.id, 'aprovada', p.id)).toThrow(ErroDecisao)
+    expect(() => motor.decide(ap.id, 'aprovada', p.id, 'celular', { metodo: 'toque' })).toThrow(ErroDecisao)
+    expect(() =>
+      motor.decide(ap.id, 'aprovada', p.id, 'celular', { metodo: 'segurar', segurouMs: 999 }),
+    ).toThrow(ErroDecisao)
+    expect(db.aprovacao(ap.id)?.estado).toBe('pendente')
+    const feita = motor.decide(ap.id, 'aprovada', p.id, 'celular', { metodo: 'segurar', segurouMs: 1000 })
+    expect(feita?.estado).toBe('aprovada')
+    expect(feita?.decididaMetodo).toBe('segurar')
+    expect(feita?.segurouMs).toBe(1000)
+    const ev = db.eventos(feita?.workspaceId ?? '').find((x) => x.tipo === 'aprovacao.aprovada')
+    expect(ev?.dados).toMatchObject({
+      metodo: 'segurar',
+      onde: 'celular',
+      irreversivel: true,
+      segurouMs: 1000,
+    })
+  })
+
+  test('aprovação é idempotente e recusar não exige segurar', () => {
+    const { motor, p, ap } = pendente(true)
+    expect(motor.decide(ap.id, 'aprovada', p.id, 'caixa', { metodo: 'dois_passos' })?.estado).toBe('aprovada')
+    expect(motor.decide(ap.id, 'aprovada', p.id, 'caixa', { metodo: 'dois_passos' })).toBeNull()
+    const outra = pendente(true)
+    expect(outra.motor.decide(outra.ap.id, 'recusada', outra.p.id)?.estado).toBe('recusada')
+  })
+
+  test('reversível aprova com um toque', () => {
+    const { motor, p, ap } = pendente(false)
+    expect(motor.decide(ap.id, 'aprovada', p.id)?.estado).toBe('aprovada')
   })
 })

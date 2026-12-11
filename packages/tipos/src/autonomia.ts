@@ -213,6 +213,10 @@ export interface Acao {
   pedePessoa?: boolean
 }
 
+/** Ação que não volta: apagar, mexer com dinheiro ou mandar algo para fora. */
+export const ehIrreversivel = (a: Acao) =>
+  a.nivel === 'escrever' && ['apagar', 'dinheiro', 'mensagens'].includes(a.categoria)
+
 const PADROES: [RegExp, CategoriaAcao][] = [
   [
     /pay|charge|refund|transfer|invoice|payout|pagar|cobrar|reembols|transfer[eê]|fatura|boleto|pix/i,

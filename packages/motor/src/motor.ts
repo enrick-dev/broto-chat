@@ -14,6 +14,7 @@ import {
   descreveErro,
   type EventoEntrada,
   type Execucao,
+  ehIrreversivel,
   type Id,
   type Idioma,
   type ItemPlano,
@@ -25,6 +26,7 @@ import {
   MAX_BLOQUEIOS_SEGUIDOS,
   MAX_VOLTAS_TAREFA,
   type Memoria,
+  type MetodoDecisao,
   mesmaLembranca,
   NOME_CAMPO,
   type Ordem,
@@ -32,6 +34,7 @@ import {
   type Passo,
   type Provedor as ProvedorId,
   type Rotina,
+  SEGURAR_MIN_MS,
   SISTEMA_VERIFICADOR,
   sugereNomes,
   type Veredito,
@@ -191,6 +194,9 @@ export interface PonteDaExecucao {
     argumentos: Record<string, unknown>,
   ) => Promise<{ texto: string; imagem?: string; erro?: boolean }>
 }
+
+/** A decisão não vale (ex.: ação que não volta aprovada sem segurar). */
+export class ErroDecisao extends Error {}
 
 export class Motor {
   private readonly o: OpcoesMotor
@@ -424,8 +430,23 @@ export class Motor {
   }
 
   /** Decide uma aprovação. Quando a execução não espera mais nada, volta para a fila. */
-  decide(aprovacaoId: Id, estado: 'aprovada' | 'recusada', pessoaId: Id, onde?: LugarDecisao) {
-    const ap = this.db.decide(aprovacaoId, estado, pessoaId, onde)
+  decide(
+    aprovacaoId: Id,
+    estado: 'aprovada' | 'recusada',
+    pessoaId: Id,
+    onde?: LugarDecisao,
+    como: { metodo?: MetodoDecisao; segurouMs?: number } = {},
+  ) {
+    const antes = this.db.aprovacao(aprovacaoId)
+    // ação que não volta só se aprova segurando (ou em dois passos); aprovar de novo não faz nada
+    if (antes?.estado === 'pendente' && estado === 'aprovada' && antes.irreversivel) {
+      const segurou =
+        (como.metodo === 'segurar' || como.metodo === 'segurar_teclado') &&
+        (como.segurouMs ?? 0) >= SEGURAR_MIN_MS
+      if (!segurou && como.metodo !== 'dois_passos')
+        throw new ErroDecisao('Esta ação não volta. Segure o botão por 1 segundo para aprovar.')
+    }
+    const ap = this.db.decide(aprovacaoId, estado, pessoaId, onde, como)
     if (!ap) return null
     this.avisa(ap.workspaceId, { tipo: 'aprovacao', aprovacao: ap })
     this.db.registra({
@@ -434,7 +455,14 @@ export class Motor {
       atorTipo: 'pessoa',
       atorId: pessoaId,
       resumo: `${estado === 'aprovada' ? 'Aprovou' : 'Recusou'}: ${ap.titulo}`,
-      dados: { aprovacaoId: ap.id, execucaoId: ap.execucaoId },
+      dados: {
+        aprovacaoId: ap.id,
+        execucaoId: ap.execucaoId,
+        metodo: como.metodo ?? 'toque',
+        onde: onde ?? null,
+        irreversivel: Boolean(ap.irreversivel),
+        ...(como.segurouMs != null ? { segurouMs: como.segurouMs } : {}),
+      },
     })
     this.retomaSePronta(ap.execucaoId)
     return ap
@@ -1161,6 +1189,7 @@ export class Motor {
                 risco: f.risco(argumentos),
                 motivo: v.motivo,
                 liberavel: v.liberavel,
+                irreversivel: ehIrreversivel(acaoDe(f, argumentos)),
               })
               this.avisa(ws.id, { tipo: 'aprovacao', aprovacao: ap })
               this.posta(e, agente, 'Preciso do seu ok para continuar.', [
@@ -1337,6 +1366,7 @@ export class Motor {
               risco: f.risco(c.argumentos),
               motivo: v.motivo,
               liberavel: v.liberavel,
+              irreversivel: ehIrreversivel(acaoDe(f, c.argumentos)),
             })
             novas.push({ tipo: 'aprovacao', aprovacaoId: ap.id })
             this.avisa(ws.id, { tipo: 'aprovacao', aprovacao: ap })
