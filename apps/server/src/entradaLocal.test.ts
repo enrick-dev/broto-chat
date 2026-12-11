@@ -116,3 +116,28 @@ test('bilhete vencido ou inventado: negado', async () => {
   ).toBe(401)
   motor.encerra()
 })
+
+test('2FA é pulado neste caminho e o rastro marca totpPulado', async () => {
+  const { pede, bilhete, db, motor } = await monta()
+  const dono = db.pessoaMaisAntiga()
+  db.atualizaPessoa(dono?.id ?? '', { totp: 'SEGREDO' })
+  const r = await pede('/api/conta/entrar-neste-computador', { corpo: { bilhete: await bilhete() } })
+  expect(r.status).toBe(200)
+  const ws = db.workspacesDe(dono?.id ?? '')[0]
+  const e = db.eventos(ws?.id ?? '').find((x) => x.tipo === 'conta.entrada_local')
+  expect(JSON.stringify(e?.dados)).toContain('"totpPulado":true')
+  motor.encerra()
+})
+
+test('a sessão não vale depois de sair', async () => {
+  const { pede, bilhete, motor } = await monta()
+  const r = await pede('/api/conta/entrar-neste-computador', { corpo: { bilhete: await bilhete() } })
+  const cookie = (r.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+  const com = { cookie }
+  const quem = async () =>
+    ((await (await pede('/api/conta', { headers: com })).json()) as { pessoa: unknown }).pessoa
+  expect(await quem()).not.toBeNull()
+  expect((await pede('/api/conta/sair', { metodo: 'POST', headers: com })).status).toBe(200)
+  expect(await quem()).toBeNull()
+  motor.encerra()
+})

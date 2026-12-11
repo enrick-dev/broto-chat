@@ -966,7 +966,11 @@ export function criaApp(d: Dependencias) {
         atorTipo: 'pessoa',
         atorId: dono.id,
         resumo: `${dono.nome} entrou neste computador, sem senha`,
-        dados: { origem: 'loopback', validadeH: DURACAO_ENTRADA_LOCAL_MS / 3600_000 },
+        dados: {
+          origem: 'loopback',
+          validadeH: DURACAO_ENTRADA_LOCAL_MS / 3600_000,
+          ...(dono.doisFatores ? { totpPulado: true } : {}),
+        },
       })
     return c.json({ pessoa: dono, workspaces: db.workspacesDe(dono.id) })
   })
