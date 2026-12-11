@@ -1539,7 +1539,16 @@ export class Banco {
     d: Partial<
       Pick<
         Execucao,
-        'estado' | 'passos' | 'titulo' | 'erro' | 'delegacaoId' | 'tentativas' | 'tentarEm' | 'contaId' | 'provedor' | 'modelo'
+        | 'estado'
+        | 'passos'
+        | 'titulo'
+        | 'erro'
+        | 'delegacaoId'
+        | 'tentativas'
+        | 'tentarEm'
+        | 'contaId'
+        | 'provedor'
+        | 'modelo'
       >
     > & {
       historico?: unknown[]

@@ -490,7 +490,12 @@ describe('cron', () => {
       const e = pede('oi')
       await motor.ocioso()
       expect(db.execucao(e.id)?.contaId).toBeNull()
-      expect(db.mensagens(conversa.id).at(-1)?.partes.some((p) => p.tipo === 'erro')).toBe(true)
+      expect(
+        db
+          .mensagens(conversa.id)
+          .at(-1)
+          ?.partes.some((p) => p.tipo === 'erro'),
+      ).toBe(true)
     })
 
     test('somente local pula reserva de nuvem e nunca grava a conta dela', async () => {

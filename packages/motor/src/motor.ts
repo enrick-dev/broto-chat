@@ -1081,8 +1081,8 @@ export class Motor {
       let provedor: Provedor
       let trocou = false
       // reservas em ordem: modeloReserva (com conta opcional) ou, sem ela, a reserva simples
-      const reservas: { provedor: ProvedorId; modelo: string; contaId: string | null }[] = agente.modeloReserva
-        ?.length
+      const reservas: { provedor: ProvedorId; modelo: string; contaId: string | null }[] = agente
+        .modeloReserva?.length
         ? agente.modeloReserva.map((r) => ({ ...r, contaId: r.contaId ?? null }))
         : agente.reserva
           ? [{ ...agente.reserva, contaId: null }]
