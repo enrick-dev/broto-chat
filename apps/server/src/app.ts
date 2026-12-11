@@ -419,6 +419,9 @@ export function criaApp(d: Dependencias) {
         recuoMs: cfg.PROVEDOR_RECUO_MS,
         recuoMaxMs: cfg.PROVEDOR_RECUO_MAX_MS,
       },
+      ...(cfg.MEMORIA_EMBEDDINGS === 'ligado'
+        ? { embeddings: { modelo: cfg.MEMORIA_EMBEDDING_MODELO } }
+        : {}),
       openaiBase: cfg.OPENAI_BASE_URL,
       maquinas,
       cofre: async (id) => {
