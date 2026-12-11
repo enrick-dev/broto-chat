@@ -50,7 +50,7 @@ Os valores ficam em `packages/tokens`, com tema escuro (padrão) e claro.
 
 ## Estrutura
 
-O molde segue o Gerenciador Local (layout e jeito de usar, com código nosso; ver ADR 0009):
+A estrutura tem layout e jeito de uso conhecidos, com código e identidade nossos (ver ADR 0026, que substitui o 0009). A cara é própria: papel quente, a mensagem da pessoa em destaque e o acento só para foco:
 
 - **Moldura**: fundo mais escuro em volta de tudo. Em cima, a **barra de abas**: recolher a
   lista (⌘B), uma aba por conversa aberta (Broto, nome · função), + para abrir outra (⌘K); à
@@ -68,7 +68,7 @@ O molde segue o Gerenciador Local (layout e jeito de usar, com código nosso; ve
   - **Lista de conversas**: busca, + (novo agente, novo canal, agentes prontos), Todas / Não
     lidas, "Precisa de você" no topo e o resto por atividade. Cada item: Broto, nome, função em
     selo, data e a última mensagem (ou o passo que está fazendo). Recolhida, só os Brotos.
-  - **Conversa**: suas mensagens à direita em azul, as dos outros à esquerda em cinza; no canal,
+  - **Conversa**: suas mensagens à direita, em destaque, as dos outros à esquerda em superfície neutra; no canal,
     o Broto e o nome na cor dele. Passos num cartão que abre, arquivos com baixar e abrir.
     Embaixo, empilhados: "fulano precisa de você" (permitir, recusar, sempre permitir),
     "Trabalhando" e o campo em pílula (+, enviar ou parar).
