@@ -91,6 +91,17 @@ mkdirSync(join(build, 'servidor'), { recursive: true })
 await compila(join(raiz, 'apps', 'server', 'src', 'main.ts'), join(build, 'servidor', `broto-servidor${exe}`))
 await compila(join(raiz, 'apps', 'maquina', 'src', 'main.ts'), join(build, 'servidor', `broto-maquina${exe}`))
 
+// só dá para subir o binário quando ele roda nesta máquina (mesmo sistema e arquitetura)
+const sistemaDoAlvo = { mac: 'darwin', windows: 'win32', linux: 'linux' }[plataforma]
+if (sistemaDoAlvo === process.platform && arch === process.arch) {
+  passo('smoke test do servidor compilado')
+  await $`bun ${join(raiz, 'scripts', 'smoke-release.ts')} ${join(build, 'servidor', `broto-servidor${exe}`)} ${join(build, 'web')}`
+} else {
+  console.log(
+    `\n(smoke test pulado: o alvo ${plataforma}/${arch} não roda aqui; rode 'bun run smoke:release' na máquina certa)`,
+  )
+}
+
 passo('app (main, preloads e boas-vindas)')
 await js(join(build, 'app', 'dist'))
 writeFileSync(
