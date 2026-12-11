@@ -52,3 +52,15 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
       - run: bun audit --audit-level=high
+
+  # Varredura de segredos nos arquivos versionados (chave privada, token, chave de IA).
+  segredos:
+    name: varredura de segredos
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun scripts/varrer-segredos.ts
