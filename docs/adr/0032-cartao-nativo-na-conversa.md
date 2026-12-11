@@ -22,7 +22,7 @@ nossos. Sem HTML, Markdown com HTML, estilo, script, iframe, imagem remota ou li
 algo sozinho. Endereço só em ação `abrir` (https ou rota interna), e abre por clique da pessoa.
 
 **Esquema validado no servidor.** O servidor valida o cartão antes de gravar e antes de mandar à
-tela, com limites duros: no máximo 20 colunas, 200 linhas, 500 caracteres por célula, 8 ações, cartão
+tela, com limites duros: no máximo 8 colunas, 50 linhas, 500 caracteres por célula, 8 ações, cartão
 até 64 KB. Campo desconhecido é descartado, cartão inválido vira mensagem de texto com aviso curto
 (nunca quebra a Conversa). A tela revalida (defesa em profundidade) mas não é a única barreira.
 
@@ -59,5 +59,5 @@ manda algo ao motor. `aprovar` não executa direto: leva ao cartão de aprovaç�
   `origem` do modelo ignorada, segredo ocultado, ação repetida sem efeito duplo, ação de outro
   workspace ou setor recusada. Sem rede e sem banco externo.
 - Comparação de opções e outros componentes ficam para depois, cada um com seu ADR.
-- Implementação: servidor e motor em issue nova do @dev1 (validação, `cartao_id`, ação, rastro);
+- Implementação: servidor e motor na #285 do @dev1 (validação, `cartao_id`, ação, rastro);
   tela na #284 (@dev5). Revisão de segurança do PR do servidor é do @dev6, por tocar execução de ações.
