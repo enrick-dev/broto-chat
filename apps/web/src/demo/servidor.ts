@@ -3829,7 +3829,13 @@ function trata(p: Pedido): [number, unknown] {
         exige(agente(r5))
         const outro = agentes.find((a) => a.id !== r5)
         const t = agora()
-        const atual = { conversaId: null, conversaTitulo: 'Revisar o PR 149', agenteId: r5, em: t - 4_000, acoes: 6 }
+        const atual = {
+          conversaId: null,
+          conversaTitulo: 'Revisar o PR 149',
+          agenteId: r5,
+          em: t - 4_000,
+          acoes: 6,
+        }
         const recente = { conversaId: null, agenteId: outro?.id ?? r5, em: t - 70_000, acoes: 3 }
         return [200, { agora: t, janelaMs: 120_000, atual, ultimo: atual, recentes: [atual, recente] }]
       }
