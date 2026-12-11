@@ -54,6 +54,7 @@ import {
   type QuemFala,
   type RegistroProgresso,
   type Rotina,
+  type RuntimeLocal,
   type Sessao,
   type Setor,
   SSO_PADRAO,
@@ -466,6 +467,9 @@ const paraContaIa = (l: Linha): ContaIa => ({
   estado: s(l.estado) as EstadoContaIa,
   limiteAte: l.limite_ate == null ? null : n(l.limite_ate),
   ultimos4: s(l.ultimos4),
+  ...(s(l.endereco_base)
+    ? { runtime: s(l.runtime) as RuntimeLocal | '', enderecoBase: s(l.endereco_base), modelo: s(l.modelo) }
+    : {}),
   criadoPor: l.criado_por == null ? null : s(l.criado_por),
   criadoEm: n(l.criado_em),
   atualizadoEm: n(l.atualizado_em),
@@ -2926,7 +2930,8 @@ export class Banco {
   // ---- contas de IA (a credencial mora em `segredos`, nome conta-ia:<id>; aqui só os dados da conta)
 
   criaContaIa(
-    d: Pick<ContaIa, 'workspaceId' | 'provedor' | 'apelido' | 'email' | 'plano' | 'ultimos4' | 'criadoPor'>,
+    d: Pick<ContaIa, 'workspaceId' | 'provedor' | 'apelido' | 'email' | 'plano' | 'ultimos4' | 'criadoPor'> &
+      Partial<Pick<ContaIa, 'runtime' | 'enderecoBase' | 'modelo'>>,
   ): ContaIa {
     const id = novoId()
     const agora = Date.now()
@@ -2937,8 +2942,8 @@ export class Banco {
       )?.o ?? 0,
     )
     this.roda(
-      `INSERT INTO contas_ia (id, workspace_id, provedor, apelido, email, plano, ordem, ultimos4, criado_por, criado_em, atualizado_em)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO contas_ia (id, workspace_id, provedor, apelido, email, plano, ordem, ultimos4, criado_por, criado_em, atualizado_em, runtime, endereco_base, modelo)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       d.workspaceId,
       d.provedor,
@@ -2950,6 +2955,9 @@ export class Banco {
       d.criadoPor,
       agora,
       agora,
+      d.runtime ?? '',
+      d.enderecoBase ?? '',
+      d.modelo ?? '',
     )
     return this.contaIa(id) as ContaIa
   }
