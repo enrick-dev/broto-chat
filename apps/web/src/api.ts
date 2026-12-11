@@ -465,6 +465,8 @@ export const api = {
     pede<{ eventos: Evento[]; ordens: OrdemRegistrada[] }>('GET', w(ws, `/maquinas/${id}/registro`)),
   estadoTela: (ws: string, maquina: string, agente: string) =>
     pede<EstadoTela>('GET', w(ws, `/maquinas/${maquina}/tela/${agente}`)),
+  usoTela: (ws: string, maquina: string, agente: string) =>
+    pede<UsoTela>('GET', w(ws, `/maquinas/${maquina}/tela/${agente}/uso`)),
   /** foto da tela (miniatura); o ao vivo vai por WebSocket */
   urlFotoTela: (ws: string, maquina: string, agente: string) =>
     `/api/w/${ws}/maquinas/${maquina}/tela/${agente}/foto?t=${Date.now()}`,
@@ -571,4 +573,20 @@ export const api = {
     pede('POST', w(ws, '/equipe/mapa/mover'), d),
   usoEquipe: (ws: string, dias = 0) =>
     pede<UsoEquipe>('GET', w(ws, `/equipe/uso${dias ? `?dias=${dias}` : ''}`)),
+}
+
+/** Quem usou a tela do agente nos últimos instantes (a conversa só vem para quem participa dela). */
+export type UsoDeTela = {
+  conversaId: string | null
+  conversaTitulo?: string
+  agenteId: string
+  em: number
+  acoes: number
+}
+export type UsoTela = {
+  agora: number
+  janelaMs: number
+  atual: UsoDeTela | null
+  ultimo: UsoDeTela | null
+  recentes: UsoDeTela[]
 }
