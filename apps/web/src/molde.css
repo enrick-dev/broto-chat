@@ -4358,6 +4358,17 @@ button.painel-linha {
   margin: 0;
   font-size: 13px;
 }
+.aviso-url {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--atencao) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--atencao) 45%, transparent);
+}
 .token-novo code {
   flex: 1;
   min-width: 0;
