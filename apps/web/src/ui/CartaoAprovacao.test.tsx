@@ -22,11 +22,21 @@ const base = {
 } as never
 
 describe('CartaoAprovacao', () => {
-  test('mostra selo, título e rastro, sem o resumo', () => {
+  test('mostra selo, título, rastro e o detalhe recolhido', () => {
     const h = renderToStaticMarkup(<VistaAprovacao ap={base} />)
     expect(h).toContain('Aprovado')
     expect(h).toContain('Enviar o e-mail')
-    expect(h).not.toContain('SEGREDO-123')
+    expect(h).toContain('Ver o que foi feito')
+  })
+  test('pedido do cofre nunca mostra o resumo nem os argumentos', () => {
+    const ap = {
+      ...(base as object),
+      ferramenta: 'cofre_pedir',
+      argumentos: { nome: 'X', valor: 'SEGREDO-9' },
+    }
+    const h = renderToStaticMarkup(<VistaAprovacao ap={ap as never} />)
+    expect(h).not.toContain('SEGREDO')
+    expect(h).not.toContain('Ver o que')
   })
   test('pendente não renderiza', () => {
     expect(

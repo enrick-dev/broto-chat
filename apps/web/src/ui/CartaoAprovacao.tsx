@@ -43,6 +43,8 @@ export function VistaAprovacao({
   const quem = ap.decididaPor ? (nomeQuem ?? 'alguém') : null
   const quando = ap.decididaEm ? horaMensagem(ap.decididaEm) : ''
   const rastro = `${aprovada ? 'Aprovado' : 'Recusado'} ${quem ? `por ${quem}` : 'pela regra do agente'}${quando ? `, ${quando}` : ''}`
+  // pedido do cofre nunca mostra o que foi pedido; os argumentos nunca aparecem
+  const detalhe = ap.ferramenta !== 'cofre_pedir' && Boolean(ap.resumo || ap.motivo)
   const idTitulo = `apr-t-${ap.id}`
   return (
     <section className={`cartao-aprovacao ${ap.estado}`} aria-labelledby={idTitulo}>
@@ -57,6 +59,13 @@ export function VistaAprovacao({
         {tituloDe(ap)}
       </strong>
       <output className="cartao-aprovacao-rastro discreto pequeno">{rastro}</output>
+      {detalhe && (
+        <details className="cartao-aprovacao-detalhe">
+          <summary>{aprovada ? 'Ver o que foi feito' : 'Ver o que ia ser feito'}</summary>
+          {ap.resumo && <pre>{ap.resumo}</pre>}
+          {ap.motivo && <p className="discreto pequeno">Motivo: {ap.motivo}</p>}
+        </details>
+      )}
     </section>
   )
 }
