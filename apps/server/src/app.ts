@@ -346,6 +346,16 @@ export function criaApp(d: Dependencias) {
   const ganchosGestao: GanchosGestao = {}
   // o motor nasce antes do e-mail; o aviso dele passa pelo mesmo caminho
   let avisaDoMotor = (ws: Id, a: Aviso) => central.avisa(ws, a)
+  /**
+   * Endereço do runtime local da primeira conta local ativa (ADR 0028), sem o /v1 que o motor
+   * acrescenta. Vence o segredo antigo OLLAMA_URL. Conta removida, desativada ou inválida não conta.
+   */
+  const enderecoLocalDaConta = (ws: Id) => {
+    const conta = db
+      .contasIa(ws)
+      .find((x) => x.provedor === 'ollama' && x.estado === 'ativa' && x.enderecoBase)
+    return conta?.enderecoBase?.replace(/\/v1\/?$/, '')
+  }
   const motor =
     d.motor ??
     new Motor({
@@ -353,7 +363,11 @@ export function criaApp(d: Dependencias) {
       db,
       dataDir: cfg.DATA_DIR,
       avisa: (ws, a) => avisaDoMotor(ws, a),
-      chave: (ws, n) => chaves.get(`${ws}:${n}`) || ambiente[n] || undefined,
+      chave: (ws, n) =>
+        (n === 'OLLAMA_URL' && enderecoLocalDaConta(ws)) ||
+        chaves.get(`${ws}:${n}`) ||
+        ambiente[n] ||
+        undefined,
       ollamaUrl: cfg.OLLAMA_URL,
       claudeBin: cfg.CLAUDE_BIN,
       openaiBase: cfg.OPENAI_BASE_URL,
