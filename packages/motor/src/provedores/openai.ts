@@ -26,6 +26,7 @@ export function openai(base: string, chave?: string, opcoes: { local?: boolean }
             ...(chave ? { authorization: `Bearer ${chave}` } : {}),
           },
           body: JSON.stringify(corpo),
+          ...(opcoes.local ? { redirect: 'error' as const } : {}),
           ...(p.sinal ? { signal: p.sinal } : {}),
         })
       let r: Response

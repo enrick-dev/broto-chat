@@ -77,3 +77,13 @@ test('enderecoLocal', () => {
   }
   for (const u of ['https://api.exemplo.com', 'http://8.8.8.8', 'lixo']) expect(enderecoLocal(u)).toBe(false)
 })
+
+test('não segue redirecionamento ao chamar o endereço local', async () => {
+  let init: RequestInit | undefined
+  const e = new EmbeddingsOllama('http://localhost:11434', 'm', 1000, (async (_u: string, i: RequestInit) => {
+    init = i
+    return new Response(JSON.stringify({ embeddings: [[1]] }))
+  }) as unknown as typeof fetch)
+  await e.vetoriza('x')
+  expect(init?.redirect).toBe('error')
+})

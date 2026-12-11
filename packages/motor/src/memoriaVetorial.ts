@@ -38,6 +38,7 @@ export class EmbeddingsOllama implements Embeddings {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model: this.modelo, input: texto }),
+      redirect: 'error',
       signal: AbortSignal.timeout(this.tempoMs),
     })
     if (!r.ok) throw new Error(`embedding ${r.status}`)
