@@ -37,7 +37,15 @@ export {
   IndiceVetores,
   type ItemIndice,
 } from './indiceMemoria'
-export { ErroDecisao, Motor, type OpcoesMotor, type PonteDaExecucao } from './motor'
+export {
+  ErroDecisao,
+  type EstadoDoTime,
+  Motor,
+  type OpcoesMotor,
+  type PonteDaExecucao,
+  type ResultadoParada,
+  type SituacaoDoTime,
+} from './motor'
 export { demo } from './provedores/demo'
 export {
   avisoDeHardware,
