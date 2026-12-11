@@ -18,7 +18,8 @@ export function PainelServidorVista({
   endereco: string
   noApp: boolean
 }) {
-  const texto = estado.tipo === 'carregando' ? 'Verificando…' : estado.tipo === 'ok' ? 'Online' : 'Sem resposta'
+  const texto =
+    estado.tipo === 'carregando' ? 'Verificando…' : estado.tipo === 'ok' ? 'Online' : 'Sem resposta'
   return (
     <dl className="painel-servidor" aria-label="Servidor e máquina">
       <dt>Servidor</dt>

@@ -6,7 +6,10 @@ describe('painel do servidor no login', () => {
   test('online mostra versão e endereço público', () => {
     const h = renderToStaticMarkup(
       <PainelServidorVista
-        estado={{ tipo: 'ok', info: { ok: true, app: 'broto.chat', versao: '0.2.0', publico: 'https://x.dev' } }}
+        estado={{
+          tipo: 'ok',
+          info: { ok: true, app: 'broto.chat', versao: '0.2.0', publico: 'https://x.dev' },
+        }}
         endereco="localhost:3000"
         noApp={false}
       />,
