@@ -1,7 +1,8 @@
 import type { Aprovacao, Aviso, EstadoTela, Execucao, Permissao, Preferencias } from '@broto/tipos'
 import { useSyncExternalStore } from 'react'
 import { api, type Caixa, type Conta, type Painel } from './api'
-import { reage } from './ui/Broto'
+import { criarEventos } from './eventosBroto'
+import { espiadinha, reage } from './ui/Broto'
 
 /**
  * Estado global mínimo: a conta, o painel do workspace aberto e as execuções em curso. O SSE
@@ -63,40 +64,14 @@ export function ouveAvisos(f: (a: Aviso) => void) {
 const mudaPainel = (f: (p: Painel) => Partial<Painel>) =>
   muda((e) => (e.painel ? { painel: { ...e.painel, ...f(e.painel) } } : {}))
 
-/** O que já reagiu, para um aviso repetido (o SSE reenvia ao reconectar) não repetir o gesto. */
-const visto = new Map<string, string>()
-function uma(chave: string, valor: string, agenteId: string | null | undefined, reacao: string) {
-  if (!agenteId || visto.get(chave) === valor) return
-  if (visto.size > 2000) visto.clear()
-  visto.set(chave, valor)
-  reage(agenteId, reacao)
-}
-
-/**
- * Os Brotos reagem ao que acontece com o agente deles: uma aprovação concedida deixa feliz,
- * uma recusa deixa triste, uma memória nova vira piscadinha, uma entrega anima.
- */
-function reacoes(a: Aviso) {
-  switch (a.tipo) {
-    case 'aprovacao':
-      if (a.aprovacao.estado === 'aprovada')
-        uma(`ap:${a.aprovacao.id}`, 'ok', a.aprovacao.agenteId, 'heureux')
-      else if (a.aprovacao.estado === 'recusada')
-        uma(`ap:${a.aprovacao.id}`, 'nao', a.aprovacao.agenteId, 'triste')
-      break
-    case 'memoria':
-      if (!a.removida && a.memoria.estado === 'ativa')
-        uma(`me:${a.memoria.id}`, 'ok', a.memoria.agenteId, 'piscadinha')
-      break
-    case 'tarefa':
-      if (a.tarefa.estado === 'feita') uma(`ta:${a.tarefa.id}`, 'feita', a.tarefa.agenteId, 'heureux')
-      else visto.set(`ta:${a.tarefa.id}`, a.tarefa.estado)
-      break
-    case 'entrega':
-      uma(`en:${a.entrega.id}`, 'ok', a.entrega.agenteId, 'excite')
-      break
-  }
-}
+/** Os Brotos reagem ao que acontece com o agente deles (mapa em `eventosBroto.ts`). */
+const eventos = criarEventos({
+  reage: (agenteId, reacao) => reage(agenteId, reacao),
+  espia: espiadinha,
+  aberta: () => estado.aberta,
+  conversa: (id) => estado.painel?.conversas.find((c) => c.id === id),
+})
+const reacoes = (a: Aviso) => eventos.processa(a)
 
 /** A caixa é montada no servidor; recarrega um pouco depois de qualquer novidade que entre nela. */
 let relogioCaixa: ReturnType<typeof setTimeout> | undefined

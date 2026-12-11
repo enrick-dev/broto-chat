@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { api, type RotinaD } from '../api'
 import { vai } from '../rota'
 import { ouveAvisos, useEstado } from '../store'
-import { Broto } from '../ui/Broto'
+import { Broto, reage } from '../ui/Broto'
 import { ESTADO_INFO, iniciais, quando } from '../ui/base'
 import { DetalheExecucao } from '../ui/DetalheExecucao'
 import { NOME_CARGO } from '../ui/Gente'
@@ -47,6 +47,11 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
   const painel = useEstado((e) => e.painel)
   const agente = painel?.agentes.find((a) => a.id === agenteId)
   const [sub, setSub] = useState<Sub>('raiz')
+  // abriu a tela do agente: o Broto grande varre a sala, uma vez (o Broto monta no quadro seguinte)
+  useEffect(() => {
+    const t = setTimeout(() => reage(agenteId, 'varre-sala', { prioridade: 'ocioso' }), 600)
+    return () => clearTimeout(t)
+  }, [agenteId])
   const [rotinas, setRotinas] = useState<RotinaD[]>([])
   const [recentes, setRecentes] = useState<Execucao[]>([])
   const [memorias, setMemorias] = useState(0)

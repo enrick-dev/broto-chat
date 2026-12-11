@@ -79,7 +79,7 @@ export function Instrucoes({ agente }: { agente: Ag }) {
                 className={cor === c ? 'sel' : ''}
                 onClick={() => {
                   setCor(c)
-                  reage(agente.id, 'swirl')
+                  reage(agente.id, 'rodopio')
                 }}
               >
                 <Broto cor={c} tamanho={26} />

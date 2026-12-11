@@ -105,9 +105,18 @@ Cada agente é um Broto, e o Broto mostra o que está acontecendo sem precisar d
   animado, orgulhoso, tímido, desconfiado, entediado, sonolento), escolhidas ao criar e no perfil.
 - **Estado:** pensando, trabalhando, esperando você, respondeu, falhou e dormindo aparecem no
   próprio Broto, em todas as telas.
-- **Reações:** todos os Brotos de um agente reagem juntos ao que acontece com ele. Aprovação
-  concedida deixa feliz, recusa deixa triste, memória nova vira piscadinha, entrega anima,
-  tarefa feita deixa feliz. Trocar de cor dá um giro.
+- **Temperamento:** cada agente se mexe do seu jeito. Sai da expressão e do id, sem nada guardado:
+  quanto se mexe, quais gestos prefere, quanto liga para o mouse. Dois agentes "curiosos"
+  se parecem, mas não são iguais.
+- **Gestos ociosos:** um agendador único sorteia gestos naturais (olhar, balançar, bocejar) no
+  ritmo de cada Broto, no máximo 2 ao mesmo tempo. Nada em Broto pequeno (menos de 24 px), parado,
+  fora da tela ou com movimento reduzido. De madrugada, mais bocejos.
+- **Reações a eventos:** o que acontece com o agente vira gesto do catálogo (mensagem chegando,
+  execução começando, ferramenta falhando, pedido de ok, entrega, tarefa feita, erro). Todos os
+  Brotos do agente reagem juntos; um evento passa por cima do gesto ocioso, e há intervalo mínimo
+  para não virar metralhadora. Em entrega e tarefa feita, um ou dois outros Brotos dão uma espiadinha.
+- **Ponteiro:** parar o mouse sobre o card faz só aquele Broto reagir, conforme o temperamento.
+  Só com mouse, nunca em tela de toque.
 - **Interação:** os Brotos grandes (galeria, perfil, conversa, faixa do time, vazios) ficam
   atentos com o ponteiro em cima, pulam de alegria no clique, ficam mais animados a cada clique
   seguido e gostam de carinho (passar o ponteiro de um lado para o outro).
