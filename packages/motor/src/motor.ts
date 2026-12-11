@@ -30,6 +30,7 @@ import {
   type Ordem,
   type Parte,
   type Passo,
+  type Provedor as ProvedorId,
   type Rotina,
   SISTEMA_VERIFICADOR,
   sugereNomes,
@@ -1079,22 +1080,34 @@ export class Motor {
       let cerebro: Agente = agente
       let provedor: Provedor
       let trocou = false
+      // reservas em ordem: modeloReserva (com conta opcional) ou, sem ela, a reserva simples
+      const reservas: { provedor: ProvedorId; modelo: string; contaId: string | null }[] = agente
+        .modeloReserva?.length
+        ? agente.modeloReserva.map((r) => ({ ...r, contaId: r.contaId ?? null }))
+        : agente.reserva
+          ? [{ ...agente.reserva, contaId: null }]
+          : []
       const trocaParaReserva = (erro: Error) => {
-        if (trocou || !agente.reserva) throw erro
+        if (trocou || !reservas.length || agente.politicaTroca === 'nunca') throw erro
         // ADR 0028: quem roda no local nunca cai para a nuvem, nem por erro nem por limite.
         // claude-code também conta como nuvem: o programa é local, mas fala com a nuvem
         const local = (p: string) => p === 'ollama' || p === 'demo'
-        if ((agente.provedor === 'ollama' || agente.somenteLocal) && !local(agente.reserva.provedor)) {
+        const soLocal = agente.provedor === 'ollama' || agente.somenteLocal
+        const alvo = reservas.find((r) => !soLocal || local(r.provedor))
+        if (!alvo) {
           trocou = true
           passo(
-            `Bloqueei a troca para a nuvem (${agente.reserva.provedor}): este agente só usa modelo local.`,
+            `Bloqueei a troca para a nuvem (${reservas[0]?.provedor}): este agente só usa modelo local.`,
             'falhou',
           )
           throw erro
         }
         trocou = true
-        cerebro = { ...agente, provedor: agente.reserva.provedor, modelo: agente.reserva.modelo }
+        cerebro = { ...agente, provedor: alvo.provedor, modelo: alvo.modelo }
         provedor = this.provedor(cerebro)
+        // o contaId vem só do item da reserva, já validado pelo servidor; nunca de dado externo.
+        // o cérebro principal segue sem conta (conta nula no agregado)
+        db.atualizaExecucao(e.id, { provedor: alvo.provedor, modelo: alvo.modelo, contaId: alvo.contaId })
         passo(`Troquei para o cérebro de reserva (${cerebro.modelo}): ${erro.message.slice(0, 80)}`, 'feito')
       }
       try {

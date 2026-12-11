@@ -463,6 +463,57 @@ describe('cron', () => {
     })
   })
 
+  describe('reserva de modeloReserva e conta', () => {
+    test('grava conta, provedor e modelo da reserva na execução', async () => {
+      const { db, motor, agente, pede } = prepara()
+      db.atualizaAgente(agente.id, {
+        provedor: 'anthropic',
+        modelo: 'claude-sonnet-5-5',
+        modeloReserva: [{ provedor: 'demo', modelo: 'demo-reserva', contaId: 'conta-1' }],
+      })
+      const e = pede('oi')
+      await motor.ocioso()
+      const x = db.execucao(e.id)
+      expect(x?.contaId).toBe('conta-1')
+      expect(x?.provedor).toBe('demo')
+      expect(x?.modelo).toBe('demo-reserva')
+    })
+
+    test('política nunca não troca', async () => {
+      const { db, motor, agente, conversa, pede } = prepara()
+      db.atualizaAgente(agente.id, {
+        provedor: 'anthropic',
+        modelo: 'claude-sonnet-5-5',
+        modeloReserva: [{ provedor: 'demo', modelo: 'demo', contaId: 'conta-1' }],
+        politicaTroca: 'nunca',
+      })
+      const e = pede('oi')
+      await motor.ocioso()
+      expect(db.execucao(e.id)?.contaId).toBeNull()
+      expect(
+        db
+          .mensagens(conversa.id)
+          .at(-1)
+          ?.partes.some((p) => p.tipo === 'erro'),
+      ).toBe(true)
+    })
+
+    test('somente local pula reserva de nuvem e nunca grava a conta dela', async () => {
+      const { db, motor, agente, pede } = prepara()
+      db.atualizaAgente(agente.id, {
+        provedor: 'ollama',
+        modelo: 'llama3',
+        somenteLocal: true,
+        modeloReserva: [{ provedor: 'anthropic', modelo: 'claude-sonnet-5-5', contaId: 'nuvem-1' }],
+      })
+      const e = pede('oi')
+      await motor.ocioso()
+      const x = db.execucao(e.id)
+      expect(x?.contaId).toBeNull()
+      expect(x?.provedor).not.toBe('anthropic')
+    })
+  })
+
   test('cérebro de reserva entra quando o principal falha', async () => {
     const quebrado: Provedor = {
       async responde() {
