@@ -1,141 +1,142 @@
 import { EXPRESSOES_BROTO } from '@broto/tipos'
 
-/** Um gesto ocioso do catálogo do mascote, com o peso no sorteio e a duração aproximada. */
-export interface GestoOcioso {
-  id: string
-  peso: number
-  /** duração aproximada em ms, para saber quando o Broto terminou */
-  duracaoMs: number
-}
+export type JeitoPonteiro =
+  | 'segue-ponteiro'
+  | 'encara-ponteiro'
+  | 'vigia-ponteiro'
+  | 'brinca-ponteiro'
+  | 'ignora-ponteiro'
 
+/** Personalidade de movimento do agente (calculada, nunca guardada). */
 export interface Temperamento {
-  /** intervalo médio entre gestos, em ms */
-  intervaloMs: number
-  ociosas: GestoOcioso[]
+  /** segundos entre gestos ociosos: [mínimo, máximo] */
+  intervalo: [number, number]
+  /** peso de cada reação ociosa (id → peso); ausente = não usa */
+  ociosas: Record<string, number>
+  /** chance de reagir quando o mouse para no card (0 a 1) */
+  ponteiro: number
+  /** qual reação de ponteiro prefere */
+  jeitoPonteiro: JeitoPonteiro
+  /** troca de reação de evento por uma do jeito dele (ex.: comemora → saltita) */
+  troca: Record<string, string>
+  /** chance (0 a 1) de a troca valer; ausente = sempre */
+  trocaChance?: Record<string, number>
 }
 
-/** Gestos ociosos que o agendador pode sortear (ids do catálogo do broto-pet.js). */
-export const GESTOS_OCIOSOS: Record<string, number> = {
-  'olha-esquerda': 2200,
-  'olha-direita': 2200,
-  'olha-cima': 2200,
-  'olha-baixo': 2200,
-  'olha-horizonte': 3000,
-  'varre-sala': 3500,
-  espiadinha: 2500,
-  'olha-por-cima-do-ombro': 3000,
-  'segue-mosca': 3500,
-  'olha-o-ceu': 3000,
-  'revira-olhos': 2200,
-  desconfia: 2800,
-  espreguica: 3500,
-  boceja: 3200,
-  cochila: 4500,
-  balanca: 2500,
-  pulinho: 1500,
-  encolhe: 2000,
-  'inclina-curioso': 2500,
+/** Duração (ms) de cada reação do catálogo, da tabela do briefing da #416. */
+export const DURACAO_REACAO: Record<string, number> = {
+  'olha-esquerda': 1600,
+  'olha-direita': 1600,
+  'olha-cima': 1800,
+  'olha-baixo': 1800,
+  'olha-horizonte': 3800,
+  'varre-sala': 3400,
+  espiadinha: 1500,
+  'olha-por-cima-do-ombro': 2400,
+  'segue-mosca': 3400,
+  'olha-o-ceu': 2800,
+  'revira-olhos': 1800,
+  desconfia: 2400,
+  'olha-diagonal': 2000,
+  'olha-chao': 1900,
+  espreguica: 2800,
+  boceja: 2600,
+  cochila: 3400,
+  balanca: 2800,
+  pulinho: 1100,
+  rodopio: 1400,
   'respira-fundo': 3000,
-  suspira: 2800,
-  timido: 2800,
-  'piscada-dupla': 1500,
-  saltita: 2500,
-  'olha-diagonal': 2200,
-  'olha-chao': 2400,
+  suspira: 2400,
+  saltita: 2200,
+  'inclina-curioso': 2200,
+  'estica-para-ver': 2200,
+  timido: 2600,
+  'confere-lista': 3200,
+  carregando: 3000,
 }
+
+/** Gestos que o agendador pode sortear. Duração desconhecida vale 2,5 s. */
+export const duracaoReacao = (id: string) => DURACAO_REACAO[id] ?? 2500
 
 type Pesos = Record<string, number>
+interface Base {
+  intervalo: [number, number]
+  gestos: string[]
+  ponteiro: number
+  jeito: JeitoPonteiro
+  troca?: Record<string, string>
+  trocaChance?: Record<string, number>
+}
 
-const BASE: Record<(typeof EXPRESSOES_BROTO)[number], { intervaloMs: number; pesos: Pesos }> = {
+/** Perfil base por expressão (tabela do briefing da #416). */
+const BASE: Record<(typeof EXPRESSOES_BROTO)[number], Base> = {
   neutre: {
-    intervaloMs: 9000,
-    pesos: {
-      'olha-esquerda': 3,
-      'olha-direita': 3,
-      'olha-horizonte': 2,
-      'respira-fundo': 2,
-      balanca: 2,
-      'piscada-dupla': 1,
-      'olha-baixo': 1,
-    },
+    intervalo: [10, 22],
+    gestos: ['olha-esquerda', 'olha-direita', 'varre-sala', 'olha-horizonte'],
+    ponteiro: 0.4,
+    jeito: 'segue-ponteiro',
   },
   heureux: {
-    intervaloMs: 7000,
-    pesos: { pulinho: 3, saltita: 3, balanca: 2, 'piscada-dupla': 2, 'olha-cima': 1, 'olha-diagonal': 1 },
+    intervalo: [8, 18],
+    gestos: ['balanca', 'olha-o-ceu', 'pulinho', 'varre-sala'],
+    ponteiro: 0.6,
+    jeito: 'segue-ponteiro',
+    troca: { concorda: 'pulinho' },
   },
   attentif: {
-    intervaloMs: 8000,
-    pesos: {
-      'olha-esquerda': 3,
-      'olha-direita': 3,
-      'varre-sala': 3,
-      'olha-horizonte': 2,
-      'inclina-curioso': 1,
-      'olha-diagonal': 1,
-    },
+    intervalo: [9, 20],
+    gestos: ['varre-sala', 'olha-cima', 'estica-para-ver', 'olha-baixo'],
+    ponteiro: 0.7,
+    jeito: 'encara-ponteiro',
   },
   curieux: {
-    intervaloMs: 6500,
-    pesos: {
-      'inclina-curioso': 3,
-      'segue-mosca': 3,
-      espiadinha: 2,
-      'olha-cima': 2,
-      'olha-diagonal': 2,
-      'olha-baixo': 1,
-    },
+    intervalo: [7, 16],
+    gestos: ['inclina-curioso', 'espiadinha', 'estica-para-ver', 'segue-mosca', 'olha-diagonal'],
+    ponteiro: 0.8,
+    jeito: 'segue-ponteiro',
+    troca: { 'chegou-mensagem': 'estica-para-ver' },
   },
   excite: {
-    intervaloMs: 5500,
-    pesos: { pulinho: 3, saltita: 3, balanca: 2, 'olha-cima': 2, 'segue-mosca': 1, 'piscada-dupla': 1 },
+    intervalo: [6, 14],
+    gestos: ['balanca', 'pulinho', 'rodopio', 'segue-mosca'],
+    ponteiro: 0.8,
+    jeito: 'brinca-ponteiro',
+    troca: { comemora: 'saltita' },
   },
   fier: {
-    intervaloMs: 10000,
-    pesos: {
-      'respira-fundo': 3,
-      'olha-horizonte': 3,
-      'olha-o-ceu': 2,
-      'olha-esquerda': 1,
-      'olha-direita': 1,
-      'piscada-dupla': 1,
-    },
+    intervalo: [12, 24],
+    gestos: ['olha-horizonte', 'respira-fundo', 'olha-cima'],
+    ponteiro: 0.3,
+    jeito: 'encara-ponteiro',
+    troca: { comemora: 'orgulhoso' },
   },
   timide: {
-    intervaloMs: 11000,
-    pesos: {
-      timido: 3,
-      encolhe: 3,
-      'olha-chao': 3,
-      'olha-baixo': 2,
-      espiadinha: 2,
-      'olha-por-cima-do-ombro': 1,
-    },
+    intervalo: [14, 28],
+    gestos: ['olha-chao', 'espiadinha', 'olha-baixo'],
+    ponteiro: 0.3,
+    jeito: 'vigia-ponteiro',
+    troca: { ri: 'timido' },
   },
   mefiant: {
-    intervaloMs: 8500,
-    pesos: {
-      desconfia: 3,
-      'olha-por-cima-do-ombro': 3,
-      'olha-esquerda': 2,
-      'olha-direita': 2,
-      'varre-sala': 2,
-      'revira-olhos': 1,
-    },
+    intervalo: [10, 22],
+    gestos: ['olha-por-cima-do-ombro', 'desconfia', 'varre-sala'],
+    ponteiro: 0.6,
+    jeito: 'vigia-ponteiro',
+    troca: { concorda: 'desconfia' },
+    trocaChance: { concorda: 0.25 },
   },
   blase: {
-    intervaloMs: 12000,
-    pesos: {
-      'revira-olhos': 3,
-      suspira: 3,
-      boceja: 2,
-      'olha-o-ceu': 2,
-      'olha-baixo': 1,
-      'olha-horizonte': 1,
-    },
+    intervalo: [16, 32],
+    gestos: ['revira-olhos', 'suspira', 'olha-o-ceu', 'boceja'],
+    ponteiro: 0.2,
+    jeito: 'ignora-ponteiro',
+    troca: { comemora: 'pulinho' },
   },
   somnolent: {
-    intervaloMs: 13000,
-    pesos: { boceja: 3, cochila: 3, espreguica: 3, suspira: 2, 'respira-fundo': 2, 'olha-baixo': 1 },
+    intervalo: [18, 36],
+    gestos: ['boceja', 'cochila', 'olha-horizonte'],
+    ponteiro: 0.2,
+    jeito: 'segue-ponteiro',
   },
 }
 
@@ -167,7 +168,7 @@ const memo = new Map<string, Temperamento>()
 
 /**
  * Temperamento do agente: o perfil base da expressão, com variação estável pelo id
- * (intervalo ±20%, pesos ±30%, zera 1 ou 2 gestos), nunca com menos de 3 gestos.
+ * (intervalo ±20%, pesos ±30%, zera até 2 gestos), nunca com menos de 3 gestos.
  * Puro e memorizado: o mesmo (id, expressão) devolve o mesmo objeto.
  */
 export function temperamento(agenteId: string, expressao?: string): Temperamento {
@@ -179,25 +180,31 @@ export function temperamento(agenteId: string, expressao?: string): Temperamento
     : 'neutre'
   const base = BASE[exp]
   const rnd = aleatorioDe(fnv1a(chave))
-  const ids = Object.keys(base.pesos)
-  let ociosas: GestoOcioso[] = ids.map((id) => ({
-    id,
-    peso: (base.pesos[id] ?? 1) * (0.7 + rnd() * 0.6),
-    duracaoMs: GESTOS_OCIOSOS[id] ?? 2500,
-  }))
-  const zerar = Math.min(1 + Math.floor(rnd() * 2), Math.max(0, ids.length - MIN_OCIOSAS))
+  const pesos: Pesos = {}
+  for (const id of base.gestos) pesos[id] = 0.7 + rnd() * 0.6
+  const zerar = Math.min(Math.floor(rnd() * 3), Math.max(0, base.gestos.length - MIN_OCIOSAS))
   for (let i = 0; i < zerar; i++) {
-    const vivos = ociosas.filter((o) => o.peso > 0)
+    const vivos = Object.keys(pesos)
     const alvo = vivos[Math.floor(rnd() * vivos.length)]
-    if (alvo) alvo.peso = 0
+    if (alvo) delete pesos[alvo]
   }
-  ociosas = ociosas.filter((o) => o.peso > 0)
+  const f = 0.8 + rnd() * 0.4
   const t: Temperamento = {
-    intervaloMs: Math.round(base.intervaloMs * (0.8 + rnd() * 0.4)),
-    ociosas,
+    intervalo: [Math.round(base.intervalo[0] * f * 10) / 10, Math.round(base.intervalo[1] * f * 10) / 10],
+    ociosas: pesos,
+    ponteiro: base.ponteiro,
+    jeitoPonteiro: base.jeito,
+    troca: base.troca ?? {},
+    ...(base.trocaChance ? { trocaChance: base.trocaChance } : {}),
   }
   memo.set(chave, t)
   return t
+}
+
+/** Intervalo sorteado (ms) entre dois gestos ociosos. */
+export function intervaloMs(t: Temperamento, aleatorio: () => number): number {
+  const [min, max] = t.intervalo
+  return (min + aleatorio() * (max - min)) * 1000
 }
 
 /**
@@ -206,13 +213,22 @@ export function temperamento(agenteId: string, expressao?: string): Temperamento
  */
 export function sorteia(t: Temperamento, ultimas: readonly string[], aleatorio: () => number): string {
   const evitar = ultimas.slice(-2)
-  let opcoes = t.ociosas.filter((o) => !evitar.includes(o.id))
-  if (opcoes.length === 0) opcoes = t.ociosas
-  const total = opcoes.reduce((s, o) => s + o.peso, 0)
+  const todas = Object.entries(t.ociosas)
+  let opcoes = todas.filter(([id]) => !evitar.includes(id))
+  if (opcoes.length === 0) opcoes = todas
+  const total = opcoes.reduce((s, [, p]) => s + p, 0)
   let ponto = aleatorio() * total
-  for (const o of opcoes) {
-    ponto -= o.peso
-    if (ponto < 0) return o.id
+  for (const [id, p] of opcoes) {
+    ponto -= p
+    if (ponto < 0) return id
   }
-  return (opcoes[opcoes.length - 1] as GestoOcioso).id
+  return (opcoes[opcoes.length - 1] as [string, number])[0]
+}
+
+/** Aplica a troca do temperamento a uma reação de evento (`aleatorio` decide a chance). */
+export function trocaReacao(t: Temperamento, reacao: string, aleatorio: () => number = Math.random): string {
+  const alvo = t.troca[reacao]
+  if (!alvo) return reacao
+  const chance = t.trocaChance?.[reacao] ?? 1
+  return aleatorio() < chance ? alvo : reacao
 }
