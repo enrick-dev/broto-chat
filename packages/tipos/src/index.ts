@@ -481,11 +481,19 @@ export interface Aprovacao {
   motivo: string
   /** "aprovar e liberar sempre" resolve (nenhuma regra de perguntar no caminho) */
   liberavel: boolean
-  estado: 'pendente' | 'aprovada' | 'recusada'
+  estado: 'pendente' | 'aprovada' | 'recusada' | 'expirada'
+  /** quem decidiu; null quando ninguém decidiu (expirada) */
   decididaPor: Id | null
+  /** quando saiu de pendente; em 'expirada', a hora em que expirou */
   decididaEm: number | null
+  /** onde a pessoa decidiu; ausente em pedidos antigos e nos expirados */
+  decididaOnde?: LugarDecisao | null
+  /** hora em que expirou (só em 'expirada') */
+  expiradaEm?: number | null
   criadoEm: number
 }
+
+export type LugarDecisao = 'conversa' | 'caixa' | 'celular'
 
 export type EstadoTarefa = 'a_fazer' | 'fazendo' | 'revisao' | 'feita'
 

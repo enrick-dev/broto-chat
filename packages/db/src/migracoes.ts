@@ -558,4 +558,8 @@ export const MIGRACOES: string[] = [
   ALTER TABLE contas_ia ADD COLUMN endereco_base TEXT NOT NULL DEFAULT '';
   ALTER TABLE contas_ia ADD COLUMN modelo TEXT NOT NULL DEFAULT '';
   `,
+  // onde a aprovação foi decidida (conversa, caixa, celular), #260
+  `
+  ALTER TABLE aprovacoes ADD COLUMN decidida_onde TEXT;
+  `,
 ]
