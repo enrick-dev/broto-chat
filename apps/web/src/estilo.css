@@ -4730,5 +4730,13 @@ kbd {
   background: var(--atencao);
 }
 .painel-servidor .estado.ok::before {
-  background: var(--sucesso, var(--broto));
+  background: var(--pronto);
+}
+.painel-servidor .estado.fora::before {
+  background: var(--erro);
+}
+.painel-servidor .endereco {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

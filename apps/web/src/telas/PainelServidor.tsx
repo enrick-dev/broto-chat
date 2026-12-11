@@ -18,6 +18,7 @@ export function PainelServidorVista({
   endereco: string
   noApp: boolean
 }) {
+  const enderecoVisto = estado.tipo === 'ok' && estado.info.publico ? estado.info.publico : endereco
   const texto =
     estado.tipo === 'carregando' ? 'Verificando…' : estado.tipo === 'ok' ? 'Online' : 'Sem resposta'
   return (
@@ -27,11 +28,13 @@ export function PainelServidorVista({
       <dt>Máquina</dt>
       <dd>{maquinaDe(noApp)}</dd>
       <dt>Estado</dt>
-      <dd role="status" className={`estado${estado.tipo === 'ok' ? ' ok' : ''}`}>
+      <dd role="status" className={`estado${estado.tipo === 'ok' ? ' ok' : estado.tipo === 'fora' ? ' fora' : ''}`}>
         {texto}
       </dd>
       <dt>Endereço</dt>
-      <dd>{estado.tipo === 'ok' && estado.info.publico ? estado.info.publico : endereco}</dd>
+      <dd className="endereco" title={enderecoVisto}>
+        {enderecoVisto}
+      </dd>
     </dl>
   )
 }
