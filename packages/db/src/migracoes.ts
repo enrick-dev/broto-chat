@@ -629,4 +629,10 @@ export const MIGRACOES: string[] = [
   ALTER TABLE execucoes ADD COLUMN conta_id TEXT;
   CREATE INDEX execucoes_uso ON execucoes(workspace_id, criado_em);
   `,
+  // rastro: o que iniciou a ação (#317); eventos antigos ficam "não registrado"
+  `
+  ALTER TABLE eventos ADD COLUMN iniciador TEXT NOT NULL DEFAULT 'nao_registrado';
+  ALTER TABLE eventos ADD COLUMN iniciador_id TEXT;
+  CREATE INDEX eventos_iniciador ON eventos(workspace_id, iniciador, criado_em);
+  `,
 ]
