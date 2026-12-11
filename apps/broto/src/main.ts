@@ -6,6 +6,8 @@ import { parseArgs } from 'node:util'
 import { spawn, spawnSync } from 'bun'
 import { conectaMaquina } from '../../maquina/src/conecta'
 import { recursos, tem } from '../../maquina/src/tela'
+import raiz from '../../../package.json'
+import { diagnostico } from './doctor'
 
 /**
  * `broto`: o broto.chat no seu computador, numa VPS ou ligado à nuvem, num comando só.
@@ -21,6 +23,8 @@ const AJUDA = `broto: o broto.chat no seu computador
       --publico URL            endereço público, para VPS e máquinas na nuvem
       --sem-abrir              não abre o navegador
   broto verificar            confere o que este computador tem (tela, navegador, Docker)
+  broto doctor               diagnostica a instalação: dados, servidor, /api/health e ponte MCP
+      --porta 3000             porta do servidor a conferir
   broto preparar             instala a tela e o navegador dos agentes (Linux com apt)
   broto conectar             liga este computador como máquina de um broto.chat
       --servidor URL           o endereço do broto.chat (o seu, de uma VPS ou da nuvem)
@@ -117,6 +121,17 @@ function verificar() {
   if (tem('docker')) ok('Docker (para máquinas em contêiner)')
   else console.log('  · Docker não encontrado (opcional: máquinas em contêiner)')
   console.log(`\nDados em ${resolve(o.dados ?? join(homedir(), '.broto'))}`)
+}
+
+async function doctor() {
+  const porta = Number(o.porta ?? process.env.PORT ?? 3000)
+  const dados = resolve(o.dados ?? process.env.DATA_DIR ?? join(homedir(), '.broto'))
+  console.log('broto doctor:\n')
+  const r = await diagnostico({ versao: raiz.version, dados, servidor: `http://localhost:${porta}` })
+  for (const c of r) (c.ok ? ok : falta)(c.texto)
+  const falhas = r.filter((c) => !c.ok).length
+  console.log(falhas ? `\n${falhas} problema(s).` : '\nTudo certo.')
+  process.exit(falhas ? 1 : 0)
 }
 
 function preparar() {
@@ -240,6 +255,7 @@ WantedBy=default.target
 if (o.ajuda || comando === 'ajuda' || comando === 'help') console.log(AJUDA)
 else if (comando === 'iniciar') await iniciar()
 else if (comando === 'verificar') verificar()
+else if (comando === 'doctor') await doctor()
 else if (comando === 'preparar') preparar()
 else if (comando === 'conectar') conectar()
 else if (comando === 'servico') servico()
