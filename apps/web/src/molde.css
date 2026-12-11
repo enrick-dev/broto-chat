@@ -5717,3 +5717,13 @@ html[data-app="mac"] .app-topo :is(button, a, input, nav, [role="button"], .topo
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.uso-tela-etiqueta > span {
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.uso-tela-etiqueta > svg,
+.uso-tela-aviso > svg {
+  flex-shrink: 0;
+}
