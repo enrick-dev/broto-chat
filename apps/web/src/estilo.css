@@ -4611,9 +4611,6 @@ kbd {
   gap: 8px;
   margin: 0;
 }
-.modelos-locais-estado .pontos-estaticos {
-  display: none;
-}
 .modelos-locais-erro {
   display: flex;
   gap: 10px;
@@ -4635,11 +4632,9 @@ kbd {
   margin-top: 8px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .modelos-locais-estado .girando {
-    display: none;
-  }
-  .modelos-locais-estado .pontos-estaticos {
-    display: inline;
+  .modelos-locais-estado .girando,
+  .selo-modelo .girando {
+    animation: none;
   }
 }
 @media (max-width: 64rem) {

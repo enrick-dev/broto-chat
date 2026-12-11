@@ -61,3 +61,37 @@ describe('modelos neste computador', () => {
     expect(renderToStaticMarkup(<SeloCapacidade capacidade="nao_testado" testando />)).toContain('Testando…')
   })
 })
+
+describe('modelos neste computador: ajustes da revisão', () => {
+  test('erro usa só role=alert e o aviso de RAM usa o ícone de aviso', () => {
+    const h = renderToStaticMarkup(
+      <CorpoModelosLocais busca={{ estado: 'erro' }} fonte={fonte} aoProcurar={() => {}} />,
+    )
+    expect(h).toContain('role="alert"')
+    expect(h).not.toContain('aria-live')
+    const ok = renderToStaticMarkup(
+      <CorpoModelosLocais
+        busca={{
+          estado: 'ok',
+          dados: { runtimes: [{ nome: 'Ollama', base: 'http://127.0.0.1:11434/v1', modelos: [{ id: 'x', aviso: 'ram' }] }] },
+        }}
+        fonte={fonte}
+        aoProcurar={() => {}}
+      />,
+    )
+    expect(ok).toContain('modelo-local-aviso')
+    expect(ok).not.toContain('pontos-estaticos')
+  })
+  test('rota inexistente (404) esconde o bloco', () => {
+    const h = renderToStaticMarkup(
+      <CorpoModelosLocais busca={{ estado: 'indisponivel' }} fonte={fonte} aoProcurar={() => {}} />,
+    )
+    expect(h).toBe('')
+  })
+  test('procurando mostra as reticências uma vez só', () => {
+    const h = renderToStaticMarkup(
+      <CorpoModelosLocais busca={{ estado: 'procurando' }} fonte={fonte} aoProcurar={() => {}} />,
+    )
+    expect(h.match(/…/g)?.length).toBe(1)
+  })
+})

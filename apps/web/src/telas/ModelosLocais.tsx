@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, ErroApi } from '../api'
 import { useEstado } from '../store'
 import { Botao } from '../ui/base'
 import { Icone } from '../ui/Icone'
@@ -31,7 +31,11 @@ export interface FonteModelosLocais {
   testa: (base: string, modelo: string) => Promise<CapacidadeLocal>
 }
 
-type Busca = { estado: 'procurando' } | { estado: 'erro' } | { estado: 'ok'; dados: ResultadoModelosLocais }
+type Busca =
+  | { estado: 'procurando' }
+  | { estado: 'erro' }
+  | { estado: 'indisponivel' }
+  | { estado: 'ok'; dados: ResultadoModelosLocais }
 
 /** "http://127.0.0.1:11434/v1" vira "127.0.0.1:11434". */
 export function enderecoCurto(base: string): string {
@@ -100,14 +104,17 @@ function LinhaModelo({
   const [capacidade, setCapacidade] = useState<CapacidadeLocal>(modelo.capacidade ?? 'nao_testado')
   const [testando, setTestando] = useState(false)
   const [falhou, setFalhou] = useState(false)
+  const [anuncio, setAnuncio] = useState('')
   const testa = async () => {
     setTestando(true)
     setFalhou(false)
+    setAnuncio('')
     try {
       const r = await aoTestar()
       setCapacidade(r)
       // Falha do teste nunca vira rótulo falso: volta a "não testado" com o aviso.
       if (r === 'nao_testado') setFalhou(true)
+      else setAnuncio(`${modelo.id}: ${SELO[r].texto}.`)
     } catch {
       setCapacidade('nao_testado')
       setFalhou(true)
@@ -133,6 +140,9 @@ function LinhaModelo({
           )}
         </span>
       </div>
+      <span className="so-leitor" role="status">
+        {anuncio}
+      </span>
       {falhou && (
         <p className="modelo-local-falha pequeno discreto" role="status">
           Não conseguimos testar. Tente de novo.
@@ -140,7 +150,7 @@ function LinhaModelo({
       )}
       {modelo.aviso && (
         <p className="modelo-local-aviso pequeno">
-          <Icone nome="ajuda" tamanho={14} />
+          <Icone nome="aviso" tamanho={14} />
           {textoAviso(ramGb)}
         </p>
       )}
@@ -158,19 +168,17 @@ export function CorpoModelosLocais({
   fonte: FonteModelosLocais
   aoProcurar: () => void
 }) {
+  if (busca.estado === 'indisponivel') return null
   if (busca.estado === 'procurando')
     return (
       <p className="modelos-locais-estado" role="status" aria-live="polite">
         <span className="girando" aria-hidden="true" />
-        <span className="pontos-estaticos" aria-hidden="true">
-          …
-        </span>
         Procurando Ollama e LM Studio…
       </p>
     )
   if (busca.estado === 'erro')
     return (
-      <div className="modelos-locais-erro" role="alert" aria-live="polite">
+      <div className="modelos-locais-erro" role="alert">
         <Icone nome="aviso" tamanho={18} />
         <div>
           <p>Não deu para procurar agora.</p>
@@ -241,11 +249,13 @@ export function ModelosLocais({ fonte }: { fonte?: FonteModelosLocais }) {
     fRef.current
       .procura()
       .then((dados) => setBusca({ estado: 'ok', dados }))
-      .catch(() => setBusca({ estado: 'erro' }))
+      // Rota ainda não existe no servidor (#254/#273): esconde o bloco em vez de mostrar erro.
+      .catch((e) => setBusca({ estado: e instanceof ErroApi && e.status === 404 ? 'indisponivel' : 'erro' }))
   }, [])
   useEffect(() => {
     procura()
   }, [procura])
+  if (busca.estado === 'indisponivel') return null
   const vazio = busca.estado === 'ok' && busca.dados.runtimes.every((r) => r.modelos.length === 0)
   return (
     <section className="grupo-ajustes modelos-locais" aria-labelledby={titulo}>
