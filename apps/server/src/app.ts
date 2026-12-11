@@ -120,6 +120,7 @@ import {
   VALIDADE_TICKET_MS,
 } from './entradaLocal'
 import { Central } from './eventos'
+import { rotasGithubApp } from './githubApp'
 import { BloqueioTotp, ipDoPedido, Limitador, limitaPorIp, recusaComEspera } from './limite'
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
 import { catalogoDaPessoa, respondeMcp } from './mcp'
@@ -148,6 +149,8 @@ export interface Dependencias {
   log?: Log
   /** troca o fetch da descoberta e do teste de modelos locais (testes) */
   buscaLocal?: typeof fetch
+  /** troca o fetch do GitHub App (testes) */
+  buscaGithub?: typeof fetch
 }
 
 const hashDe = (x: string) => createHash('sha256').update(x).digest()
@@ -172,7 +175,7 @@ async function corpo<T extends z.ZodType>(
 
 class ErroPedido extends Error {
   constructor(
-    readonly status: 400 | 401 | 403 | 404 | 409,
+    readonly status: 400 | 401 | 403 | 404 | 409 | 502,
     msg: string,
   ) {
     super(msg)
@@ -4882,6 +4885,17 @@ export function criaApp(d: Dependencias) {
     })
   })
 
+  const githubApp = rotasGithubApp({
+    app,
+    w,
+    db,
+    cifra,
+    publico: cfg.PUBLIC_URL,
+    buscaGithub: d.buscaGithub ?? fetch,
+    ipDe,
+    erro: ErroPedido,
+  })
+
   app.route('/api/w/:ws', w)
 
   // o conector MCP é sem OAuth (a chave vai no endereço): quem procura OAuth recebe 404, não a página
@@ -4907,7 +4921,7 @@ export function criaApp(d: Dependencias) {
       }
   }
 
-  return { app, motor, central, apps, maquinas, religaMaquinas }
+  return { app, motor, central, apps, maquinas, religaMaquinas, githubApp }
 }
 
 function tipoDe(caminho: string) {
