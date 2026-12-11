@@ -4,6 +4,7 @@ import { ambienteSeguro, type DaMaquina, type DoServidor, type Ordem, VERSAO_PRO
 import { rodaComLimites } from '@broto/tipos/comando'
 import { Computador, recursosDoComputador } from './computador'
 import { filtroSomenteVer, recursos, Telas } from './tela'
+import { RegistroDeUso } from './uso'
 
 export interface OpcoesMaquina {
   /** endereço do servidor do broto.chat, como http://localhost:3000 */
@@ -70,6 +71,7 @@ export function conectaMaquina(op: OpcoesMaquina) {
   const log = op.log ?? (() => {})
   const computador = Boolean(op.computador)
   const telas = computador ? new Computador(op.raiz, op.usa) : new Telas(op.raiz)
+  const usos = new RegistroDeUso()
   const streams = new Map<string, { vnc: import('node:net').Socket; canal: WebSocket }>()
   let socket: WebSocket | null = null
   let parado = false
@@ -79,7 +81,18 @@ export function conectaMaquina(op: OpcoesMaquina) {
   const manda = (m: DaMaquina) => socket?.readyState === WebSocket.OPEN && socket.send(JSON.stringify(m))
 
   const obedece = async (o: Ordem): Promise<unknown> => {
+    // só aviso: anotar quem usou a tela nunca barra a ação
+    if (
+      o.tipo === 'tela' ||
+      o.tipo === 'mouse' ||
+      o.tipo === 'teclado' ||
+      o.tipo === 'navegador' ||
+      o.tipo === 'pagina'
+    )
+      usos.registra(o.agente, o.agente, o.conversa)
     switch (o.tipo) {
+      case 'uso-tela':
+        return usos.usos(o.agente)
       case 'exec':
         op.usa?.(o.agente, `comando: ${o.comando.slice(0, 80)}`)
         return exec(o, telas.pasta(o.agente), telas.display(o.agente), computador)
@@ -96,6 +109,7 @@ export function conectaMaquina(op: OpcoesMaquina) {
         return telas.pagina(agente, acao)
       }
       case 'desliga-tela':
+        usos.esquece(o.agente)
         telas.desliga(o.agente)
         return { ok: true }
       case 'saude': {
