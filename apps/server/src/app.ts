@@ -3665,6 +3665,14 @@ export function criaApp(d: Dependencias) {
     if (!SEGREDOS.includes(n as (typeof SEGREDOS)[number])) throw new ErroPedido(400, 'Segredo desconhecido.')
     db.apagaSegredo(ws.id, n)
     await carregaChaves(ws.id)
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'segredo.apagado',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Apagou ${n}`,
+      dados: {},
+    })
     return c.json({ ok: true })
   })
 
