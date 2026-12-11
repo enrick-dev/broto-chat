@@ -38,24 +38,37 @@ versão** (`{"v":1,"tipo":...}`). Mensagem de versão desconhecida é ignorada e
   com `onde: 'notch'` no rastro (tudo deixa rastro).
 - **Ações de risco alto não se aprovam no notch:** o botão vira "abrir o app".
 - Se o ajudante cair, o Electron o religa, até 3 vezes seguidas; depois desiste e deixa o app
-  funcionando sem notch.
+  funcionando sem notch. A contagem volta a zero quando o ajudante fica 60 segundos de pé sem
+  cair, e também quando o app é reaberto ou o notch é religado nas configurações. Cada religação
+  espera um pouco mais que a anterior (1 s, 2 s, 4 s).
 - Desligável nas configurações do app. Só Mac; Windows e Linux não carregam o ajudante.
 
-**Empacotamento e lançamento (muda o ADR 0020).** Swift só compila no Mac. Hoje o lançamento
-empacota tudo no Linux, e o job `mac` já existe (macos-latest, `continue-on-error`). Passa a ser:
-- o job `macos-latest` compila **só o ajudante** (`swift build -c release`, arm64 e x64), e
-  entrega o binário como artefato;
-- o empacotamento do app continua como está e coloca o binário em `Contents/Resources`;
-- **assinatura junto com o app:** o ajudante é assinado com a mesma identidade do app
-  (ad-hoc hoje; Developer ID e notarização quando houver conta, como no ADR 0020), antes de
-  assinar o pacote. O hardened runtime vale para os dois;
-- se o job do Mac falhar, o lançamento sai sem notch, como já sai sem o zip do Mac.
+**Empacotamento e lançamento (muda o ADR 0020).** Swift só compila no Mac. Hoje, no
+`lancamento.yml`, o job `servidor-e-pc` (Linux) empacota só o servidor, o Linux e o Windows. O zip
+do Mac já sai do job `mac` (`macos-latest`, `continue-on-error`, `PLATAFORMA=mac`), e o
+`publica-mac` o publica depois, se o job deu certo. Passa a ser:
+- **o ajudante é compilado no próprio job `mac`**, antes do empacotamento, e não em um job novo.
+  Assim não há artefato entre jobs nem `needs` novo: o `publica-mac` continua dependendo só de
+  `[publica, mac]` e só roda se o `mac` deu certo, agora com o ajudante dentro do zip;
+- **binário universal:** `swift build -c release --arch arm64 --arch x86_64` gera um único
+  binário com as duas arquiteturas, em vez de um build cruzado separado para x64 no runner arm64.
+  O passo confere com `lipo -archs` (deve listar `x86_64 arm64`) e falha se faltar uma. Os dois
+  zips do Mac (arm64 e x64) levam o mesmo binário universal;
+- o `empacota.ts` coloca o binário em `Contents/Resources`;
+- **assinatura, de dentro para fora**, para o Gatekeeper não reclamar: primeiro o ajudante, depois
+  o app que o contém, cada um com `codesign --force --options runtime`. Não se usa `--deep` para
+  assinar (ele é desaconselhado pela Apple e esconde erros): assina-se cada peça na ordem. Ao
+  final, `codesign --verify --strict --deep` e `spctl --assess` conferem o pacote. A identidade é
+  a mesma do app (ad-hoc hoje; Developer ID e notarização quando houver conta, como no ADR 0020).
+  O hardened runtime vale para os dois;
+- se o job `mac` falhar (inclusive a compilação do ajudante), o lançamento sai sem o zip do Mac,
+  como já sai hoje.
 
 ## Consequências
 
 - O notch é opcional: sem o ajudante, o app é o mesmo de antes.
 - Um segundo idioma (Swift) no repositório, mas pequeno e isolado, com a ponte versionada.
-- A CI do lançamento passa a gastar minutos de macOS (mais caros) só para o ajudante.
+- O job `mac` fica um pouco mais longo (compila o Swift), em minutos de macOS, que são mais caros.
 - Mais uma peça a assinar: se a assinatura for ad-hoc, o Gatekeeper avisa igual ao app.
 
 ## Alternativas descartadas
@@ -64,6 +77,8 @@ empacota tudo no Linux, e o job `mac` já existe (macos-latest, `continue-on-err
 - **Módulo nativo Node (N-API):** amarra o Electron à versão do Node e ao ABI; o processo
   separado isola falhas e crashes.
 - **Tauri / app inteiro em Swift:** já descartado no ADR 0020.
+- **Job macos separado que entrega o ajudante como artefato:** exigiria `needs` novo e baixar o
+  artefato no `mac`, sem ganho, já que o `mac` também roda no macOS.
 
 ## Passos de implementação (issues à parte, depois do aceite)
 
@@ -71,4 +86,4 @@ empacota tudo no Linux, e o job `mac` já existe (macos-latest, `continue-on-err
 2. Painel, posição por NSScreen e tela cheia.
 3. WKWebView com o `broto-pet.js` empacotado.
 4. Aprovar no notch com `onde: 'notch'` e regra de risco.
-5. Job macos e assinatura no `lancamento.yml`.
+5. Compilação universal e assinatura em ordem no job `mac` do `lancamento.yml`.
