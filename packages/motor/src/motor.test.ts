@@ -432,7 +432,12 @@ describe('cron', () => {
   })
 
   test('agente local nunca cai para a nuvem: zero chamadas, nos dois caminhos', async () => {
-    for (const caminho of ['montar', 'executar'] as const) {
+    for (const [caminho, somenteLocal] of [
+      ['montar', false],
+      ['executar', false],
+      ['montar', true],
+      ['executar', true],
+    ] as const) {
       let chamadasNuvem = 0
       let provedoresNuvem = 0
       const nuvem: Provedor = {
@@ -458,6 +463,7 @@ describe('cron', () => {
       db.atualizaAgente(agente.id, {
         provedor: 'ollama',
         modelo: 'llama3.2',
+        somenteLocal,
         reserva: { provedor: 'anthropic', modelo: 'claude-sonnet-5-5' },
       })
       const exec = pede('oi')

@@ -614,4 +614,8 @@ export const MIGRACOES: string[] = [
   ALTER TABLE conversas ADD COLUMN arquivada INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE conversas ADD COLUMN respostas TEXT NOT NULL DEFAULT '{}';
   `,
+  // agente somente local (#267)
+  `
+  ALTER TABLE agentes ADD COLUMN somente_local INTEGER NOT NULL DEFAULT 0;
+  `,
 ]

@@ -1,0 +1,107 @@
+/** Agente "somente local" (#267): nunca nuvem, nem como cérebro nem como reserva. Sem rede. */
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { config } from '@broto/config'
+import { Banco } from '@broto/db'
+import { criaApp } from './app'
+import { criaCifra } from './cifra'
+
+setDefaultTimeout(30_000)
+
+const dir = mkdtempSync(join(tmpdir(), 'broto-somente-local-'))
+const cfg = config({
+  DATA_DIR: dir,
+  OLLAMA_URL: 'http://127.0.0.1:1',
+  PUBLIC_URL: 'http://broto.test',
+  CADASTRO_ABERTO: 'true',
+  LIMITE_TENTATIVAS: '1000',
+})
+const banco = new Banco()
+let app: ReturnType<typeof criaApp>
+
+beforeAll(async () => {
+  app = criaApp({ config: cfg, db: banco, cifra: await criaCifra('s'.repeat(32)) })
+})
+afterAll(() => {
+  app.motor.encerra()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('somente local: padrão falso, valida provedor e reserva, duplica e deixa rastro', async () => {
+  let cookie = ''
+  // biome-ignore lint/suspicious/noExplicitAny: respostas de teste
+  const u = async (metodo: string, caminho: string, corpo?: unknown): Promise<any> => {
+    const r = await app.app.request(caminho, {
+      method: metodo,
+      headers: { 'content-type': 'application/json', cookie },
+      ...(corpo ? { body: JSON.stringify(corpo) } : {}),
+    })
+    const sc = r.headers.get('set-cookie')
+    if (sc) cookie = sc.split(';')[0] ?? ''
+    const texto = await r.text()
+    let dados = null
+    try {
+      dados = JSON.parse(texto)
+    } catch {}
+    return { status: r.status, dados }
+  }
+  const ws = (
+    await u('POST', '/api/conta/cadastro', {
+      nome: 'Loc',
+      email: 'loc@local.test',
+      senha: 'senha-bem-longa-1',
+    })
+  ).dados.workspaces[0].id
+  const base = `/api/w/${ws}/agentes`
+
+  const comum = await u('POST', base, { nome: 'Comum', provedor: 'anthropic', modelo: 'x' })
+  expect(comum.status).toBe(201)
+  expect(comum.dados.agente.somenteLocal).toBe(false)
+
+  const nuvem = await u('POST', base, {
+    nome: 'Nuvem',
+    provedor: 'anthropic',
+    modelo: 'x',
+    somenteLocal: true,
+  })
+  expect(nuvem.status).toBe(400)
+
+  const local = await u('POST', base, {
+    nome: 'Local',
+    provedor: 'ollama',
+    modelo: 'llama3',
+    somenteLocal: true,
+  })
+  expect(local.status).toBe(201)
+  expect(local.dados.agente.somenteLocal).toBe(true)
+
+  const reservaNuvem = await u('PATCH', `${base}/${local.dados.agente.id}`, {
+    reserva: { provedor: 'openai', modelo: 'gpt' },
+  })
+  expect(reservaNuvem.status).toBe(400)
+  const paraNuvem = await u('PATCH', `${base}/${local.dados.agente.id}`, {
+    provedor: 'anthropic',
+    modelo: 'x',
+  })
+  expect(paraNuvem.status).toBe(400)
+  expect(banco.agente(local.dados.agente.id)?.provedor).toBe('ollama')
+
+  const ligar = await u('PATCH', `${base}/${comum.dados.agente.id}`, { somenteLocal: true })
+  expect(ligar.status).toBe(400)
+  const ok = await u('PATCH', `${base}/${comum.dados.agente.id}`, { provedor: 'ollama', somenteLocal: true })
+  expect(ok.status).toBe(200)
+  expect(banco.eventos(ws, 50, { tipo: 'agente.alterado' }).length).toBeGreaterThan(0)
+
+  const copia = await u('POST', `${base}/${local.dados.agente.id}/duplicar`)
+  expect(copia.dados.agente.somenteLocal).toBe(true)
+
+  // lote: a mesma regra, sem atalho
+  const lote = await u('POST', `${base}/lote`, {
+    itens: [{ id: local.dados.agente.id, provedor: 'anthropic', modelo: 'x' }],
+  })
+  expect(lote.dados.feitos).toHaveLength(0)
+  expect(lote.dados.recusados).toHaveLength(1)
+  expect(banco.agente(local.dados.agente.id)?.provedor).toBe('ollama')
+})

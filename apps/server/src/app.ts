@@ -276,6 +276,7 @@ const esquemaAgente = z.object({
     })
     .optional(),
   pausado: z.boolean().optional(),
+  somenteLocal: z.boolean().optional(),
   limiteMensal: z.number().positive().max(1_000_000).nullable().optional(),
   limiteExecucoes: z.number().int().positive().max(10_000_000).nullable().optional(),
   sitesLiberados: z
@@ -296,6 +297,14 @@ const esquemaAgente = z.object({
  * O servidor do broto.chat: API em /api, tempo real em /api/w/:ws/eventos (SSE) e, em
  * produção, o front compilado. Um processo só.
  */
+const PROVEDORES_LOCAIS = ['ollama', 'demo']
+/** Agente "somente local" nunca usa a nuvem: nem como cérebro nem como reserva. */
+function validaSomenteLocal(provedor: string, reserva: { provedor: string } | null | undefined) {
+  if (!PROVEDORES_LOCAIS.includes(provedor) || (reserva && !PROVEDORES_LOCAIS.includes(reserva.provedor))) {
+    throw new ErroPedido(400, 'Agente somente local só pode usar provedor local, também na reserva.')
+  }
+}
+
 export function criaApp(d: Dependencias) {
   const { config: cfg, db, cifra } = d
   const central = new Central()
@@ -1627,12 +1636,15 @@ export function criaApp(d: Dependencias) {
     const b = await corpo(c, esquemaAgente)
     if (db.agentePorNome(ws.id, b.nome)) throw new ErroPedido(409, `Já existe um agente chamado ${b.nome}.`)
     if (b.setorId) doWs(db.setor(b.setorId), ws)
-    const a = db.criaAgente(ws.id, {
-      ...b,
+    if (b.somenteLocal) validaSomenteLocal(b.provedor, b.reserva)
+    const { somenteLocal, ...resto } = b
+    let a = db.criaAgente(ws.id, {
+      ...resto,
       setorId: b.setorId ?? null,
       responsavelId: c.get('pessoa').id,
       criadoPor: c.get('pessoa').id,
     })
+    if (somenteLocal) a = db.atualizaAgente(a.id, { somenteLocal: true }) as Agente
     db.registra({
       workspaceId: ws.id,
       tipo: 'agente.criado',
@@ -1691,6 +1703,8 @@ export function criaApp(d: Dependencias) {
     if (mudancas.maquinaId) doWs(db.maquina(mudancas.maquinaId), ws)
     validaOrganizacao(ws, antes, mudancas)
     exigeGerencia(c, antes)
+    const final = { ...antes, ...mudancas }
+    if (final.somenteLocal) validaSomenteLocal(final.provedor, final.reserva)
     const a = db.atualizaAgente(antes.id, mudancas) as Agente
     const campos = Object.keys(mudancas).join(', ')
     const mudou = Object.keys(mudancas).filter(
@@ -1748,6 +1762,7 @@ export function criaApp(d: Dependencias) {
       sitesLiberados: a.sitesLiberados,
       limiteMensal: a.limiteMensal,
       limiteExecucoes: a.limiteExecucoes,
+      somenteLocal: a.somenteLocal,
       sempreAprovado: a.sempreAprovado,
     })
     const pronto = db.agente(novo.id) as Agente
@@ -4218,6 +4233,7 @@ export function criaApp(d: Dependencias) {
       }
       try {
         validaOrganizacao(ws, a, m)
+        if (a.somenteLocal) validaSomenteLocal(m.provedor ?? a.provedor, a.reserva)
       } catch (e) {
         recusados.push({ id, nome: a.nome, motivo: (e as Error).message })
         continue
