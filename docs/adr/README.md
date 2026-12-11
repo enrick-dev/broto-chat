@@ -38,6 +38,7 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0030](0030-limite-de-tentativas-e-cadastro-fechado.md) | Limite de tentativas e cadastro fechado |
 | [0031](0031-gravar-tarefa-e-habilidade-proposta.md) | Gravar uma tarefa e propor uma habilidade: só local, passos sem imagem, filtro de segredos |
 | [0032](0032-cartao-nativo-na-conversa.md) | Cartão nativo na Conversa: catálogo fechado, esquema no servidor e ação idempotente |
+| [0038](0038-cerebro-como-produto-separado.md) | Cérebro como produto separado e conectores de dados nele (proposto, adiado) |
 | [0033](0033-memoria-com-busca-por-similaridade-local.md) | Memória com busca por similaridade local |
 | [0035](0035-entrar-neste-computador-sem-senha.md) | Entrar neste computador, sem senha: loopback, bilhete do app, 2FA pulado e uma pessoa só |
 | [0036](0036-broto-reage-por-temperamento-e-agendador.md) | O Broto reage por temperamento, com agendador único e prioridade |
