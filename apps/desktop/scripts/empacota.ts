@@ -97,7 +97,9 @@ if (sistemaDoAlvo === process.platform && arch === process.arch) {
   passo('smoke test do servidor compilado')
   await $`bun ${join(raiz, 'scripts', 'smoke-release.ts')} ${join(build, 'servidor', `broto-servidor${exe}`)} ${join(build, 'web')}`
 } else {
-  console.log(`\n(smoke test pulado: o alvo ${plataforma}/${arch} não roda aqui; rode 'bun run smoke:release' na máquina certa)`)
+  console.log(
+    `\n(smoke test pulado: o alvo ${plataforma}/${arch} não roda aqui; rode 'bun run smoke:release' na máquina certa)`,
+  )
 }
 
 passo('app (main, preloads e boas-vindas)')
