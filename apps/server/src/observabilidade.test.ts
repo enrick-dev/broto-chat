@@ -46,7 +46,7 @@ test('cada pedido tem id e uma linha de log com nível', async () => {
   motor.encerra()
   const id = r.headers.get('x-request-id')
   expect(id).toBeTruthy()
-  const l = JSON.parse(linhas[0])
+  const l = JSON.parse(linhas[0] ?? '{}')
   expect(l).toMatchObject({ nivel: 'warn', msg: 'pedido', id, status: 404 })
 })
 
