@@ -11,7 +11,7 @@ import { Icone } from '../ui/Icone'
 import { nomeDoModelo } from '../ui/Modelo'
 import { ComputadorAba as Computador } from './agente/ComputadorAba'
 import { PermissoesCanal, resumoPermissoes } from './equipe/PermissoesCanal'
-import { ComputadorDoAgente, MiniaturaTela } from './Maquinas'
+import { ComputadorDoAgente, MiniaturaTela } from './maquinas/ComputadorDoAgente'
 
 type Sub = 'raiz' | 'computador'
 
