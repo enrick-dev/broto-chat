@@ -36,4 +36,4 @@ body:
     id: logs
     attributes:
       label: Logs ou capturas de tela
-      description: Revise antes de colar: nada de segredos.
+      description: 'Revise antes de colar: nada de segredos.'
