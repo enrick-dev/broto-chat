@@ -1004,7 +1004,10 @@ export function criaApp(d: Dependencias) {
   app.get('/api/conta', (c) => {
     const p = pessoaDoPedido(c, db)
     if (!p) return c.json({ pessoa: null, primeiroAcesso: db.contaPessoas() === 0 })
-    return c.json({ pessoa: p, workspaces: db.workspacesDe(p.id) })
+    const workspaces = db.workspacesDe(p.id)
+    // #460: só quem é dono recebe o aviso de servidor sem HTTPS (http e endereço que não é local)
+    const semHttps = urlInsegura(cfg.PUBLIC_URL) && workspaces.some((w) => w.cargo === 'dono')
+    return c.json({ pessoa: p, workspaces, ...(semHttps ? { semHttps: true } : {}) })
   })
 
   // ---- gatilho de rotina por webhook: público, protegido pelo segredo do endereço

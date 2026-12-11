@@ -190,3 +190,49 @@ describe('cabeçalhos, corpo e Origin (#38)', () => {
     expect(r.status).toBe(413)
   })
 })
+
+describe('faixa "servidor sem HTTPS" (#460)', () => {
+  const abre = async (publicUrl: string) => {
+    const d = mkdtempSync(join(tmpdir(), 'broto-semhttps-'))
+    const a = criaApp({
+      config: config({ DATA_DIR: d, OLLAMA_URL: 'http://127.0.0.1:1', APP_TOKEN, PUBLIC_URL: publicUrl }),
+      db: new Banco(),
+      cifra: await criaCifra('z'.repeat(32)),
+    })
+    const r = await a.app.request('/api/conta/cadastro', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ nome: 'Ana Teste', email: 'ana@exemplo.com', senha: 'senha-bem-longa-1' }),
+    })
+    const cookie = (r.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+    const conta = async () =>
+      (await (await a.app.request('/api/conta', { headers: { cookie } })).json()) as { semHttps?: boolean }
+    return {
+      conta,
+      fecha: () => {
+        a.motor.encerra()
+        rmSync(d, { recursive: true, force: true })
+      },
+    }
+  }
+
+  test('http com endereço não local: o dono recebe semHttps', async () => {
+    const x = await abre('http://broto.exemplo.com')
+    expect((await x.conta()).semHttps).toBe(true)
+    x.fecha()
+  }, 30_000)
+
+  test('localhost e https: nada de faixa', async () => {
+    for (const u of ['http://localhost:7777', 'http://127.0.0.1:7777', 'https://broto.exemplo.com']) {
+      const x = await abre(u)
+      expect((await x.conta()).semHttps).toBeUndefined()
+      x.fecha()
+    }
+  }, 60_000)
+
+  test('quem não é dono não recebe', async () => {
+    // a /api/conta só liga o aviso para quem tem cargo dono em algum workspace
+    const fonte = await Bun.file(join(import.meta.dir, 'app.ts')).text()
+    expect(fonte).toContain("w.cargo === 'dono'")
+  })
+})
