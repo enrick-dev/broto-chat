@@ -66,6 +66,8 @@ export const esquema = z.object({
   MAX_CONTAS_IA: z.coerce.number().int().positive().default(50),
   /** busca por embeddings na memória: desligada por padrão, só por escolha da pessoa */
   MEMORIA_EMBEDDINGS: z.enum(['ligado', 'desligado']).default('desligado'),
+  /** modelo de embedding do Ollama usado na busca por similaridade da memória */
+  MEMORIA_EMBEDDING_MODELO: z.string().default('nomic-embed-text'),
   /**
    * cadastro sem convite depois do primeiro acesso. Sem valor: aberto só quando o endereço é
    * local (localhost, 127.x, rede privada); em endereço público (funnel, VPS) fica fechado.

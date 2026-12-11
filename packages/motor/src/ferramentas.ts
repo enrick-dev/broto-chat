@@ -63,6 +63,8 @@ export interface Contexto {
   ganchos?: GanchosGestao
   /** limites de tempo e de saída dos comandos (padrão seguro quando falta) */
   comandos?: { segundos: number; maxSaidaKb: number }
+  /** busca por similaridade nas lembranças (embedding local); null se desligada ou indisponível */
+  buscaSimilar?: (lembrancas: { id: string; texto: string }[], consulta: string) => Promise<string[] | null>
 }
 
 export interface PedidoDelegacao {
@@ -671,8 +673,14 @@ FERRAMENTAS.push(
         .split(' ')
         .filter((x) => x.length > 2)
       if (!termos.length) throw new Error('diga o que buscar')
-      const achadas = ctx.db
-        .memorias(ctx.agente.id, 'ativa')
+      const todas = ctx.db.memorias(ctx.agente.id, 'ativa')
+      // similaridade local primeiro; sem modelo local (ou com erro), cai na busca por palavras
+      const ids = (await ctx.buscaSimilar?.(todas, texto(a.busca))) ?? null
+      if (ids?.length) {
+        const porId = new Map(todas.map((m) => [m.id, m]))
+        return ids.map((id) => `- ${porId.get(id)?.texto}`).join('\n')
+      }
+      const achadas = todas
         .map((m) => ({ m, n: termos.filter((t) => normaliza(m.texto).includes(t)).length }))
         .filter((x) => x.n > 0)
         .sort((x, y) => y.n - x.n)

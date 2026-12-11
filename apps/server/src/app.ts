@@ -383,6 +383,9 @@ export function criaApp(d: Dependencias) {
         undefined,
       ollamaUrl: cfg.OLLAMA_URL,
       claudeBin: cfg.CLAUDE_BIN,
+      ...(cfg.MEMORIA_EMBEDDINGS === 'ligado'
+        ? { embeddings: { modelo: cfg.MEMORIA_EMBEDDING_MODELO } }
+        : {}),
       openaiBase: cfg.OPENAI_BASE_URL,
       maquinas,
       cofre: async (id) => {

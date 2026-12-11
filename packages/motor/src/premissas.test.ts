@@ -35,7 +35,11 @@ const chama = (nome: string, argumentos: Record<string, unknown>) => (): Respost
   uso: { entrada: 1, saida: 1 },
 })
 
-function cena(provedor: Provedor) {
+function cena(
+  provedor: Provedor,
+  extra: Partial<ConstructorParameters<typeof Motor>[0]> = {},
+  somenteLocal = false,
+) {
   const dataDir = mkdtempSync(join(tmpdir(), 'broto-premissas-'))
   pastas.push(dataDir)
   const db = new Banco()
@@ -50,6 +54,7 @@ function cena(provedor: Provedor) {
     claudeBin: 'claude',
     provedorDe: () => provedor,
     juntaMs: 0,
+    ...extra,
   })
   const agente = db.criaAgente(w.id, {
     nome: 'Teo',
@@ -61,6 +66,7 @@ function cena(provedor: Provedor) {
     acessos: { comandos: 'escrever', tarefas: 'escrever', memoria: 'escrever' },
     responsavelId: p.id,
   })
+  if (somenteLocal) db.atualizaAgente(agente.id, { somenteLocal: true })
   const conversa = motor.direta(w.id, p.id, agente)
   const pede = (texto: string) => {
     const e = db.criaExecucao({
@@ -170,6 +176,65 @@ describe('memória', () => {
     await motor.ocioso()
     expect(db.memorias(agente.id)).toHaveLength(1)
     expect(JSON.stringify(prov.pedidos[3]?.turnos.at(-1))).toContain('O relatório sai às sextas.')
+  })
+
+  describe('busca por similaridade na memória', () => {
+    const vetor = (t: string) => [t.includes('café') || t.includes('bebida') ? 1 : 0, 0.01]
+    const fabrica = (chamadas: string[]) => () => ({
+      async vetoriza(t: string) {
+        chamadas.push(t)
+        return vetor(t)
+      },
+    })
+    const roda = async (
+      extra: Partial<ConstructorParameters<typeof Motor>[0]>,
+      opcoes: { somenteLocal?: boolean } = {},
+    ) => {
+      const prov = roteiro([chama('buscar_memoria', { busca: 'qual bebida' }), fala('ok')])
+      const x = cena(prov, extra, opcoes.somenteLocal)
+      x.db.criaMemoria({
+        workspaceId: x.agente.workspaceId,
+        agenteId: x.agente.id,
+        texto: 'Prefere café sem açúcar',
+        origem: 'agente',
+      })
+      x.pede('o que ela bebe?')
+      await x.motor.ocioso()
+      return JSON.stringify(prov.pedidos[1]?.turnos.at(-1))
+    }
+
+    test('acha a lembrança sem palavra em comum', async () => {
+      const chamadas: string[] = []
+      const saida = await roda({ embeddings: { fabrica: fabrica(chamadas) } })
+      expect(saida).toContain('Prefere café sem açúcar')
+      expect(chamadas.length).toBeGreaterThan(0)
+    })
+
+    test('sem embeddings ligados, a busca é textual e não acha', async () => {
+      expect(await roda({})).toContain('Nada na memória')
+    })
+
+    test('modelo local fora do ar: cai na busca textual sem erro', async () => {
+      const saida = await roda({
+        embeddings: {
+          fabrica: () => ({
+            async vetoriza() {
+              throw new Error('fetch failed')
+            },
+          }),
+        },
+      })
+      expect(saida).toContain('Nada na memória')
+    })
+
+    test('agente somente local não vetoriza em endereço fora da rede local', async () => {
+      const chamadas: string[] = []
+      await roda(
+        { embeddings: { fabrica: fabrica(chamadas) }, chave: () => 'https://ollama.exemplo.com' },
+        { somenteLocal: true },
+      )
+      expect(chamadas).toHaveLength(0)
+    })
   })
 })
 
