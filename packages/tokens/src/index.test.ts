@@ -31,7 +31,7 @@ export const contraste = (a: string, b: string) => {
 }
 
 // Paleta grafite. Texto de leitura, texto-fraco no fundo e texto branco no acento passam AA (4.5:1).
-// Acento como elemento de interface e estados ficam no piso de 3:1.
+// Acento como elemento de interface fica no piso de 3:1. Estados também são usados como texto: 4.5:1.
 const leitura = [
   ['texto', 'fundo'],
   ['texto', 'superficie'],
@@ -74,12 +74,12 @@ for (const [tema, cores] of [
   test(`acento passa 3:1 no tema ${tema}`, () => {
     expect(falhas(cores, interface_, 3)).toEqual([])
   })
-  test(`cores de estado passam 3:1 nos fundos do tema ${tema}`, () => {
+  test(`cores de estado passam AA (4.5:1) nos fundos do tema ${tema}`, () => {
     expect(
       falhas(
         cores,
         estados.flatMap((e) => fundos.map((f) => [e, f] as const)),
-        3,
+        4.5,
       ),
     ).toEqual([])
   })
