@@ -8,3 +8,4 @@ dist/
 coverage/
 .broto/
 apps/web/dist-demo/
+build/
