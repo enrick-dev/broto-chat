@@ -325,8 +325,13 @@ export const api = {
   cancelaDelegacao: (ws: string, id: string) => pede<Delegacao>('POST', w(ws, `/delegacoes/${id}/cancelar`)),
   aprovacoes: (ws: string, estado?: string) =>
     pede<Aprovacao[]>('GET', w(ws, `/aprovacoes${estado ? `?estado=${estado}` : ''}`)),
-  decide: (ws: string, id: string, decisao: 'aprovada' | 'recusada', sempre = false) =>
-    pede<Aprovacao>('POST', w(ws, `/aprovacoes/${id}`), { decisao, sempre }),
+  decide: (
+    ws: string,
+    id: string,
+    decisao: 'aprovada' | 'recusada',
+    sempre = false,
+    como?: { metodo: 'toque' | 'segurar' | 'segurar_teclado'; segurouMs?: number },
+  ) => pede<Aprovacao>('POST', w(ws, `/aprovacoes/${id}`), { decisao, sempre, ...(como ?? {}) }),
   /** responde a um cofre_pedir: o valor vai direto para o cofre e o agente continua */
   guardaSegredo: (ws: string, id: string, valor: string, usuario?: string) =>
     pede<Aprovacao>('POST', w(ws, `/aprovacoes/${id}`), {

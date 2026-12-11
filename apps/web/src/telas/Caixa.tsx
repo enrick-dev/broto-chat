@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { vai } from '../rota'
 import { muda, useEstado } from '../store'
+import { BotaoAprovar, type ComoAprovou } from '../ui/BotaoAprovar'
 import { Broto } from '../ui/Broto'
 import { Botao, duracao, iniciais, quando, Vazio } from '../ui/base'
 import { Escolha } from '../ui/Escolha'
@@ -434,17 +435,20 @@ function Aprovar({ id }: { id: string }) {
   const ws = useEstado((e) => e.ws) as string
   const ap = useEstado((e) => e.painel?.aprovacoes.find((a) => a.id === id))
   const [ocupado, setOcupado] = useState(false)
-  const decide = async (d: 'aprovada' | 'recusada') => {
+  const decide = async (d: 'aprovada' | 'recusada', como?: ComoAprovou) => {
     setOcupado(true)
-    await api.decide(ws, id, d).catch(() => {})
+    await api.decide(ws, id, d, false, como).catch(() => {})
     setOcupado(false)
   }
   if (ap?.ferramenta === 'cofre_pedir') return <FormSegredo aprovacao={ap} compacto />
   return (
     <span className="linha">
-      <Botao pequeno tipo="principal" icone="ok" disabled={ocupado} onClick={() => decide('aprovada')}>
-        Aprovar
-      </Botao>
+      <BotaoAprovar
+        pequeno
+        irreversivel={ap?.irreversivel}
+        disabled={ocupado}
+        onAprova={(como) => decide('aprovada', como)}
+      />
       <Botao pequeno tipo="fantasma" disabled={ocupado} onClick={() => decide('recusada')}>
         Recusar
       </Botao>
