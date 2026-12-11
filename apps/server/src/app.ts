@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { type Config, VERSAO } from '@broto/config'
+import { type Config, cadastroAberto, VERSAO } from '@broto/config'
 import type { Banco } from '@broto/db'
 import {
   Apps,
@@ -604,9 +604,12 @@ export function criaApp(d: Dependencias) {
         convite: z.string().optional(),
       }),
     )
-    if (db.pessoaPorEmail(b.email)) throw new ErroPedido(409, 'Já existe uma conta com esse e-mail.')
     const convite = b.convite ? db.convitePorToken(b.convite) : null
     if (b.convite && !convite) throw new ErroPedido(404, 'Este convite já foi usado ou foi cancelado.')
+    // sem convite: só no primeiro acesso ou com o cadastro aberto (endereço local ou CADASTRO_ABERTO)
+    if (!convite && db.contaPessoas() > 0 && !cadastroAberto(cfg))
+      throw new ErroPedido(403, 'Este servidor só aceita novas contas por convite.')
+    if (db.pessoaPorEmail(b.email)) throw new ErroPedido(409, 'Já existe uma conta com esse e-mail.')
     const p = db.criaPessoa(b.email, b.nome, await hashSenha(b.senha))
     if (convite) {
       db.aceitaConvite(convite.token, p.id)
