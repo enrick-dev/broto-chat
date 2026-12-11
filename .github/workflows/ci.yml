@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 9 * * 1"
 
 # Cancela a execução anterior da mesma branch quando chega um push novo.
 concurrency:
@@ -31,3 +33,17 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
       - run: bun run ${{ matrix.passo }}
+
+  # Dependências com vulnerabilidade alta ou crítica derrubam o PR.
+  # Roda também toda segunda, para pegar aviso novo em dependência parada.
+  auditoria:
+    name: auditoria de dependências
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun audit --audit-level=high
