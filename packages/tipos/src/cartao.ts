@@ -67,7 +67,7 @@ export function textoDoCartao(v: unknown, max: number): string {
 /** Endereço só em ação `abrir`: https ou rota interna (começa com uma barra, não com duas). */
 export function enderecoPermitido(a: string): boolean {
   // tab, CR e LF o navegador remove ao ler a URL (/\t/x.com viraria //x.com): nenhum controle nem espaço
-  if (/[\u0000-\u0020\u007f]/.test(a)) return false
+  if ([...a].some((c) => c.charCodeAt(0) <= 0x20 || c.charCodeAt(0) === 0x7f)) return false
   // segredo no endereço (chave longa, JWT, token em texto) não pode ficar gravado
   if (redige(a) !== a || /[A-Za-z0-9_-]{32,}/.test(a) || /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\./.test(a))
     return false

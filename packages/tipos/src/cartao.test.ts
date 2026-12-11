@@ -7,7 +7,15 @@ describe('endereço do botão de cartão', () => {
     expect(enderecoPermitido('/conversas/abc')).toBe(true)
   })
   test('recusa controle e espaço que o navegador leria como endereço externo', () => {
-    for (const a of ['/\t/x.com', '/\n/x.com', '/\r/x.com', '/ /x.com', 'https://x.com/\na', '//x.com', '/\\x.com'])
+    for (const a of [
+      '/\t/x.com',
+      '/\n/x.com',
+      '/\r/x.com',
+      '/ /x.com',
+      'https://x.com/\na',
+      '//x.com',
+      '/\\x.com',
+    ])
       expect(enderecoPermitido(a)).toBe(false)
   })
   test('recusa segredo no endereço', () => {
