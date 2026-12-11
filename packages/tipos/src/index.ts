@@ -403,6 +403,11 @@ export interface Execucao {
   tentativas: number
   /** não roda antes disto (espera entre tentativas) */
   tentarEm: number | null
+  /** o cérebro que atendeu (guardado ao criar; execuções antigas ficam sem) */
+  provedor: Provedor | null
+  modelo: string | null
+  /** a conta de IA usada, quando o motor a registra */
+  contaId: Id | null
   criadoEm: number
   atualizadoEm: number
 }
@@ -1043,6 +1048,9 @@ export const PRECOS: Record<string, [number, number]> = {
   'claude-sonnet-5-5': [2, 10],
   'claude-haiku-5-5': [0.1, 0.5],
 }
+
+/** Versão da tabela `PRECOS`: muda junto com ela, para um número de custo dizer de que preço veio. */
+export const VERSAO_PRECOS = '2026-12'
 
 /** Custo em dólares, ou null quando o modelo não tem preço conhecido. */
 export function custo(

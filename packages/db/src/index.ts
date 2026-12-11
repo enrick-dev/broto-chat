@@ -56,6 +56,7 @@ import {
   type Preferencias,
   type Prioridade,
   type Proposta,
+  type Provedor,
   politicaDe,
   politicaWorkspaceDe,
   QUEM_FALA_PADRAO,
@@ -234,6 +235,9 @@ const paraExecucao = (l: Linha): Execucao => ({
   delegacaoId: ou(l.delegacao_id),
   tentativas: n(l.tentativas),
   tentarEm: ou(l.tentar_em),
+  provedor: ou(l.provedor) as Provedor | null,
+  modelo: ou(l.modelo),
+  contaId: ou(l.conta_id),
   criadoEm: n(l.criado_em),
   atualizadoEm: n(l.atualizado_em),
 })
@@ -1499,9 +1503,10 @@ export class Banco {
       d.pessoaId ??
       (this.um('SELECT responsavel_id FROM agentes WHERE id = ?', d.agenteId)?.responsavel_id as Id | null) ??
       null
+    const cerebro = this.um('SELECT provedor, modelo FROM agentes WHERE id = ?', d.agenteId)
     this.roda(
-      `INSERT INTO execucoes (id, workspace_id, agente_id, conversa_id, thread_id, tarefa_id, rotina_id, pedido, titulo, estado, criado_em, atualizado_em, pessoa_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'na_fila', ?, ?, ?)`,
+      `INSERT INTO execucoes (id, workspace_id, agente_id, conversa_id, thread_id, tarefa_id, rotina_id, pedido, titulo, estado, criado_em, atualizado_em, pessoa_id, provedor, modelo)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'na_fila', ?, ?, ?, ?, ?)`,
       id,
       d.workspaceId,
       d.agenteId,
@@ -1514,6 +1519,8 @@ export class Banco {
       agora,
       agora,
       pessoaId,
+      ou(cerebro?.provedor),
+      ou(cerebro?.modelo),
     )
     return this.execucao(id) as Execucao
   }
@@ -1530,7 +1537,10 @@ export class Banco {
   atualizaExecucao(
     id: Id,
     d: Partial<
-      Pick<Execucao, 'estado' | 'passos' | 'titulo' | 'erro' | 'delegacaoId' | 'tentativas' | 'tentarEm'>
+      Pick<
+        Execucao,
+        'estado' | 'passos' | 'titulo' | 'erro' | 'delegacaoId' | 'tentativas' | 'tentarEm' | 'contaId'
+      >
     > & {
       historico?: unknown[]
       tokens?: { entrada: number; saida: number }
@@ -1540,7 +1550,7 @@ export class Banco {
     if (!e) return null
     this.roda(
       `UPDATE execucoes SET estado = ?, passos = ?, titulo = ?, erro = ?, delegacao_id = ?, tentativas = ?, tentar_em = ?,
-        historico = coalesce(?, historico),
+        conta_id = ?, historico = coalesce(?, historico),
         tokens_entrada = tokens_entrada + ?, tokens_saida = tokens_saida + ?, atualizado_em = ? WHERE id = ?`,
       d.estado ?? e.estado,
       JSON.stringify(d.passos ?? e.passos),
@@ -1549,6 +1559,7 @@ export class Banco {
       d.delegacaoId === undefined ? e.delegacaoId : d.delegacaoId,
       d.tentativas ?? e.tentativas,
       d.tentarEm === undefined ? e.tentarEm : d.tentarEm,
+      d.contaId === undefined ? e.contaId : d.contaId,
       d.historico ? JSON.stringify(d.historico) : null,
       d.tokens?.entrada ?? 0,
       d.tokens?.saida ?? 0,
@@ -2122,6 +2133,29 @@ export class Banco {
       desde,
     ).map((l) => ({
       agenteId: s(l.agente_id),
+      execucoes: n(l.execucoes),
+      entrada: n(l.entrada),
+      saida: n(l.saida),
+    }))
+  }
+
+  /**
+   * Uso por modelo, agente e conta de IA. Execuções antigas (sem cérebro guardado) caem em
+   * provedor e modelo nulos; o servidor mostra só tokens para elas.
+   */
+  usoAgregado(workspaceId: Id, desde: number) {
+    return this.todos(
+      `SELECT provedor, modelo, agente_id, conta_id, count(*) AS execucoes,
+        sum(tokens_entrada) AS entrada, sum(tokens_saida) AS saida
+       FROM execucoes WHERE workspace_id = ? AND criado_em >= ?
+       GROUP BY provedor, modelo, agente_id, conta_id ORDER BY execucoes DESC`,
+      workspaceId,
+      desde,
+    ).map((l) => ({
+      provedor: ou(l.provedor) as Provedor | null,
+      modelo: ou(l.modelo) as string | null,
+      agenteId: s(l.agente_id),
+      contaId: ou(l.conta_id) as Id | null,
       execucoes: n(l.execucoes),
       entrada: n(l.entrada),
       saida: n(l.saida),
