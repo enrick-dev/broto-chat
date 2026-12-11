@@ -1059,6 +1059,22 @@ export class Banco {
     this.sql.run(`VACUUM INTO '${destino.replaceAll("'", "''")}'`)
   }
 
+  /** Um valor do estado do servidor (cópia, versão instalada…), ou null se nunca foi guardado. */
+  estadoServidor<T>(chave: string): { valor: T; em: number } | null {
+    const l = this.um('SELECT valor, atualizado_em FROM servidor_estado WHERE chave = ?', chave)
+    return l ? { valor: json<T>(l.valor, null as T), em: n(l.atualizado_em) } : null
+  }
+
+  defineEstadoServidor(chave: string, valor: unknown, em = Date.now()) {
+    this.roda(
+      `INSERT INTO servidor_estado (chave, valor, atualizado_em) VALUES (?, ?, ?)
+       ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor, atualizado_em = excluded.atualizado_em`,
+      chave,
+      JSON.stringify(valor),
+      em,
+    )
+  }
+
   /** Quantas execuções estão trabalhando agora, em todos os workspaces. */
   trabalhando(): number {
     return n(this.um("SELECT count(*) AS n FROM execucoes WHERE estado IN ('rodando', 'na_fila')")?.n)
