@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { escuro } from '@broto/tokens'
 
 const publico = (n: string) => new URL(`../public/${n}`, import.meta.url)
 
@@ -12,6 +13,12 @@ describe('PWA (#475)', () => {
     expect(tamanhos).toContain('192x192')
     expect(tamanhos).toContain('512x512')
     for (const i of m.icons) expect(readFileSync(publico(i.src.slice(1))).length).toBeGreaterThan(100)
+  })
+  test('cores do manifesto e do index iguais ao fundo do tema escuro', () => {
+    expect(m.theme_color).toBe(escuro.fundo)
+    expect(m.background_color).toBe(escuro.fundo)
+    const h = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+    expect(h).toContain(`name="theme-color" content="${escuro.fundo}"`)
   })
   test('index liga manifesto e ícone do iPhone', () => {
     const h = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
