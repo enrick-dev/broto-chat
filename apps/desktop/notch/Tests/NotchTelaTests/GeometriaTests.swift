@@ -1,0 +1,167 @@
+import CoreGraphics
+import XCTest
+
+@testable import NotchTela
+
+// Telas com as medidas de Macs de verdade (em pontos).
+
+/// MacBook Pro 14": notch de 188 pt no meio, área segura de 32 pt.
+private let macComNotch = DadosTela(
+  id: "EMBUTIDA", quadro: CGRect(x: 0, y: 0, width: 1512, height: 982),
+  visivel: CGRect(x: 0, y: 0, width: 1512, height: 950), topoSeguro: 32,
+  auxEsquerda: CGRect(x: 0, y: 950, width: 662, height: 32),
+  auxDireita: CGRect(x: 850, y: 950, width: 662, height: 32))
+
+/// MacBook Air sem notch: barra de menu de 24 pt.
+private let macSemNotch = DadosTela(
+  id: "AIR", quadro: CGRect(x: 0, y: 0, width: 1440, height: 900),
+  visivel: CGRect(x: 0, y: 0, width: 1440, height: 876), topoSeguro: 0, auxEsquerda: nil, auxDireita: nil)
+
+/// Monitor externo à direita do Mac com notch, mais alto, com a barra de menu dele (25 pt).
+private let externo = DadosTela(
+  id: "EXTERNO", quadro: CGRect(x: 1512, y: -200, width: 2560, height: 1440),
+  visivel: CGRect(x: 1512, y: -200, width: 2560, height: 1415), topoSeguro: 0, auxEsquerda: nil,
+  auxDireita: nil)
+
+final class GeometriaTests: XCTestCase {
+  func testComNotchAIlhaEOProprioNotchComAbas() {
+    XCTAssertTrue(macComNotch.temNotch)
+    let p = posicao(em: macComNotch)
+    XCTAssertEqual(p.notch, CGRect(x: 662, y: 950, width: 188, height: 32))
+    XCTAssertTrue(p.temNotch)
+    // uma aba da altura do notch de cada lado, encostada no topo
+    XCTAssertEqual(p.ilha, CGRect(x: 630, y: 950, width: 252, height: 32))
+    // painel do tamanho do notch aberto, centrado no notch e colado no topo
+    XCTAssertEqual(p.painel.midX, 756)
+    XCTAssertEqual(p.painel.maxY, 982)
+    XCTAssertEqual(p.painel.width, Medidas.larguraAberta)
+    XCTAssertTrue(p.painel.contains(p.ilha))
+  }
+
+  func testNotchForaDoMeioSegueAsAreasAuxiliares() {
+    let t = DadosTela(
+      id: nil, quadro: CGRect(x: 0, y: 0, width: 1000, height: 600),
+      visivel: CGRect(x: 0, y: 0, width: 1000, height: 570), topoSeguro: 30,
+      auxEsquerda: CGRect(x: 0, y: 570, width: 400, height: 30),
+      auxDireita: CGRect(x: 600, y: 570, width: 400, height: 30))
+    XCTAssertEqual(posicao(em: t).notch, CGRect(x: 400, y: 570, width: 200, height: 30))
+  }
+
+  func testSemNotchViraPilulaCentradaNaBarra() {
+    XCTAssertFalse(macSemNotch.temNotch)
+    let p = posicao(em: macSemNotch)
+    XCTAssertNil(p.notch)
+    XCTAssertFalse(p.temNotch)
+    XCTAssertEqual(p.ilha.midX, 720)
+    XCTAssertEqual(p.ilha.width, Medidas.larguraPilula)
+    // dentro da barra de menu (24 pt), com folga em cima e embaixo
+    XCTAssertEqual(p.ilha.maxY, 900 - Medidas.folgaPilula)
+    XCTAssertEqual(p.ilha.minY, 876 + Medidas.folgaPilula)
+    XCTAssertTrue(p.painel.contains(p.ilha))
+  }
+
+  func testMonitorExternoUsaAsCoordenadasDele() {
+    let p = posicao(em: externo)
+    XCTAssertNil(p.notch)
+    XCTAssertEqual(p.ilha.midX, 1512 + 1280)
+    XCTAssertEqual(p.ilha.maxY, 1240 - Medidas.folgaPilula)
+    XCTAssertEqual(p.ilha.height, 25 - 2 * Medidas.folgaPilula)
+    XCTAssertEqual(p.painel.maxY, 1240)
+    XCTAssertTrue(externo.quadro.contains(p.painel))
+  }
+
+  func testBarraEscondidaUsaAAlturaPadrao() {
+    let t = DadosTela(
+      id: nil, quadro: CGRect(x: 0, y: 0, width: 1440, height: 900),
+      visivel: CGRect(x: 0, y: 0, width: 1440, height: 900), topoSeguro: 0, auxEsquerda: nil, auxDireita: nil)
+    XCTAssertEqual(alturaDaBarra(t, padrao: 24), 24)
+    XCTAssertEqual(posicao(em: t, alturaBarra: 24).ilha.height, 24 - 2 * Medidas.folgaPilula)
+  }
+
+  func testAreaSeguraSemAreasAuxiliaresNaoENotch() {
+    let t = DadosTela(
+      id: nil, quadro: macComNotch.quadro, visivel: macComNotch.visivel, topoSeguro: 32, auxEsquerda: nil,
+      auxDireita: nil)
+    XCTAssertFalse(t.temNotch)
+    XCTAssertNil(posicao(em: t).notch)
+  }
+
+  func testTelaEstreitaNaoPoePainelParaFora() {
+    let t = DadosTela(
+      id: nil, quadro: CGRect(x: 100, y: 0, width: 400, height: 200),
+      visivel: CGRect(x: 100, y: 0, width: 400, height: 176), topoSeguro: 0, auxEsquerda: nil, auxDireita: nil)
+    let p = posicao(em: t)
+    XCTAssertTrue(t.quadro.contains(p.painel))
+    XCTAssertEqual(p.painel.width, 400)
+    XCTAssertEqual(p.painel.height, 200)
+  }
+
+  // Escolha da tela
+
+  func testPrefereATelaComNotchMesmoQueNaoSejaAPrimeira() {
+    XCTAssertEqual(indiceDaTela([externo, macComNotch]), 1)
+  }
+
+  func testSemNotchFicaNaTelaDaBarraDeMenu() {
+    XCTAssertEqual(indiceDaTela([macSemNotch, externo]), 0)
+    XCTAssertEqual(indiceDaTela([externo]), 0)
+  }
+
+  func testTelaEscolhidaPeloUUIDVenceSeEstiverLigada() {
+    XCTAssertEqual(indiceDaTela([macComNotch, externo], escolhida: "EXTERNO"), 1)
+    // desligada (cabo tirado): volta ao padrão
+    XCTAssertEqual(indiceDaTela([macComNotch], escolhida: "EXTERNO"), 0)
+  }
+
+  func testMacFechadoComMonitorExternoVaiParaOExterno() {
+    // tampa fechada: a tela embutida some da lista
+    XCTAssertEqual(indiceDaTela([externo], escolhida: "EMBUTIDA"), 0)
+  }
+
+  func testSemTelaNenhuma() {
+    XCTAssertNil(indiceDaTela([]))
+  }
+
+  // Tela cheia
+
+  private let telaCG = quadroCG(macComNotch.quadro, alturaPrincipal: 982)
+
+  func testQuadroCGDaTelaPrincipalEODoExterno() {
+    XCTAssertEqual(telaCG, CGRect(x: 0, y: 0, width: 1512, height: 982))
+    // externo mais alto e mais baixo que a principal: y CG = 982 - 1240
+    XCTAssertEqual(
+      quadroCG(externo.quadro, alturaPrincipal: 982), CGRect(x: 1512, y: -258, width: 2560, height: 1440))
+  }
+
+  func testAppEmTelaCheiaEscondeOPainel() {
+    let j = [JanelaVisivel(camada: 0, pid: 42, quadroCG: telaCG)]
+    XCTAssertTrue(emTelaCheia(j, telaCG: telaCG, meuPid: 7))
+  }
+
+  func testJanelaMaximizadaNaoETelaCheia() {
+    // cobre tudo menos a barra de menu
+    let j = [JanelaVisivel(camada: 0, pid: 42, quadroCG: CGRect(x: 0, y: 32, width: 1512, height: 950))]
+    XCTAssertFalse(emTelaCheia(j, telaCG: telaCG, meuPid: 7))
+  }
+
+  func testBarraDeMenuEDockEOProprioPainelNaoContam() {
+    let j = [
+      JanelaVisivel(camada: 24, pid: 1, quadroCG: telaCG),
+      JanelaVisivel(camada: 20, pid: 2, quadroCG: telaCG),
+      JanelaVisivel(camada: 0, pid: 7, quadroCG: telaCG),
+    ]
+    XCTAssertFalse(emTelaCheia(j, telaCG: telaCG, meuPid: 7))
+  }
+
+  func testTelaCheiaEmOutraTelaNaoEscondeNestaTela() {
+    let outra = quadroCG(externo.quadro, alturaPrincipal: 982)
+    let j = [JanelaVisivel(camada: 0, pid: 42, quadroCG: outra)]
+    XCTAssertFalse(emTelaCheia(j, telaCG: telaCG, meuPid: 7))
+    XCTAssertTrue(emTelaCheia(j, telaCG: outra, meuPid: 7))
+  }
+
+  func testArredondamentoDeMeioPontoAindaETelaCheia() {
+    let j = [JanelaVisivel(camada: 0, pid: 42, quadroCG: CGRect(x: 0, y: 0.5, width: 1512, height: 981.5))]
+    XCTAssertTrue(emTelaCheia(j, telaCG: telaCG, meuPid: 7))
+  }
+}
