@@ -660,6 +660,19 @@ export const MIGRACOES: string[] = [
     atualizado_em INTEGER NOT NULL
   );
   `,
+  // escopo da Conversa (#294): reduções por conversa e agente; anterior serve ao desfazer
+  `
+  CREATE TABLE conversa_escopo (
+    conversa_id TEXT NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+    agente_id TEXT NOT NULL REFERENCES agentes(id) ON DELETE CASCADE,
+    grupo TEXT NOT NULL,
+    acesso TEXT NOT NULL,
+    anterior TEXT,
+    pessoa_id TEXT,
+    criado_em INTEGER NOT NULL,
+    PRIMARY KEY (conversa_id, agente_id, grupo)
+  );
+  `,
   // 2FA (#577): o último passo TOTP aceito, para recusar o mesmo código de novo
   `
   ALTER TABLE pessoas ADD COLUMN totp_ultimo_passo INTEGER;

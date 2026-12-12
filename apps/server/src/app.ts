@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { type Config, cadastroAberto, VERSAO } from '@broto/config'
+import { type Config, cadastroAberto, VERSAO, VERSAO_MINIMA_APP } from '@broto/config'
 import type { Banco } from '@broto/db'
 import {
   Apps,
@@ -13,6 +13,7 @@ import {
   descreve,
   desfaz,
   ErroDecisao,
+  escopoDoMotor,
   type GanchosGestao,
   Motor,
   nomeDeHabilidade,
@@ -44,6 +45,7 @@ import {
   criaCiclo,
   custo,
   DELEGACAO_ABERTA,
+  DESFAZER_ESCOPO_MS,
   deMarkdown,
   deSkillMd,
   descreveErro,
@@ -77,6 +79,7 @@ import {
   podeAprovar,
   podeFalar,
   podeNoCanal,
+  podeReduzir,
   type RespostaSaude,
   redige,
   type Setor,
@@ -637,6 +640,7 @@ export function criaApp(d: Dependencias) {
       ok: true,
       app: 'broto.chat',
       versao: VERSAO,
+      versaoMinimaApp: VERSAO_MINIMA_APP,
       publico: cfg.PUBLIC_URL,
       maquina: { so: process.platform, arquitetura: process.arch },
     }),
@@ -2259,6 +2263,101 @@ export function criaApp(d: Dependencias) {
   w.get('/conversas/:id', (c) => {
     const conv = conversaVisivel(c, c.req.param('id'))
     return c.json({ conversa: conv, participantes: db.participantes(conv.id) })
+  })
+
+  // ---- escopo visível da Conversa (#294): só reduz aqui; ampliar passa pelo cartão (#166)
+
+  /** O agente precisa ser deste workspace e estar nesta conversa. */
+  const agenteDaConversa = (conv: Conversa, agenteId: Id): Agente => {
+    const a = db.agente(agenteId)
+    const esta =
+      conv.agenteId === agenteId ||
+      db.participantes(conv.id).some((x) => x.tipo === 'agente' && x.id === agenteId)
+    if (!a || a.workspaceId !== conv.workspaceId || !esta)
+      throw new ErroPedido(404, 'Agente não está nesta conversa.')
+    return a
+  }
+  const escopoAgora = (conv: Conversa, a: Agente) => {
+    const ws = db.workspace(conv.workspaceId) as Workspace
+    return escopoDoMotor(a, ws.ajustes.principalId ?? null, db.reducoesConversa(conv.id, a.id))
+  }
+
+  w.get('/conversas/:id/escopo', (c) => {
+    const conv = conversaVisivel(c, c.req.param('id'))
+    const so = c.req.query('agente')
+    const ids = so
+      ? [so]
+      : [
+          ...new Set([
+            ...(conv.agenteId ? [conv.agenteId] : []),
+            ...db
+              .participantes(conv.id)
+              .filter((x) => x.tipo === 'agente')
+              .map((x) => x.id),
+          ]),
+        ]
+    return c.json(
+      ids.map((id) => {
+        const a = agenteDaConversa(conv, id)
+        return { agenteId: a.id, escopo: escopoAgora(conv, a) }
+      }),
+    )
+  })
+
+  w.post('/conversas/:id/escopo/reduzir', async (c) => {
+    const conv = conversaVisivel(c, c.req.param('id'))
+    const b = await corpo(
+      c,
+      z.object({
+        agenteId: z.string().min(1).max(80),
+        grupo: z.string().min(1).max(40),
+        acesso: z.enum(['nenhum', 'ler', 'escrever']),
+      }),
+    )
+    exigeNoCanal(c, conv, 'gerenciar')
+    const a = agenteDaConversa(conv, b.agenteId)
+    const antes = escopoAgora(conv, a)
+    if (antes.restrito) throw new ErroPedido(409, 'Não deu para ler o escopo desta conversa. Tente de novo.')
+    const item = [...antes.pode, ...antes.naoPode].find((x) => x.grupo === b.grupo)
+    if (!item) throw new ErroPedido(400, 'Grupo de ferramentas desconhecido.')
+    if (!podeReduzir(item.acesso, b.acesso))
+      throw new ErroPedido(400, 'Aqui só dá para reduzir. Para ampliar, peça aprovação.')
+    const p = c.get('pessoa')
+    db.reduzConversa(conv.id, a.id, b.grupo, b.acesso, p.id)
+    db.registra({
+      workspaceId: conv.workspaceId,
+      tipo: 'conversa.escopo.reduzido',
+      atorTipo: 'pessoa',
+      atorId: p.id,
+      resumo: `Reduziu ${item.nome} de ${a.nome} nesta conversa`,
+      dados: { conversaId: conv.id, agenteId: a.id, grupo: b.grupo, de: item.acesso, para: b.acesso },
+    })
+    avisa(conv.workspaceId, { tipo: 'escopo', conversaId: conv.id, agenteId: a.id })
+    return c.json({ escopo: escopoAgora(conv, a), desfazerAte: Date.now() + DESFAZER_ESCOPO_MS })
+  })
+
+  w.post('/conversas/:id/escopo/desfazer', async (c) => {
+    const conv = conversaVisivel(c, c.req.param('id'))
+    const b = await corpo(
+      c,
+      z.object({ agenteId: z.string().min(1).max(80), grupo: z.string().min(1).max(40) }),
+    )
+    const a = agenteDaConversa(conv, b.agenteId)
+    const r = db.reducaoConversa(conv.id, a.id, b.grupo)
+    const p = c.get('pessoa')
+    if (!r || r.pessoaId !== p.id || Date.now() - r.criadoEm > DESFAZER_ESCOPO_MS)
+      throw new ErroPedido(409, 'Não dá mais para desfazer esta redução.')
+    db.voltaReducaoConversa(conv.id, a.id, b.grupo)
+    db.registra({
+      workspaceId: conv.workspaceId,
+      tipo: 'conversa.escopo.desfeito',
+      atorTipo: 'pessoa',
+      atorId: p.id,
+      resumo: `Desfez a redução de ${a.nome} nesta conversa`,
+      dados: { conversaId: conv.id, agenteId: a.id, grupo: b.grupo, voltouPara: r.anterior },
+    })
+    avisa(conv.workspaceId, { tipo: 'escopo', conversaId: conv.id, agenteId: a.id })
+    return c.json({ escopo: escopoAgora(conv, a) })
   })
 
   w.patch('/conversas/:id', async (c) => {

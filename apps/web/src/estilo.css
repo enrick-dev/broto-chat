@@ -2056,6 +2056,73 @@ kbd {
   background: var(--ia);
 }
 
+/* barra de uso contra um teto (ui/BarraUso): cor pelo papel, estado também em texto */
+.barra-uso-caixa {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+.barra-uso-rotulo {
+  color: var(--texto-suave);
+}
+.barra-uso-texto {
+  color: var(--texto);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.barra-uso-texto strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.barra-uso-aviso {
+  font-weight: 600;
+}
+.barra-uso-trilho {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--texto) 12%, transparent);
+  overflow: hidden;
+}
+.barra-uso-preenche {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pronto);
+  transition: width 0.3s ease;
+}
+.nivel-perto .barra-uso-preenche {
+  background: var(--atencao);
+}
+.nivel-no-teto .barra-uso-preenche {
+  background: var(--risco);
+}
+.nivel-erro .barra-uso-texto {
+  white-space: normal;
+  overflow: visible;
+}
+.barra-uso-tentar {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--texto);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.barra-uso-tentar:focus-visible {
+  border-radius: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .barra-uso-preenche {
+    transition: none;
+  }
+}
+
 /* ---- telas estreitas: um layout de celular, não um desktop espremido */
 
 /* ---- galeria de agentes: mascotes grandes, um palco por agente */
@@ -2840,7 +2907,8 @@ kbd {
   .perfil-topo {
     flex-wrap: wrap;
   }
-  .entrar-marca broto-pet {
+  /* esconde a moldura do Broto, não só o desenho: senão sobra um vão de 210px no topo */
+  .entrar-marca > .broto {
     display: none;
   }
   .cabecalho p {
@@ -4704,6 +4772,80 @@ kbd {
     transition: none;
     transform: scaleX(0.5);
   }
+}
+
+/* Saúde do servidor: cartão e linha de estado (#482). Só desktop. */
+.saude-cartao {
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-cartao);
+  min-width: 0;
+}
+.saude-cabeca {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--linha);
+}
+.saude-cartao-titulo {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--texto);
+}
+.saude-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.saude-linha {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  min-height: 52px;
+}
+.saude-linha + .saude-linha {
+  border-top: 1px solid var(--linha);
+}
+.saude-estado {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.saude-linha.saude-ok .saude-estado {
+  color: var(--pronto);
+}
+.saude-linha.saude-atencao .saude-estado {
+  color: var(--risco);
+}
+.saude-linha.saude-problema .saude-estado {
+  color: var(--erro);
+}
+.saude-texto {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.saude-titulo {
+  font-size: 14px;
+  color: var(--texto);
+}
+.saude-detalhe {
+  font-size: 13px;
+  color: var(--texto-suave);
+  overflow-wrap: anywhere;
+}
+.saude-linha .botao {
+  flex: none;
 }
 
 /* ---- entrar: painel do servidor e da máquina */

@@ -12,6 +12,11 @@ export const BUSCAR_FERRAMENTAS = 'buscar_ferramentas'
 /** Padrão: acima de 60 ferramentas, as dos conectores ficam adiadas. 0 desliga o adiamento. */
 export const LIMITE_PADRAO = 60
 
+/** Consulta mais longa que isso é cortada (o mesmo teto da busca BM25 da própria API). */
+export const MAX_CONSULTA = 500
+/** Termos distintos que contam numa consulta; o resto é ignorado. */
+export const MAX_TERMOS = 20
+
 interface Item {
   nome: string
   grupo: string
@@ -73,7 +78,8 @@ function textoDosParametros(p: Record<string, unknown>): string {
  * é pequeno (centenas) e muda a cada execução.
  */
 export function busca<T extends Item>(consulta: string, catalogo: T[], max = 5): T[] {
-  const termos = [...new Set(palavras(consulta))]
+  // o custo cresce com termos × ferramentas × vocabulário: a consulta tem teto de tamanho e de termos
+  const termos = [...new Set(palavras(consulta.slice(0, MAX_CONSULTA)))].slice(0, MAX_TERMOS)
   if (!termos.length || !catalogo.length) return []
   const docs = catalogo.map((f) => {
     const nome = palavras(f.nome)
@@ -136,6 +142,30 @@ export function liberadasDe(historico: Turno[]): Set<string> {
       for (const r of t.resultados)
         if (r.nome === BUSCAR_FERRAMENTAS) for (const n of r.referencias ?? []) s.add(n)
   return s
+}
+
+/**
+ * Tira do histórico as referências a ferramentas que saíram da lista (um conector desligado entre
+ * a busca e a retomada, por exemplo). A API recusa um tool_reference sem definição na lista; o
+ * texto do resultado fica, para o modelo saber o que tinha achado. Não muda o histórico recebido.
+ */
+export function semReferenciasOrfas(historico: Turno[], nomes: Set<string>): Turno[] {
+  let mudou = false
+  const saida = historico.map((t) => {
+    if (t.papel !== 'ferramenta' || !t.resultados.some((r) => r.referencias?.some((n) => !nomes.has(n))))
+      return t
+    mudou = true
+    return {
+      ...t,
+      resultados: t.resultados.map((r) => {
+        if (!r.referencias?.some((n) => !nomes.has(n))) return r
+        const { referencias, ...resto } = r
+        const ficam = referencias.filter((n) => nomes.has(n))
+        return ficam.length ? { ...resto, referencias: ficam } : resto
+      }),
+    }
+  })
+  return mudou ? saida : historico
 }
 
 /** Tamanho, em caracteres, da lista de ferramentas como vai ao provedor. */
