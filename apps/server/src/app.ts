@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { type Config, cadastroAberto, VERSAO, VERSAO_MINIMA_APP } from '@broto/config'
+import { type Config, cadastroAberto, conexoesStdio, VERSAO, VERSAO_MINIMA_APP } from '@broto/config'
 import type { Banco } from '@broto/db'
 import {
   Apps,
@@ -21,6 +21,7 @@ import {
   pastaDoAgente,
   permissaoParaDesfazer,
   proxima,
+  STDIO_DESLIGADO,
   segredosDaConexao,
   slugLivre,
   testaCapacidade,
@@ -126,7 +127,7 @@ import {
   type VisaoDoAviso,
 } from './avisoVisivel'
 import type { Cifra } from './cifra'
-import { criaEnviador } from './email'
+import { criaEnviador, type Enviador } from './email'
 import { recusaEnderecoLocal } from './enderecoLocal'
 import {
   Bilhetes,
@@ -151,6 +152,7 @@ import {
   RegistroErros,
   tokenMetricasCerto,
 } from './observabilidade'
+import { PedidosDeSenha, rotasSenha } from './recuperaSenha'
 import { rotasSso, SEGREDO_SSO, workspacesDoDominio } from './rotasSso'
 import {
   type EstadoVersao,
@@ -188,6 +190,8 @@ export interface Dependencias {
   buscaLocal?: typeof fetch
   /** troca o fetch do GitHub App (testes) */
   buscaGithub?: typeof fetch
+  /** troca o envio de e-mail (testes) */
+  enviador?: Enviador
 }
 
 const hashDe = (x: string) => createHash('sha256').update(x).digest()
@@ -417,6 +421,7 @@ export function criaApp(d: Dependencias) {
     new Apps({
       db,
       publicUrl: cfg.PUBLIC_URL,
+      stdio: conexoesStdio(cfg),
       avisa: (ws, a) => central.avisa(ws, a),
       // MCP por HTTP não alcança a rede interna (#527): só o que o dono do servidor liberou e,
       // com o servidor só nesta máquina, o próprio localhost (servidor MCP local)
@@ -506,7 +511,7 @@ export function criaApp(d: Dependencias) {
       comandos: { segundos: cfg.COMANDO_TIMEOUT_S, maxSaidaKb: cfg.COMANDO_MAX_SAIDA_KB },
       enderecoPonte: () => cfg.ENDERECO_INTERNO ?? `http://localhost:${cfg.PORT}`,
     })
-  const enviador = criaEnviador(cfg.SMTP_URL, cfg.SMTP_DE)
+  const enviador = d.enviador ?? criaEnviador(cfg.SMTP_URL, cfg.SMTP_DE)
   ganchosGestao.convidou = (cv, ws, quem) => {
     if (!enviador) return
     const nome = (quem && db.pessoa(quem)?.nome) || 'Alguém'
@@ -591,9 +596,36 @@ export function criaApp(d: Dependencias) {
     for (const m of db.quemQuerAviso(wsId, tipo)) {
       if (so && m.id !== so) continue
       if (para && !para.includes(m.id)) continue
+      // a mesma regra das rotas e do /eventos (#698); na dúvida, não manda
+      let pode = false
+      try {
+        pode = emailVisivel(ws, m.id, a)
+      } catch {}
+      if (!pode) continue
       if (emSilencio(db.preferencias(wsId, m.id), ws.ajustes.fuso)) continue
       enviador({ para: m.email, assunto, texto }).catch((e) => log.error('e-mail', { erro: descreveErro(e) }))
     }
+  }
+  /**
+   * O e-mail deste aviso pode ir para esta pessoa (#698)? Falha só para quem vê o agente e, se a
+   * execução é de uma conversa, participa dela ou decide os pedidos do agente; entrega pela regra
+   * da Biblioteca. Pedido de ok e menção já têm destino certo.
+   */
+  const emailVisivel = (ws: Workspace, pessoaId: Id, a: Aviso) => {
+    if (a.tipo === 'execucao') {
+      if (!visaoDe(ws, pessoaId).ve(a.execucao.agenteId)) return false
+      return leitorDe(ws, pessoaId, permissoesDe(contextoDe(ws, pessoaId))).trabalho(a.execucao)
+    }
+    if (a.tipo === 'entrega') {
+      const l = leitorDe(ws, pessoaId, permissoesDe(contextoDe(ws, pessoaId)))
+      return entregaVisivel(
+        a.entrega,
+        { ve: visaoDe(ws, pessoaId).ve, decide: l.decide },
+        l.participa,
+        conversaDaExecucao,
+      )
+    }
+    return true
   }
   const avisa = (ws: Id, a: Aviso) => {
     central.avisa(ws, a)
@@ -892,6 +924,19 @@ export function criaApp(d: Dependencias) {
 
   rotasSso({ app, db, cifra, publico: cfg.PUBLIC_URL, seguro, avisa: (ws, a) => avisa(ws, a) })
   rotasScim({ app, db, publico: cfg.PUBLIC_URL, avisa: (ws, a) => avisa(ws, a) })
+  // esqueci a senha (#710): link por e-mail, de uso único, que vence em 30 min
+  const pedidosDeSenha = new PedidosDeSenha()
+  rotasSenha({
+    app,
+    db,
+    enviador,
+    publico: cfg.PUBLIC_URL,
+    pedidos: pedidosDeSenha,
+    ip: ipDe,
+    tentativas: cfg.LIMITE_TENTATIVAS,
+    janelaMs,
+    erro: (texto, dados) => log.error(texto, dados),
+  })
 
   /** A pessoa do pedido, ou 401. */
   const eu = (c: Parameters<typeof pessoaDoPedido>[0]) => {
@@ -970,6 +1015,8 @@ export function criaApp(d: Dependencias) {
     const recusa = await confereDeNovo(c, p, b.atual, 'A senha atual não confere.', b.codigo ?? '')
     if (recusa) return recusa
     db.atualizaPessoa(p.id, { senhaHash: await hashSenha(b.nova) })
+    // um link de "esqueci a senha" pedido antes não vale mais (#710)
+    pedidosDeSenha.esquece(p.id)
     // quem tinha a senha antiga em outro navegador sai
     db.fechaOutrasSessoes(p.id, hashDaSessao(c))
     // tokens pessoais ficam (scripts seguem rodando), a não ser que a pessoa peça; a tela avisa
@@ -1268,7 +1315,11 @@ export function criaApp(d: Dependencias) {
   }
   const leitor = (c: Context<{ Variables: Vars }>) =>
     leitorDe(c.get('workspace'), c.get('pessoa').id, permissoes(c))
-  const conversaDaExecucao = (id: Id) => db.execucao(id)?.conversaId ?? null
+  /** undefined quando a execução foi apagada: a entrega fica só para quem decide (#675). */
+  const conversaDaExecucao = (id: Id) => {
+    const ex = db.execucao(id)
+    return ex ? (ex.conversaId ?? null) : undefined
+  }
   /** Entregas que esta pessoa vê: agente no escopo e, se vieram de uma conversa, a conversa dela (#675). */
   const entregasPara = (c: Context<{ Variables: Vars }>) => {
     const v = visao(c)
@@ -1331,20 +1382,18 @@ export function criaApp(d: Dependencias) {
   const permissoes = (c: Context<{ Variables: Vars }>) => permissoesDe(contexto(c))
 
   /** O que esta pessoa vê: escopo, setores e agentes (os da conversa dela sempre entram). */
-  const visao = (c: Context<{ Variables: Vars }>) => {
-    const ws = c.get('workspace')
-    const p = c.get('pessoa')
-    const m = db.membro(ws.id, p.id)
+  const visaoDe = (ws: Workspace, pessoaId: Id) => {
+    const m = db.membro(ws.id, pessoaId)
     const q = {
-      pessoaId: p.id,
+      pessoaId,
       escopo: m?.escopo ?? null,
       setores: m?.setores ?? [],
-      permissoes: permissoes(c),
+      permissoes: permissoesDe(contextoDe(ws, pessoaId)),
     }
     const escopo = escopoDe(q, ws.ajustes.visibilidade)
     const setores = db.setores(ws.id)
     if (escopo === 'tudo') return { escopo, setores, agentes: db.agentes(ws.id), ve: (_id: Id) => true }
-    const nasConversas = db.agentesDasConversasDe(ws.id, p.id)
+    const nasConversas = db.agentesDasConversasDe(ws.id, pessoaId)
     const agentes = agentesVisiveis(q, ws.ajustes.visibilidade, db.agentes(ws.id), setores, {
       principalId: ws.ajustes.principalId,
       nasConversas,
@@ -1357,6 +1406,7 @@ export function criaApp(d: Dependencias) {
       ve: (id: Id) => ids.has(id),
     }
   }
+  const visao = (c: Context<{ Variables: Vars }>) => visaoDe(c.get('workspace'), c.get('pessoa').id)
   /**
    * Corta uma lista pelo escopo da pessoa: fica o que é de um agente que ela vê, ou de nenhum
    * agente (uma tarefa só de pessoas, uma habilidade do time todo).
@@ -1923,7 +1973,8 @@ export function criaApp(d: Dependencias) {
           .filter((e) => !e.conversaId || minhas.has(e.conversaId)),
         (e) => e.agenteId,
       ),
-      entregas: doEscopo(c, db.entregas(ws.id, 40), (e) => e.agenteId),
+      // entrega de conversa alheia não entra, a mesma regra da Biblioteca (#675)
+      entregas: db.entregas(ws.id, 40).filter(entregasPara(c)),
       tarefas: doEscopo(c, db.tarefas(ws.id), (t) => t.agenteId),
       paginas: notasDoEscopo(c, db.paginas(ws.id)),
       propostas: propostasDe(ws, p.id),
@@ -2283,6 +2334,15 @@ export function criaApp(d: Dependencias) {
 
   // ---- conversas e mensagens
 
+  /** Nome de canal como o broto guarda: sem #, minúsculo e com hífen no lugar de espaço. */
+  const nomeDeCanal = (s: string) => s.replace(/^#+/, '').trim().toLowerCase().replace(/\s+/g, '-')
+  /** Recusa um nome que já é de outro canal do workspace (#703). */
+  const exigeNomeLivre = (workspaceId: Id, nome: string, outroQue?: Id) => {
+    const alvo = nomeDeCanal(nome)
+    if (db.canais(workspaceId).some((x) => x.id !== outroQue && nomeDeCanal(x.nome) === alvo))
+      throw new ErroPedido(409, `Já existe um #${alvo}.`)
+  }
+
   w.post('/conversas', async (c) => {
     const ws = c.get('workspace')
     exige(c, 'canais.criar')
@@ -2294,11 +2354,13 @@ export function criaApp(d: Dependencias) {
           .trim()
           .min(1)
           .max(60)
-          .transform((s) => s.replace(/^#/, '').toLowerCase().replace(/\s+/g, '-')),
+          .transform(nomeDeCanal)
+          .refine((s) => s.length > 0, 'Dê um nome ao canal.'),
         descricao: z.string().max(300).default(''),
         agentes: z.array(z.string()).default([]),
       }),
     )
+    exigeNomeLivre(ws.id, b.nome)
     const todos = db.membros(ws.id).map((m) => ({ tipo: 'pessoa' as const, id: m.id }))
     const agentes = b.agentes
       .filter((id) => db.agente(id)?.workspaceId === ws.id)
@@ -2490,6 +2552,7 @@ export function criaApp(d: Dependencias) {
       }),
     )
     exigeNoCanal(c, conv, 'gerenciar')
+    if (b.nome && conv.tipo === 'canal') exigeNomeLivre(conv.workspaceId, b.nome, conv.id)
     if ((b.arquivada !== undefined || b.respostas) && conv.tipo !== 'canal')
       throw new ErroPedido(400, 'Só canais podem ser arquivados ou ter modo de resposta.')
     if (b.respostas) {
@@ -3037,7 +3100,9 @@ export function criaApp(d: Dependencias) {
   /** Arquiva de uma vez as tarefas feitas. */
   w.post('/tarefas/arquivar-feitas', (c) => {
     const ws = c.get('workspace')
-    for (const t of db.tarefas(ws.id).filter((x) => x.estado === 'feita' && !x.arquivada)) {
+    // só as do escopo da pessoa, como a lista de tarefas (#700)
+    const feitas = db.tarefas(ws.id).filter((x) => x.estado === 'feita' && !x.arquivada)
+    for (const t of doEscopo(c, feitas, (x) => x.agenteId)) {
       const x = db.atualizaTarefa(t.id, { arquivada: true })
       if (x) avisa(ws.id, { tipo: 'tarefa', tarefa: x })
     }
@@ -4396,6 +4461,12 @@ export function criaApp(d: Dependencias) {
 
   w.get('/conexoes', (c) => c.json(db.conexoes(c.get('workspace').id)))
 
+  /** Catálogo que este servidor aceita: sem comando local, os apps stdio ficam de fora (#691). */
+  w.get('/catalogo-apps', (c) => {
+    const stdio = conexoesStdio(cfg)
+    return c.json({ stdio, apps: CATALOGO_APPS.filter((x) => stdio || x.transporte !== 'stdio') })
+  })
+
   const guardaCredenciais = async (
     conexao: Conexao,
     b: { token?: string | undefined; clienteId?: string | undefined; clienteSegredo?: string | undefined },
@@ -4446,6 +4517,11 @@ export function criaApp(d: Dependencias) {
     )
   }
 
+  /** Comando local roda no processo do servidor: só quando o servidor deixa (#691, ADR 0044). */
+  const exigeStdio = () => {
+    if (!conexoesStdio(cfg)) throw new ErroPedido(400, STDIO_DESLIGADO)
+  }
+
   /** Liga a conexão: OAuth devolve o endereço de entrada; o resto testa e lista as ferramentas. */
   const liga = async (conexao: Conexao) => {
     if (conexao.autenticacao === 'oauth') {
@@ -4487,6 +4563,7 @@ export function criaApp(d: Dependencias) {
     const transporte = b.transporte ?? modelo?.transporte ?? 'http'
     const url = b.url ?? modelo?.url
     if (!url) throw new ErroPedido(400, 'Informe o endereço do servidor ou o comando.')
+    if (transporte === 'stdio') exigeStdio()
     if (transporte === 'http') exigeHttps(url)
     const autenticacao = b.autenticacao ?? modelo?.autenticacao ?? 'nenhuma'
     if (autenticacao === 'token' && !b.token) throw new ErroPedido(400, 'Cole o token deste app.')
@@ -4519,7 +4596,14 @@ export function criaApp(d: Dependencias) {
       atorTipo: 'pessoa',
       atorId: c.get('pessoa').id,
       resumo: `Adicionou a conexão ${nome}`,
-      dados: { conexaoId: conexao.id, app: b.app },
+      // o destino fica na trilha (o comando, numa stdio), sem segredo
+      dados: {
+        conexaoId: conexao.id,
+        app: b.app,
+        transporte,
+        url: urlSemSegredo(conexao.url),
+        args: argsSemSegredo(conexao.args),
+      },
     })
     avisa(ws.id, { tipo: 'conexao', conexao })
     return c.json(await liga(conexao), 201)
@@ -4542,6 +4626,7 @@ export function criaApp(d: Dependencias) {
       }),
     )
     if (b.url && conexao.transporte === 'http') exigeHttps(b.url)
+    if (conexao.transporte === 'stdio' && (b.url !== undefined || b.args !== undefined)) exigeStdio()
     const destinoNovo = mudaDestino(conexao, b.url, b.args)
     if (destinoNovo) {
       // nada do que foi colado para o destino antigo segue para o novo
@@ -5403,7 +5488,7 @@ export function criaApp(d: Dependencias) {
       }
   }
 
-  return { app, motor, central, apps, maquinas, religaMaquinas, githubApp }
+  return { app, motor, central, apps, maquinas, religaMaquinas, githubApp, avisa }
 }
 
 function tipoDe(caminho: string) {

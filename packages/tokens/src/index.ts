@@ -43,7 +43,7 @@ export const claro = {
   sobrePrincipal: '#ffffff',
   acento: '#1f6fe5',
   sobreAcento: '#ffffff',
-  atencao: '#9a6700',
+  atencao: '#906000',
   aoVivo: '#1f6fe5',
   pronto: '#1d7a50',
   risco: '#b5560f',
@@ -54,6 +54,57 @@ export const claro = {
 
 /** cor do mascote e do logo, igual nos dois temas */
 export const broto = '#f2c94c'
+
+/**
+ * Cor do nome de cada agente na conversa, por cor do Broto. No escuro é a própria cor do Broto;
+ * no claro é um tom mais escuro da mesma cor, que passa 4,5:1 em todos os fundos.
+ */
+export const coresDeNome = {
+  escuro: {
+    ouro: '#f2c94c',
+    orange: '#ff8a3d',
+    rose: '#ff6fa8',
+    violet: '#9b7bff',
+    bleu: '#4a95ff',
+    turquoise: '#2ec4b6',
+    vert: '#34c77b',
+    ambre: '#ffb547',
+  },
+  claro: {
+    ouro: '#826409',
+    orange: '#b24700',
+    rose: '#d00052',
+    violet: '#6f40ff',
+    bleu: '#0060e8',
+    turquoise: '#1c766d',
+    vert: '#1f784a',
+    ambre: '#995b00',
+  },
+} as const
+
+/** Cor saturada do Broto: só o pet (mascote). Mesmas chaves de `coresDoBroto`. */
+export const corBroto = {
+  ouro: '#f2c94c',
+  orange: '#ff8a3d',
+  rose: '#ff6fa8',
+  violet: '#9b7bff',
+  bleu: '#4a95ff',
+  turquoise: '#2ec4b6',
+  vert: '#34c77b',
+  ambre: '#ffb547',
+} as const
+
+/** Cor suave do agente: avatar, cartão, ponto e chip de setor/cargo. Mesmas chaves de `coresDoBroto`. */
+export const corAgente: Readonly<Record<string, string>> = {
+  ouro: '#f2c94c',
+  orange: '#f0894b',
+  rose: '#ee7fa6',
+  violet: '#9d80f0',
+  bleu: '#68a6ef',
+  turquoise: '#4cc9bd',
+  vert: '#68c48b',
+  ambre: '#e2a64a',
+}
 
 /** cores do Broto que um agente pode ter (nomes do motor do mascote) */
 export const coresDoBroto = [

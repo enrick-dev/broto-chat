@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { claro, escuro, variavel } from './index'
+import { claro, corAgente, corBroto, coresDeNome, coresDoBroto, escuro, variavel } from './index'
 
 const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8')
 
@@ -94,3 +94,25 @@ for (const [tema, cores] of [
     expect(contraste(cores.textoSuave, cores.textoFraco)).toBeGreaterThanOrEqual(1.3)
   })
 }
+
+test('o CSS tem as cores de nome dos dois temas', () => {
+  for (const cores of Object.values(coresDeNome))
+    for (const [cor, hex] of Object.entries(cores)) expect(css).toContain(`--nome-${cor}: ${hex};`)
+})
+
+test('as cores de nome cobrem as mesmas cores nos dois temas', () => {
+  expect(Object.keys(coresDeNome.claro).sort()).toEqual(Object.keys(coresDeNome.escuro).sort())
+})
+
+// No claro, o nome do agente e o texto de atenção são texto de leitura: 4,5:1 em todos os fundos.
+test('no tema claro, nomes de agente e texto de atenção passam 4,5:1 em todos os fundos', () => {
+  const ruins = [...Object.entries(coresDeNome.claro), ['atencao', claro.atencao] as const].flatMap(
+    ([cor, hex]) => fundos.filter((f) => contraste(hex, claro[f]) < 4.5).map((f) => `${cor}/${f}`),
+  )
+  expect(ruins).toEqual([])
+})
+
+test('corBroto e corAgente têm as mesmas chaves de coresDoBroto', () => {
+  expect(Object.keys(corBroto).sort()).toEqual([...coresDoBroto].sort())
+  expect(Object.keys(corAgente).sort()).toEqual([...coresDoBroto].sort())
+})

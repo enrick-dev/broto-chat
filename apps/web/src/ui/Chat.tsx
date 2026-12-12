@@ -1,10 +1,11 @@
 import type { Agente, Aprovacao, Execucao, Mensagem as Msg, Parte, Passo } from '@broto/tipos'
+import { corBroto } from '@broto/tokens'
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { api, erroDaDecisao } from '../api'
 import { recarrega, useEstado } from '../store'
 import { aprovo, cuidaDe } from '../telas/equipe/comum'
 import { BotaoAprovar, type ComoAprovou } from './BotaoAprovar'
-import { acorda, Broto, COR_HEX, reage } from './Broto'
+import { acorda, Broto, reage } from './Broto'
 import { hora, iniciais } from './base'
 import { CartaoAprovacao, lembraPendente } from './CartaoAprovacao'
 import { CartaoDelegacao } from './Delegacao'
@@ -201,7 +202,7 @@ export function Bolha({
   const nome = nomeDoAutor(m, painel.agentes, painel.membros)
   const primeiro = conta?.pessoa?.nome.split(' ')[0]?.toLowerCase()
   const mostraAutor = canal && !minha && !agrupada
-  const corNome = agente ? COR_HEX[agente.cor] : undefined
+  const corNome = agente && agente.cor in corBroto ? `var(--nome-${agente.cor})` : undefined
 
   const passos = m.partes.filter((p) => p.tipo === 'passos')
   const dentro: ReactNode[] = []

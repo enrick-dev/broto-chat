@@ -12,6 +12,7 @@ import { entregasNovas, Inicio, naoVistos, pedeVoce } from './telas/Caixa'
 import { Conversa } from './telas/Conversa'
 import { Equipe } from './telas/Equipe'
 import { NovoAgente } from './telas/NovoAgente'
+import { rascunhos } from './telas/rascunhoNoAparelho'
 import { Trabalho } from './telas/Trabalho'
 import { Broto } from './ui/Broto'
 import { iniciais } from './ui/base'
@@ -574,6 +575,8 @@ function MenuConta({
           'Sair',
           async () => {
             await api.sair()
+            // os rascunhos desta conta somem deste aparelho
+            rascunhos.apagaDaConta(conta.pessoa?.id ?? '')
             fechaWorkspace()
             muda(() => ({ conta: { pessoa: null } }))
             vai('/', true)

@@ -1,5 +1,5 @@
 export { descreve, interpreta, proxima, valida } from '@broto/tipos/cron'
-export { Apps, type Cofre, type OpcoesApps, segredosDaConexao } from './apps'
+export { Apps, type Cofre, type OpcoesApps, STDIO_DESLIGADO, segredosDaConexao } from './apps'
 export * from './barra'
 export { acessoNoMotor, aplicaReducoes, escopoDoMotor } from './escopo'
 export {
@@ -26,6 +26,14 @@ export {
   permissoesDaPessoa,
   resumoMudanca,
 } from './gestao'
+export {
+  ErroHabilidade,
+  type FerramentaDaHabilidade,
+  type HabilidadeDaExecucao,
+  habilidadeDaExecucao,
+  instrucaoDaExecucao,
+  MAX_PASSOS_HABILIDADE,
+} from './habilidadeDaExecucao'
 export type { Chamada, Pedido, Provedor, Resposta, Turno } from './historico'
 export {
   type Achado,

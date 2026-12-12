@@ -48,3 +48,5 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0041](0041-ferramentas-de-conectores-sob-demanda.md) | Ferramentas de conectores sob demanda: busca nossa, defer_loading no Anthropic e acesso igual |
 | [0042](0042-instalador-escuta-so-local-por-padrao.md) | Instalador escuta só em 127.0.0.1 por padrão, --inseguro e túnel SSH |
 | [0043](0043-assinatura-developer-id-e-notarizacao-do-mac.md) | App de Mac: Developer ID, notarização e conferência da assinatura na atualização (proposto, espera a conta da Apple) |
+| [0044](0044-conexoes-por-comando-so-neste-computador.md) | Conexões por comando local (stdio) só quando o servidor é deste computador, ou com `CONEXOES_STDIO` |
+| [0047](0047-confianca-em-ferramentas-de-apps-mcp.md) | Confiança em ferramentas de apps MCP: anotações não decidem e a definição fica presa por impressão (proposto) |

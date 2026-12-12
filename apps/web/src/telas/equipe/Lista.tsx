@@ -1,11 +1,11 @@
 import { type Agente, PROVEDORES } from '@broto/tipos'
+import { corAgente } from '@broto/tokens'
 import { useEffect, useMemo, useState } from 'react'
 import { api, type MapaEquipe, type Membro, type UsoEquipe } from '../../api'
 import { vai } from '../../rota'
 import { ouveAvisos, useEstado } from '../../store'
 import { avisa, avisaErro } from '../../ui/Avisos'
 import { Broto } from '../../ui/Broto'
-import { COR_HEX } from '../../ui/base'
 import { Escolha } from '../../ui/Escolha'
 import { AvatarPessoa, dinheiro, MarcaSetor, NOME_CARGO } from '../../ui/Gente'
 import { Icone } from '../../ui/Icone'
@@ -719,7 +719,7 @@ function ListaPessoas() {
                 {m.cargos.map((id) => {
                   const c = painel.cargosTime.find((x) => x.id === id)
                   return c ? (
-                    <span key={id} className="chip-cargo" style={{ '--cor-chip': COR_HEX[c.cor] } as never}>
+                    <span key={id} className="chip-cargo" style={{ '--cor-chip': corAgente[c.cor] } as never}>
                       <MarcaSetor setor={c} tamanho={7} /> {c.nome}
                     </span>
                   ) : null

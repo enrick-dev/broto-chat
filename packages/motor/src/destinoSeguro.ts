@@ -127,12 +127,70 @@ export const resolverDoSistema: Resolver = async (host) => {
   return (await lookup(host, { all: true, verbatim: true })).map((r) => r.address)
 }
 
+/**
+ * Pedido que vai direto ao IP já conferido (contra DNS rebinding, #527): a URL leva o IP,
+ * o Host leva o nome e, em https, o certificado é conferido contra o nome (tls.servername,
+ * Bun 1.4.1 em diante). Sem IP (exceção do workspace), o pedido segue como veio.
+ */
+export function pedidoFixado(
+  url: string,
+  init: RequestInit,
+  ip?: string,
+): { url: string; init: RequestInit } {
+  if (!ip) return { url, init }
+  const u = new URL(url)
+  const nome = u.hostname.replace(/^\[|\]$/g, '')
+  if (isIP(nome)) return { url, init }
+  const host = u.host
+  u.hostname = isIP(ip) === 6 ? `[${ip}]` : ip
+  const headers = new Headers(init.headers)
+  headers.set('host', host)
+  const fixado: RequestInit & { tls?: { servername: string } } = { ...init, headers }
+  if (u.protocol === 'https:') fixado.tls = { servername: nome }
+  return { url: u.toString(), init: fixado }
+}
+
+const ERROS_DE_CONEXAO = new Set([
+  'ConnectionRefused',
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ConnectionTimeout',
+  'ETIMEDOUT',
+])
+
+/** IPv4 primeiro: máquina sem rota IPv6 não fica sem resposta. */
+function emOrdem(enderecos: string[]): string[] {
+  return [...enderecos.filter((e) => isIP(e) === 4), ...enderecos.filter((e) => isIP(e) !== 4)]
+}
+
+/**
+ * fetch padrão de buscaSegura: tenta cada IP conferido, na ordem, e só passa ao próximo
+ * quando a conexão nem abriu (nada foi enviado). Nunca resolve o nome de novo.
+ */
+export async function fetchFixado(url: string, init: RequestInit, enderecos: string[]): Promise<Response> {
+  const ips = emOrdem(enderecos)
+  if (ips.length === 0) return fetch(url, init)
+  let ultimo: unknown
+  for (const ip of ips) {
+    const p = pedidoFixado(url, init, ip)
+    try {
+      return await fetch(p.url, p.init)
+    } catch (e) {
+      const codigo = (e as { code?: string }).code ?? ''
+      if (!ERROS_DE_CONEXAO.has(codigo)) throw e
+      ultimo = e
+    }
+  }
+  throw ultimo
+}
+
 export interface OpcoesRede {
   resolver?: Resolver
   /** hosts (ou host:porta) da rede interna liberados de forma explícita */
   excecoes?: readonly string[]
-  /** troca o fetch (testes) */
-  fetch?: (url: string, init: RequestInit) => Promise<Response>
+  /** troca o fetch (testes); recebe os IPs conferidos, que o padrão usa para não resolver de novo */
+  fetch?: (url: string, init: RequestInit, enderecos: string[]) => Promise<Response>
   /** confere cada salto além do destino (lista de sites do agente) */
   confere?: (url: string) => void
   maxSaltos?: number
@@ -143,15 +201,15 @@ const REDIRECIONA = new Set([301, 302, 303, 307, 308])
 /**
  * fetch que confere o destino antes de cada salto (#527): segue o redirecionamento à mão e
  * recusa quem aponta para a rede interna. 301/302/303 viram GET sem corpo, como no navegador.
- * Limite conhecido: o fetch resolve o DNS de novo; um rebinding entre as duas resoluções
- * ainda passa (fixar o IP fica para quando o fetch do Bun aceitar um lookup próprio).
+ * O pedido vai ao IP conferido (fetchFixado), então um rebinding entre a conferência e a
+ * conexão não muda o destino.
  */
 export async function buscaSegura(
   url: string,
   init: RequestInit = {},
   o: OpcoesRede = {},
 ): Promise<Response> {
-  const busca = o.fetch ?? ((u: string, i: RequestInit) => fetch(u, i))
+  const busca = o.fetch ?? fetchFixado
   const resolver = o.resolver ?? resolverDoSistema
   let atual = url
   let pedido: RequestInit = { ...init, redirect: 'manual' }
@@ -159,7 +217,7 @@ export async function buscaSegura(
     o.confere?.(atual)
     const d = await conferirDestino(atual, resolver, o.excecoes)
     if (!d.ok) throw new Error(d.motivo)
-    const r = await busca(atual, pedido)
+    const r = await busca(atual, pedido, d.enderecos)
     const destino = r.headers.get('location')
     if (!REDIRECIONA.has(r.status) || !destino) return r
     if (salto >= (o.maxSaltos ?? 5)) throw new Error('Redirecionamentos demais.')
