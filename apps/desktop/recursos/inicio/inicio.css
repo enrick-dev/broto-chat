@@ -1,18 +1,22 @@
 /* Boas-vindas do app: um jardim à noite, com Brotos boiando, e um cartão no meio. */
+/* As cores vêm de packages/tokens (tokens.css, copiado no build). Aqui só o que é desta tela. */
 :root {
-  --moldura: #0e0e0e;
-  --superficie: #1b1b1a;
-  --elevada: #252524;
-  --linha: #30302e;
-  --texto: #f5f5f5;
-  --suave: #a3a3a0;
-  --fraco: #6b6b69;
-  --principal: #f2f2f2;
-  --sobre-principal: #141414;
-  --broto: #f2c94c;
-  --pronto: #34c77b;
-  --erro: #ff6b6b;
-  color-scheme: dark;
+  --ouro-ceu: 14%;
+  --verde-ceu: 12%;
+  --azul-ceu: 6%;
+  --grama: 7%;
+  --campo: var(--moldura);
+  --sombra-cartao: 0 30px 80px -20px rgba(0, 0, 0, 0.7);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-tema]) {
+    --ouro-ceu: 10%;
+    --verde-ceu: 8%;
+    --azul-ceu: 4%;
+    --grama: 6%;
+    --campo: var(--fundo);
+    --sombra-cartao: 0 30px 80px -24px rgba(0, 0, 0, 0.28);
+  }
 }
 * {
   box-sizing: border-box;
@@ -71,9 +75,21 @@ body::before {
   position: fixed;
   inset: 0;
   background:
-    radial-gradient(60vmax 40vmax at 18% -8%, rgba(242, 201, 76, 0.14), transparent 60%),
-    radial-gradient(70vmax 45vmax at 85% 112%, rgba(52, 199, 123, 0.12), transparent 62%),
-    radial-gradient(40vmax 30vmax at 50% 55%, rgba(74, 149, 255, 0.06), transparent 70%);
+    radial-gradient(
+      60vmax 40vmax at 18% -8%,
+      color-mix(in srgb, var(--atencao) var(--ouro-ceu), transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      70vmax 45vmax at 85% 112%,
+      color-mix(in srgb, var(--pronto) var(--verde-ceu), transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      40vmax 30vmax at 50% 55%,
+      color-mix(in srgb, var(--ao-vivo) var(--azul-ceu), transparent),
+      transparent 70%
+    );
   pointer-events: none;
 }
 /* um chão de grama em pontinhos, só embaixo */
@@ -82,7 +98,10 @@ body::after {
   position: fixed;
   inset: auto 0 0 0;
   height: 34vh;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1.4px);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--texto) var(--grama), transparent) 1px,
+    transparent 1.4px
+  );
   background-size: 14px 14px;
   -webkit-mask-image: linear-gradient(to top, #000, transparent);
   mask-image: linear-gradient(to top, #000, transparent);
@@ -131,7 +150,7 @@ body::after {
   margin: 0;
   font-size: 22px;
   letter-spacing: -0.01em;
-  color: var(--suave);
+  color: var(--texto-suave);
 }
 .marca strong {
   color: var(--texto);
@@ -149,13 +168,13 @@ main {
 }
 .cartao {
   width: min(460px, 100%);
-  background: color-mix(in srgb, var(--superficie) 94%, transparent);
+  background: color-mix(in srgb, var(--fundo) 94%, transparent);
   border: 1px solid var(--linha);
   border-radius: 20px;
   padding: 26px 26px 22px;
   box-shadow:
-    0 30px 80px -20px rgba(0, 0, 0, 0.7),
-    0 0 0 1px rgba(255, 255, 255, 0.02) inset;
+    var(--sombra-cartao),
+    0 0 0 1px color-mix(in srgb, var(--texto) 2%, transparent) inset;
   backdrop-filter: blur(18px);
   animation: entra 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
   user-select: text;
@@ -181,7 +200,7 @@ main {
 }
 .fio {
   width: 26px;
-  border-top: 2px dotted var(--fraco);
+  border-top: 2px dotted var(--texto-fraco);
 }
 .computador svg {
   width: 30px;
@@ -203,13 +222,13 @@ h2 {
   font-weight: 620;
 }
 .suave {
-  color: var(--suave);
+  color: var(--texto-suave);
   margin: 0 0 4px;
 }
 .sobretitulo {
   margin: 0 0 4px;
   font-size: 12px;
-  color: var(--fraco);
+  color: var(--texto-fraco);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -233,7 +252,7 @@ h2 {
   height: 8px;
   border-radius: 50%;
   background: var(--pronto);
-  box-shadow: 0 0 0 4px rgba(52, 199, 123, 0.18);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--pronto) 18%, transparent);
 }
 
 .opcoes {
@@ -259,8 +278,8 @@ h2 {
     transform 0.15s;
 }
 .opcao:hover {
-  background: #2d2d2b;
-  border-color: #3d3d3a;
+  background: color-mix(in srgb, var(--elevada) 88%, var(--texto));
+  border-color: var(--linha-campo);
 }
 .opcao:active {
   transform: scale(0.99);
@@ -278,7 +297,7 @@ h2 {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.05);
+  background: color-mix(in srgb, var(--texto) 5%, transparent);
 }
 .opcao .icone svg {
   width: 20px;
@@ -296,7 +315,7 @@ h2 {
   gap: 2px;
 }
 .op-texto small {
-  color: var(--suave);
+  color: var(--texto-suave);
   font-size: 12.5px;
 }
 .selo {
@@ -310,7 +329,7 @@ h2 {
   background: color-mix(in srgb, var(--broto) 14%, transparent);
 }
 .seta {
-  color: var(--fraco);
+  color: var(--texto-fraco);
   font-size: 20px;
 }
 
@@ -323,7 +342,7 @@ h2 {
   font-weight: 550;
 }
 .botao:hover {
-  background: #2f2f2d;
+  background: color-mix(in srgb, var(--elevada) 88%, var(--texto));
 }
 .botao.principal {
   background: var(--principal);
@@ -331,7 +350,7 @@ h2 {
   border-color: transparent;
 }
 .botao.principal:hover {
-  background: #fff;
+  background: color-mix(in srgb, var(--principal) 88%, var(--sobre-principal));
 }
 .botao:disabled {
   opacity: 0.45;
@@ -361,7 +380,7 @@ h2 {
 }
 .rodape {
   margin: 16px 0 0;
-  color: var(--suave);
+  color: var(--texto-suave);
   font-size: 13px;
 }
 .erro {
@@ -373,7 +392,7 @@ h2 {
 .rotulo {
   display: block;
   font-size: 12.5px;
-  color: var(--suave);
+  color: var(--texto-suave);
   margin: 14px 0 6px;
 }
 .campo {
@@ -381,12 +400,12 @@ h2 {
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--linha);
-  background: #121212;
+  background: var(--campo);
 }
 .dica {
   margin: 6px 0 0;
   font-size: 12px;
-  color: var(--fraco);
+  color: var(--texto-fraco);
 }
 
 .encontrados {
@@ -397,7 +416,7 @@ h2 {
   justify-content: space-between;
   align-items: center;
   font-size: 11.5px;
-  color: var(--fraco);
+  color: var(--texto-fraco);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -419,10 +438,10 @@ h2 {
   display: grid;
 }
 .encontrados li small {
-  color: var(--suave);
+  color: var(--texto-suave);
 }
 .encontrados li.vazio {
-  color: var(--fraco);
+  color: var(--texto-fraco);
   font-size: 13px;
 }
 
@@ -437,7 +456,7 @@ h2 {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--fraco);
+  color: var(--texto-fraco);
 }
 .passos li::before {
   content: "";
@@ -456,12 +475,12 @@ h2 {
   animation: gira 0.8s linear infinite;
 }
 .passos li.feito {
-  color: var(--suave);
+  color: var(--texto-suave);
 }
 .passos li.feito::before {
   border-color: var(--pronto);
   background: var(--pronto);
-  box-shadow: inset 0 0 0 3px var(--superficie);
+  box-shadow: inset 0 0 0 3px var(--fundo);
 }
 @keyframes gira {
   to {
@@ -499,7 +518,7 @@ h2 {
   display: grid;
   place-items: center;
   font-size: 12px;
-  color: var(--suave);
+  color: var(--texto-suave);
 }
 .comando {
   display: flex;
@@ -508,7 +527,7 @@ h2 {
   padding: 8px 8px 8px 12px;
   border-radius: 10px;
   border: 1px solid var(--linha);
-  background: #121212;
+  background: var(--campo);
 }
 .comando code {
   flex: 1;
@@ -528,7 +547,35 @@ h2 {
   .passos li.agora::before {
     animation: none;
   }
+  .jardim broto-pet {
+    transform: rotate(0);
+  }
+  /* o giro vira um ponto cheio, sem girar */
+  .passos li.agora::before {
+    background: var(--broto);
+    border-right-color: var(--broto);
+  }
   .abertura {
     transition: none;
+  }
+}
+
+/* tema claro: ouro nunca como texto sobre fundo claro; o Broto fica mais discreto */
+@media (prefers-color-scheme: light) {
+  .jardim broto-pet {
+    opacity: calc(var(--o, 0.55) * 0.7);
+  }
+  .opcao:focus-visible,
+  .botao:focus-visible,
+  .link:focus-visible,
+  .campo:focus-visible {
+    outline-color: var(--acento);
+  }
+  .selo,
+  .opcao.destaque .icone {
+    color: var(--atencao);
+  }
+  .sobretitulo {
+    color: var(--atencao);
   }
 }

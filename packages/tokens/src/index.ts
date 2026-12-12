@@ -82,6 +82,30 @@ export const coresDeNome = {
   },
 } as const
 
+/** Cor saturada do Broto: só o pet (mascote). Mesmas chaves de `coresDoBroto`. */
+export const corBroto = {
+  ouro: '#f2c94c',
+  orange: '#ff8a3d',
+  rose: '#ff6fa8',
+  violet: '#9b7bff',
+  bleu: '#4a95ff',
+  turquoise: '#2ec4b6',
+  vert: '#34c77b',
+  ambre: '#ffb547',
+} as const
+
+/** Cor suave do agente: avatar, cartão, ponto e chip de setor/cargo. Mesmas chaves de `coresDoBroto`. */
+export const corAgente: Readonly<Record<string, string>> = {
+  ouro: '#f2c94c',
+  orange: '#f0894b',
+  rose: '#ee7fa6',
+  violet: '#9d80f0',
+  bleu: '#68a6ef',
+  turquoise: '#4cc9bd',
+  vert: '#68c48b',
+  ambre: '#e2a64a',
+}
+
 /** cores do Broto que um agente pode ter (nomes do motor do mascote) */
 export const coresDoBroto = [
   'ouro',

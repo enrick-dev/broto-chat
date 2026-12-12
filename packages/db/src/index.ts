@@ -931,6 +931,104 @@ export class Banco {
     return l ? paraWorkspace(l) : null
   }
 
+  // ---- SSO: contas ligadas e domínios provados (#688, ADR 0046)
+
+  /**
+   * A conta desta pessoa no SSO do workspace: `dona` quando foi criada por ele (SSO ou SCIM);
+   * senão, ligada pela própria pessoa. `origem` e `sujeito` dizem qual identidade do provedor.
+   */
+  contaSso(workspaceId: Id, pessoaId: Id) {
+    const l = this.um(
+      'SELECT * FROM sso_contas WHERE workspace_id = ? AND pessoa_id = ?',
+      workspaceId,
+      pessoaId,
+    )
+    return l ? { origem: s(l.origem), sujeito: s(l.sujeito), dona: n(l.dona) === 1 } : null
+  }
+
+  /** Quem está ligado a esta identidade do provedor neste workspace. */
+  pessoaDoSso(workspaceId: Id, origem: string, sujeito: string): Id | null {
+    if (!origem || !sujeito) return null
+    const l = this.um(
+      'SELECT pessoa_id FROM sso_contas WHERE workspace_id = ? AND origem = ? AND sujeito = ?',
+      workspaceId,
+      origem,
+      sujeito,
+    )
+    return l ? s(l.pessoa_id) : null
+  }
+
+  /** Liga (ou religa) a pessoa a uma identidade do provedor; `dona` nunca volta a falso. */
+  ligaSso(workspaceId: Id, pessoaId: Id, d: { origem: string; sujeito: string; dona: boolean }) {
+    this.sql.transaction(() => {
+      // a mesma identidade não fica em duas contas
+      this.roda(
+        "UPDATE sso_contas SET origem = '', sujeito = '' WHERE workspace_id = ? AND origem = ? AND sujeito = ? AND pessoa_id <> ?",
+        workspaceId,
+        d.origem,
+        d.sujeito,
+        pessoaId,
+      )
+      this.roda(
+        `INSERT INTO sso_contas (workspace_id, pessoa_id, origem, sujeito, dona, criado_em) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT (workspace_id, pessoa_id) DO UPDATE SET origem = excluded.origem,
+          sujeito = excluded.sujeito, dona = max(dona, excluded.dona)`,
+        workspaceId,
+        pessoaId,
+        d.origem,
+        d.sujeito,
+        d.dona ? 1 : 0,
+        Date.now(),
+      )
+    })()
+  }
+
+  /** O registro TXT que prova o domínio (criado na primeira vez) e se já foi provado. */
+  dominioSso(workspaceId: Id, dominio: string, tokenNovo: () => string) {
+    const d = dominio.trim().toLowerCase()
+    let l = this.um('SELECT * FROM sso_dominios WHERE workspace_id = ? AND dominio = ?', workspaceId, d)
+    if (!l) {
+      this.roda('INSERT INTO sso_dominios VALUES (?, ?, ?, NULL)', workspaceId, d, tokenNovo())
+      l = this.um('SELECT * FROM sso_dominios WHERE workspace_id = ? AND dominio = ?', workspaceId, d)
+    }
+    return { dominio: d, token: s(l?.token), provado: ou<number>(l?.provado_em) !== null }
+  }
+
+  /** Marca o domínio como provado por este workspace; false se outro já provou. */
+  provaDominioSso(workspaceId: Id, dominio: string): boolean {
+    const d = dominio.trim().toLowerCase()
+    const dono = this.donoDoDominioSso(d)
+    if (dono && dono !== workspaceId) return false
+    this.roda(
+      'UPDATE sso_dominios SET provado_em = coalesce(provado_em, ?) WHERE workspace_id = ? AND dominio = ?',
+      Date.now(),
+      workspaceId,
+      d,
+    )
+    return this.donoDoDominioSso(d) === workspaceId
+  }
+
+  /** O workspace que provou este domínio (um só). */
+  donoDoDominioSso(dominio: string): Id | null {
+    const l = this.um(
+      'SELECT workspace_id FROM sso_dominios WHERE dominio = ? AND provado_em IS NOT NULL',
+      dominio.trim().toLowerCase(),
+    )
+    return l ? s(l.workspace_id) : null
+  }
+
+  /** Solta os domínios que saíram dos ajustes (outro workspace pode provar). */
+  soltaDominiosSso(workspaceId: Id, ficam: string[]) {
+    const manter = new Set(ficam.map((x) => x.trim().toLowerCase()))
+    for (const l of this.todos('SELECT dominio FROM sso_dominios WHERE workspace_id = ?', workspaceId))
+      if (!manter.has(s(l.dominio)))
+        this.roda(
+          'DELETE FROM sso_dominios WHERE workspace_id = ? AND dominio = ?',
+          workspaceId,
+          s(l.dominio),
+        )
+  }
+
   /** Workspaces com SSO ligado (para achar o de um domínio de e-mail). */
   workspacesComSso(): Workspace[] {
     return this.todos("SELECT * FROM workspaces WHERE json_extract(ajustes, '$.sso.ativo') = 1").map(

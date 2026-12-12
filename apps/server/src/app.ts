@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { resolveTxt } from 'node:dns/promises'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { type Config, cadastroAberto, conexoesStdio, VERSAO, VERSAO_MINIMA_APP } from '@broto/config'
@@ -163,7 +164,7 @@ import {
   type UltimaCopia,
 } from './saude'
 import { hashTokenScim, novoTokenScim, rotasScim } from './scim'
-import { descobre } from './sso'
+import { aleatorio, descobre } from './sso'
 import { urlInsegura } from './urlSegura'
 
 type Vars = { pessoa: Pessoa; workspace: Workspace; cargo: string }
@@ -190,6 +191,8 @@ export interface Dependencias {
   buscaLocal?: typeof fetch
   /** troca o fetch do GitHub App (testes) */
   buscaGithub?: typeof fetch
+  /** troca a consulta de registros TXT da prova de domínio do SSO (testes) */
+  txt?: (nome: string) => Promise<string[][]>
   /** troca o envio de e-mail (testes) */
   enviador?: Enviador
 }
@@ -1605,6 +1608,8 @@ export function criaApp(d: Dependencias) {
     if (b.ajustes?.permissoesTodos) exige(c, 'cargos.gerenciar')
     const antes = c.get('workspace')
     const ws = db.atualizaWorkspace(antes.id, b)
+    // domínio que saiu do SSO fica livre para outro workspace provar (#688)
+    if (b.ajustes?.sso && ws) db.soltaDominiosSso(ws.id, ws.ajustes.sso.dominios)
     // o histórico guarda o que a tela mudou (menos o SSO, que tem segredo e tela própria)
     const mudou = Object.fromEntries(
       Object.entries(b.ajustes ?? {}).filter(
@@ -2876,6 +2881,57 @@ export function criaApp(d: Dependencias) {
     })
   })
 
+  // ---- prova de domínio do SSO por DNS (#688, ADR 0046)
+  const registroDoDominio = (dominio: string) => `_broto-chat.${dominio}`
+  const valorDoDominio = (token: string) => `broto-chat-verificacao=${token}`
+  const consultaTxt = d.txt ?? ((nome: string) => resolveTxt(nome))
+  const dominiosDoSso = (ws: Workspace) =>
+    ws.ajustes.sso.dominios.map((dominio) => {
+      const x = db.dominioSso(ws.id, dominio, () => aleatorio(16))
+      return {
+        dominio: x.dominio,
+        registro: registroDoDominio(x.dominio),
+        valor: valorDoDominio(x.token),
+        provado: x.provado,
+      }
+    })
+
+  w.get('/sso/dominios', (c) => {
+    exige(c, 'workspace.ajustes')
+    return c.json(dominiosDoSso(c.get('workspace')))
+  })
+
+  w.post('/sso/dominios/provar', async (c) => {
+    exige(c, 'workspace.ajustes')
+    const ws = c.get('workspace')
+    const b = await corpo(c, z.object({ dominio: z.string().trim().toLowerCase().max(253) }))
+    const x = dominiosDoSso(ws).find((y) => y.dominio === b.dominio)
+    if (!x) throw new ErroPedido(404, 'Esse domínio não está no SSO deste workspace.')
+    if (x.provado) return c.json(x)
+    let registros: string[][] = []
+    try {
+      registros = await consultaTxt(x.registro)
+    } catch {
+      // sem registro (ENOTFOUND, ENODATA) é o mesmo que registro errado
+    }
+    if (!registros.some((partes) => partes.join('') === x.valor))
+      throw new ErroPedido(
+        400,
+        `Não achei o registro TXT ${x.registro} com ${x.valor}. O DNS pode levar alguns minutos.`,
+      )
+    if (!db.provaDominioSso(ws.id, x.dominio))
+      throw new ErroPedido(409, 'Outro workspace já provou esse domínio.')
+    db.registra({
+      workspaceId: ws.id,
+      tipo: 'sso.dominio',
+      atorTipo: 'pessoa',
+      atorId: c.get('pessoa').id,
+      resumo: `Provou o domínio ${x.dominio} para o SSO`,
+      dados: { dominio: x.dominio },
+    })
+    return c.json({ ...x, provado: true })
+  })
+
   w.put('/sso/segredo', async (c) => {
     exige(c, 'workspace.ajustes')
     const ws = c.get('workspace')
@@ -3035,8 +3091,15 @@ export function criaApp(d: Dependencias) {
     if (!feita) throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
     if (b.sempre && b.decisao === 'aprovada' && ap.liberavel) {
       const a = db.agente(ap.agenteId)
-      if (a && !a.sempreAprovado.includes(ap.ferramenta)) {
-        const novo = db.atualizaAgente(a.id, { sempreAprovado: [...a.sempreAprovado, ap.ferramenta] })
+      // ferramenta de app: o "sempre" fica preso à impressão que a pessoa viu no pedido (ADR 0047);
+      // se a definição mudou até o clique, ou não há impressão do pedido, aprova só desta vez
+      const doPedido = motor.impressaoDaAprovacao(ap.id)
+      const agora = a ? apps.impressaoDe(a, ap.ferramenta) : undefined
+      const ehApp = Boolean(agora || doPedido)
+      const confere = !ehApp || (doPedido !== undefined && doPedido === agora)
+      const chave = ehApp && doPedido ? `${ap.ferramenta}@${doPedido}` : ap.ferramenta
+      if (a && confere && !a.sempreAprovado.includes(chave)) {
+        const novo = db.atualizaAgente(a.id, { sempreAprovado: [...a.sempreAprovado, chave] })
         if (novo) avisa(ws.id, { tipo: 'agente', agente: novo })
       }
     }
@@ -4683,6 +4746,35 @@ export function criaApp(d: Dependencias) {
       })
     if (nova) avisa(ws.id, { tipo: 'conexao', conexao: nova })
     return c.json(nova)
+  })
+
+  // a pessoa decide que uma ferramenta de app só lê (a anotação do servidor não decide, ADR 0047)
+  w.put('/conexoes/:id/ferramentas/:nome/leitura', async (c) => {
+    exige(c, 'apps.conectar')
+    const conexao = doWs(db.conexao(c.req.param('id')), c.get('workspace'))
+    const b = await corpo(
+      c,
+      z.object({ soLeitura: z.boolean(), impressao: z.string().trim().min(1).max(200) }),
+    )
+    const nome = c.req.param('nome')
+    const atual = conexao.ferramentas.find((x) => x.nome === nome)
+    if (!atual?.impressao) throw new ErroPedido(404, 'Ferramenta não encontrada neste app.')
+    if (atual.impressao !== b.impressao)
+      throw new ErroPedido(409, 'O app mudou essa ferramenta. Confira de novo antes de marcar.')
+    const feita = apps.marcaLeitura(conexao, nome, b.soLeitura)
+    if (!feita) throw new ErroPedido(404, 'Ferramenta não encontrada neste app.')
+    registraMudancaDaTela(c, {
+      alvoTipo: 'conexao',
+      alvoId: conexao.id,
+      alvoNome: conexao.nome,
+      acao: 'alterar',
+      antes: {
+        ferramenta: nome,
+        soLeitura: Boolean(conexao.ferramentas.find((x) => x.nome === nome)?.leituraDaPessoa),
+      },
+      depois: { ferramenta: nome, soLeitura: b.soLeitura, impressao: feita.impressao },
+    })
+    return c.json(feita.conexao)
   })
 
   w.post('/conexoes/:id/testar', async (c) => {

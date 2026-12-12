@@ -147,17 +147,22 @@ function abreInicio(erro = '') {
   })
 }
 
-function abreJanela() {
+/**
+ * Abre a janela do app. Vindo da tela de início, nasce no mesmo lugar e tamanho
+ * dela e a de início só some depois que a nova aparece: sem piscar nem "reabrir".
+ */
+function abreJanela(daInicio?: BrowserWindow | null) {
   if (!config().modo) return abreInicio()
   if (janela) {
     if (janela.isMinimized()) janela.restore()
     janela.show()
     janela.focus()
+    if (daInicio && !daInicio.isDestroyed()) daInicio.destroy()
     return
   }
+  const larga = daInicio && !daInicio.isDestroyed() ? daInicio.getBounds() : { width: 1320, height: 860 }
   janela = new BrowserWindow({
-    width: 1320,
-    height: 860,
+    ...larga,
     minWidth: 760,
     minHeight: 520,
     title: NOME,
@@ -173,7 +178,11 @@ function abreJanela() {
       spellcheck: true,
     },
   })
-  janela.once('ready-to-show', () => janela?.show())
+  janela.once('ready-to-show', () => {
+    if (daInicio && !daInicio.isDestroyed() && daInicio.isMaximized()) janela?.maximize()
+    janela?.show()
+    if (daInicio && !daInicio.isDestroyed()) daInicio.destroy()
+  })
   if (origem()) janela.loadURL(origem())
   else janela.loadFile(join(recursos, 'inicio', 'carregando.html'))
   janela.webContents.setWindowOpenHandler(({ url }) => {
@@ -285,7 +294,7 @@ function atualizaBandeja() {
     if (mac) img.setTemplateImage(true)
     bandeja = new Tray(mac ? img : img.resize({ width: 16, height: 16 }))
     bandeja.setToolTip(NOME)
-    if (!mac) bandeja.on('click', abreJanela)
+    if (!mac) bandeja.on('click', () => abreJanela())
   }
   const c = config()
   const usando = emUso()
@@ -314,7 +323,7 @@ function atualizaBandeja() {
           ]
         : []),
       { type: 'separator' },
-      { label: 'Abrir o broto.chat', click: abreJanela },
+      { label: 'Abrir o broto.chat', click: () => abreJanela() },
       { label: 'Este computador…', enabled: Boolean(c.modo), click: () => vai('ajustes/computador') },
       { label: 'Abrir no navegador', enabled: Boolean(origem()), click: () => shell.openExternal(origem()) },
       { type: 'separator' },
@@ -455,8 +464,7 @@ ipcMain.handle('broto:inicio:local', async () => {
     progresso('servidor')
     await liga()
     progresso('pronto')
-    abreJanela()
-    inicio?.destroy()
+    abreJanela(inicio)
     return { ok: true }
   } catch (e) {
     salva({ modo: null })
@@ -476,8 +484,7 @@ async function entraEm(modo: 'servidor' | 'nuvem', bruto: string) {
     }
   salva({ modo, endereco: e })
   await liga().catch(() => {})
-  abreJanela()
-  inicio?.destroy()
+  abreJanela(inicio)
   return { ok: true }
 }
 
@@ -796,8 +803,8 @@ function aplicaNotch() {
 // o Mac acordou: a conexão do notch com o servidor costuma ter morrido, então refaz na hora
 powerMonitor.on('resume', () => assinanteNotch?.acordou())
 
-app.on('second-instance', abreJanela)
-app.on('activate', abreJanela)
+app.on('second-instance', () => abreJanela())
+app.on('activate', () => abreJanela())
 app.on('window-all-closed', () => {
   // o broto continua na barra de menu (ou na bandeja)
 })

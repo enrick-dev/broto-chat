@@ -5,18 +5,6 @@ import { criarAgendador } from './agendador'
 import { criarReator, type OpcoesReage } from './reator'
 import { temperamento } from './temperamento'
 
-/** A cor de cada Broto em hexadecimal, para o nome do autor e outros detalhes de texto. */
-export const COR_HEX: Record<string, string> = {
-  ouro: '#f2c94c',
-  orange: '#ff8a3d',
-  rose: '#ff6fa8',
-  violet: '#9b7bff',
-  bleu: '#4a95ff',
-  turquoise: '#2ec4b6',
-  vert: '#34c77b',
-  ambre: '#ffb547',
-}
-
 /**
  * Ponto único das reações de um agente (lista, conversa, galeria): prioridade, intervalo
  * mínimo e troca pelo temperamento. Eventos vão para todos os Brotos do agente; `so` toca

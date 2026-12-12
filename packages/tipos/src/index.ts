@@ -952,6 +952,12 @@ export interface FerramentaApp {
   soLeitura: boolean
   /** o servidor diz que pode apagar ou mudar algo de vez */
   destrutiva: boolean
+  /** impressão (hash) da definição que o servidor mandou; sem ela, a ferramenta conta como alterada */
+  impressao?: string
+  /** decisão da pessoa: vale como só leitura (a do servidor é só sugestão, ADR 0047) */
+  leituraDaPessoa?: boolean
+  /** a definição mudou desde que a pessoa a viu: marcação e "liberar sempre" caíram */
+  alterada?: boolean
 }
 
 export interface AppCatalogo {

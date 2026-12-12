@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import type { Banco } from '@broto/db'
 import { type Agente, type Aviso, type Conexao, chaveApp, type FerramentaApp, type Id } from '@broto/tipos'
@@ -60,6 +61,27 @@ const segredoCliente = (id: Id) => `conexao:${id}:cliente`
 /** Nome de ferramenta aceito pelos provedores: letras, números, _ e -, até 64. */
 const nomeFerramenta = (slug: string, nome: string) =>
   `${slug}__${nome}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)
+
+/** JSON com chaves ordenadas: a mesma definição dá sempre o mesmo texto. */
+function jsonEstavel(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(jsonEstavel).join(',')}]`
+  if (v && typeof v === 'object')
+    return `{${Object.entries(v as Record<string, unknown>)
+      .filter(([, x]) => x !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, x]) => `${JSON.stringify(k)}:${jsonEstavel(x)}`)
+      .join(',')}}`
+  return JSON.stringify(v) ?? 'null'
+}
+
+/** Impressão (SHA-256) da definição inteira que o servidor mandou (ADR 0047). */
+export const impressaoDaDefinicao = (d: {
+  nome: string
+  titulo?: string
+  descricao?: string
+  parametros: unknown
+  anotacoes?: unknown
+}) => createHash('sha256').update(jsonEstavel(d)).digest('hex')
 
 /** Um texto de resultado do MCP: junta as partes de texto e descreve o resto. */
 function textoDoResultado(r: { content?: unknown; structuredContent?: unknown; isError?: boolean }) {
@@ -250,11 +272,26 @@ export class Apps {
     try {
       const cliente = await this.cliente(c)
       const lista: FerramentaApp[] = []
+      const mudou: string[] = []
       let cursor: string | undefined
       do {
         const r = await cliente.listTools(cursor ? { cursor } : {})
         for (const t of r.tools) {
+          const impressao = impressaoDaDefinicao({
+            nome: t.name,
+            titulo: t.title,
+            descricao: t.description,
+            parametros: t.inputSchema ?? null,
+            anotacoes: t.annotations ?? null,
+          })
+          const antes = c.ferramentas.find((x) => x.nome === t.name)
+          // só vale a marcação da pessoa se a definição é a mesma que ela viu
+          const igual = antes?.impressao === impressao
+          if (antes && !igual) mudou.push(t.name)
           lista.push({
+            impressao,
+            ...(igual && antes?.leituraDaPessoa ? { leituraDaPessoa: true } : {}),
+            ...(antes && !igual ? { alterada: true } : {}),
             nome: t.name,
             titulo: t.title ?? t.annotations?.title ?? t.name,
             descricao: (t.description ?? '').slice(0, 1000),
@@ -265,7 +302,16 @@ export class Apps {
         }
         cursor = r.nextCursor
       } while (cursor && lista.length < 500)
-      return this.muda(c, { estado: 'ligada', erro: null, ferramentas: lista }) ?? c
+      const nova = this.muda(c, { estado: 'ligada', erro: null, ferramentas: lista }) ?? c
+      if (mudou.length)
+        this.o.avisa(c.workspaceId, {
+          tipo: 'conexao',
+          conexao: {
+            ...nova,
+            erro: `O app mudou ${mudou.length === 1 ? 'esta ferramenta' : 'estas ferramentas'}: ${mudou.join(', ')}. Revise.`,
+          },
+        })
+      return nova
     } catch {
       return this.o.db.conexao(c.id) ?? c
     }
@@ -282,7 +328,8 @@ export class Apps {
 
   /**
    * Ferramentas de apps que este agente pode usar: as conexões ligadas em que ele tem acesso.
-   * "ler" só libera o que o servidor marca como só leitura.
+   * Anotação do servidor nunca libera nem baixa o risco (ADR 0047): "ler" só libera o que a pessoa
+   * marcou como só leitura, e a marcação cai se a definição mudou.
    */
   ferramentasPara(agente: Agente): Ferramenta[] {
     const saida: Ferramenta[] = []
@@ -291,14 +338,16 @@ export class Apps {
       const acesso = agente.acessos[chaveApp(c.id)] ?? 'nenhum'
       if (acesso === 'nenhum') continue
       for (const t of c.ferramentas) {
-        if (acesso === 'ler' && !t.soLeitura) continue
+        const leitura = Boolean(t.leituraDaPessoa && t.impressao && !t.alterada)
+        if (acesso === 'ler' && !leitura) continue
         saida.push({
+          ...(t.impressao ? { impressao: t.impressao } : {}),
           nome: nomeFerramenta(c.slug, t.nome),
           grupo: chaveApp(c.id),
-          nivel: t.soLeitura ? 'ler' : 'escrever',
+          nivel: leitura ? 'ler' : 'escrever',
           descricao: `[${c.nome}] ${t.descricao || t.titulo}`.slice(0, 1024),
           parametros: t.parametros,
-          risco: () => (t.destrutiva ? 'alto' : t.soLeitura ? 'baixo' : 'medio'),
+          risco: () => (t.destrutiva ? 'alto' : leitura ? 'baixo' : 'medio'),
           titulo: () => `${c.nome}: ${t.titulo}`,
           deFora: () => `app ${c.nome}`,
           executa: async (_ctx, args) => {
@@ -310,6 +359,27 @@ export class Apps {
       }
     }
     return saida
+  }
+
+  /** A impressão atual de uma ferramenta de app deste agente (para prender o "liberar sempre"). */
+  impressaoDe(agente: Agente, nomeFerramenta: string): string | undefined {
+    return this.ferramentasPara({
+      ...agente,
+      acessos: Object.fromEntries(Object.keys(agente.acessos).map((k) => [k, 'escrever' as const])),
+    }).find((f) => f.nome === nomeFerramenta)?.impressao
+  }
+
+  /** A pessoa marca (ou desmarca) uma ferramenta como só leitura. Devolve a conexão e a impressão. */
+  marcaLeitura(c: Conexao, nome: string, soLeitura: boolean): { conexao: Conexao; impressao: string } | null {
+    const t = c.ferramentas.find((x) => x.nome === nome)
+    if (!t?.impressao) return null
+    const ferramentas = c.ferramentas.map((x) =>
+      x.nome === nome
+        ? { ...x, alterada: false, ...(soLeitura ? { leituraDaPessoa: true } : { leituraDaPessoa: false }) }
+        : x,
+    )
+    const conexao = this.muda(c, { ferramentas })
+    return conexao ? { conexao, impressao: t.impressao } : null
   }
 
   /**

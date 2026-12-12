@@ -48,3 +48,11 @@ agente guarda só o nome da ferramenta.
 - Ferramentas nativas do broto não mudam: o nível e o risco delas são do nosso código.
 - O texto do PR, dos commits e dos testes descreve só o endurecimento; detalhes de exploração ficam fora do
   repositório.
+
+## Limites conhecidos
+
+- A impressão do "liberar sempre" é a do momento do pedido (a que a pessoa viu). Se a definição mudou até o clique, aprova só desta vez e não grava o "sempre".
+- Marcar ou desmarcar só leitura exige a impressão atual no corpo; impressão velha dá 409 e o aviso "O app mudou" só some quando ela foi conferida.
+- Se o servidor voltar da definição A para B e depois para A, o "sempre" de A volta a valer: é o que a pessoa aprovou.
+- A janela de troca de definição ("rug pull") é o intervalo entre duas chamadas de `listTools`, porque a execução chama a ferramenta pelo nome.
+- Na subida, as ferramentas já ligadas ganham impressão e aparecem como "alteradas" uma vez.

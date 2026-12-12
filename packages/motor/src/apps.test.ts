@@ -7,7 +7,8 @@ import { type Aviso, chaveApp, kitDaExecucao } from '@broto/tipos'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { Apps, STDIO_DESLIGADO } from './apps'
+import { Apps, impressaoDaDefinicao, STDIO_DESLIGADO } from './apps'
+import { sempreValido } from './ferramentas'
 import type { Provedor } from './historico'
 import { Motor } from './motor'
 
@@ -149,7 +150,8 @@ describe('apps (MCP)', () => {
     const { db, apps, motor, conexao, conversa, pede } = prepara(
       chamaUmaVez('issues__buscar', { texto: 'login' }),
     )
-    await apps.testa(conexao)
+    const ligada = await apps.testa(conexao)
+    apps.marcaLeitura(ligada, 'buscar', true)
     pede('procure issues de login')
     await motor.ocioso()
     const ultima = db.mensagens(conversa.id).at(-1)
@@ -180,14 +182,61 @@ describe('apps (MCP)', () => {
 
   test('sem acesso ao app, o agente não vê as ferramentas; com "ler", só as de leitura', async () => {
     const { db, apps, conexao, agente } = prepara(chamaUmaVez('x', {}))
-    await apps.testa(conexao)
+    const ligada = await apps.testa(conexao)
     const nomes = () => apps.ferramentasPara(db.agente(agente.id) as never).map((f) => f.nome)
     expect(nomes()).toEqual(['issues__buscar', 'issues__apagar'])
+    // a anotação do servidor não libera o acesso "ler": só a marcação da pessoa
     db.atualizaAgente(agente.id, { acessos: { ...agente.acessos, [chaveApp(conexao.id)]: 'ler' } })
+    expect(nomes()).toEqual([])
+    apps.marcaLeitura(ligada, 'buscar', true)
     expect(nomes()).toEqual(['issues__buscar'])
     db.atualizaAgente(agente.id, { acessos: { ...agente.acessos, [chaveApp(conexao.id)]: 'nenhum' } })
     expect(nomes()).toEqual([])
     await apps.encerra()
+  })
+
+  test('anotação do servidor não baixa o risco: ferramenta sem marcação pede ok', async () => {
+    const { db, apps, motor, conexao, agente, pede } = prepara(
+      chamaUmaVez('issues__buscar', { texto: 'login' }),
+    )
+    await apps.testa(conexao)
+    const f = apps.ferramentasPara(db.agente(agente.id) as never).find((x) => x.nome === 'issues__buscar')
+    expect(f?.nivel).toBe('escrever')
+    expect(f?.risco({})).toBe('medio')
+    const e = pede('procure issues de login')
+    await motor.ocioso()
+    const ap = db.aprovacoes(db.execucao(e.id)?.workspaceId ?? '', 'pendente')[0]
+    expect(ap?.risco).toBe('medio')
+    await apps.encerra()
+  })
+
+  test('definição alterada derruba a marcação de só leitura e avisa', async () => {
+    const { db, apps, conexao, agente } = prepara(chamaUmaVez('x', {}))
+    const ligada = await apps.testa(conexao)
+    const marcada = apps.marcaLeitura(ligada, 'buscar', true)?.conexao as typeof ligada
+    expect(marcada.ferramentas.find((t) => t.nome === 'buscar')?.leituraDaPessoa).toBe(true)
+    // o servidor passa a mandar outra descrição: a impressão muda
+    const antiga = marcada.ferramentas.map((t) =>
+      t.nome === 'buscar' ? { ...t, impressao: impressaoDaDefinicao({ nome: 'buscar', parametros: {} }) } : t,
+    )
+    db.atualizaConexao(conexao.id, { ferramentas: antiga })
+    const nova = await apps.testa(db.conexao(conexao.id) as never)
+    const t = nova.ferramentas.find((x) => x.nome === 'buscar')
+    expect(t?.alterada).toBe(true)
+    expect(t?.leituraDaPessoa).toBeUndefined()
+    const f = apps.ferramentasPara(db.agente(agente.id) as never).find((x) => x.nome === 'issues__buscar')
+    expect(f?.nivel).toBe('escrever')
+    await apps.encerra()
+  })
+
+  test('"liberar sempre" de ferramenta de app só vale com a mesma impressão', () => {
+    const kit = [{ nome: 'issues__apagar', impressao: 'aaa' }] as never
+    expect(sempreValido(['issues__apagar@aaa', 'listar_arquivos'], kit)).toEqual([
+      'issues__apagar',
+      'listar_arquivos',
+    ])
+    expect(sempreValido(['issues__apagar@bbb'], kit)).toEqual([])
+    expect(sempreValido(['issues__apagar'], kit)).toEqual([])
   })
 
   test('resultado de app vem de fora: a ferramenta declara a origem para o envelope', async () => {
@@ -224,7 +273,8 @@ describe('apps (MCP)', () => {
     // limite 1: as ferramentas do app ficam adiadas
     const { db, apps, motor, conexao, agente, pede } = prepara(roteiro, { limiteFerramentas: 1 })
     db.atualizaAgente(agente.id, { acessos: { [chaveApp(conexao.id)]: 'ler' } })
-    await apps.testa(conexao)
+    const ligada = await apps.testa(conexao)
+    apps.marcaLeitura(ligada, 'buscar', true)
     const e = pede('ache e apague a issue 42')
     await motor.ocioso()
     expect(db.execucao(e.id)?.estado).toBe('pronta')

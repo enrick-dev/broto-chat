@@ -1,6 +1,6 @@
 import type { PaginaWiki, TipoNota } from '@broto/tipos'
+import { corAgente } from '@broto/tokens'
 import type { ReactNode } from 'react'
-import { COR_HEX } from '../../ui/base'
 import { Icone } from '../../ui/Icone'
 
 export const ordena = (x: PaginaWiki, y: PaginaWiki) =>
@@ -17,7 +17,7 @@ export const limpa = (s: string) =>
 export const tokens = (n: number) => `≈ ${fmt.format(n)} tokens`
 
 export function Ponto({ cor }: { cor: string }) {
-  return <span className="cerebro-ponto" style={{ background: COR_HEX[cor] ?? COR_HEX.ouro }} />
+  return <span className="cerebro-ponto" style={{ background: corAgente[cor] ?? corAgente.ouro }} />
 }
 
 export function Atalho({
@@ -57,7 +57,7 @@ export function ChipTipo({ tipo }: { tipo: TipoNota }) {
   return (
     <span
       className="cerebro-chip"
-      style={{ '--cor': COR_HEX[tipo.cor] ?? COR_HEX.ouro } as React.CSSProperties}
+      style={{ '--cor': corAgente[tipo.cor] ?? corAgente.ouro } as React.CSSProperties}
     >
       <Icone nome={tipo.icone} tamanho={12} />
       {tipo.nome}

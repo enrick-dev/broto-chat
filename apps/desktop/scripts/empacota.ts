@@ -49,6 +49,11 @@ async function js(destino: string) {
   // o Broto e, ao lado dele, o módulo 3D e as malhas dos chapéus
   for (const f of ['broto-pet.js', 'chapeu3d.js', 'chapeus'])
     cpSync(join(raiz, 'apps', 'web', 'public', f), join(aqui, 'recursos', 'inicio', f), { recursive: true })
+  // as cores das páginas de início vêm dos tokens, as mesmas do app (nada de cor própria)
+  cpSync(
+    join(raiz, 'packages', 'tokens', 'src', 'tokens.css'),
+    join(aqui, 'recursos', 'inicio', 'tokens.css'),
+  )
 }
 
 const compila = (entrada: string, saida: string, alvo = alvoBun) =>

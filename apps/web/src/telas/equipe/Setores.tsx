@@ -1,4 +1,5 @@
 import { type Agente, nomeModo, type PoliticaAutonomia, resumoPolitica, type Setor } from '@broto/tipos'
+import { corAgente } from '@broto/tokens'
 import { type DragEvent, useEffect, useState } from 'react'
 import { api, type RotinaD } from '../../api'
 import { vai } from '../../rota'
@@ -6,7 +7,7 @@ import { ouveAvisos, useEstado } from '../../store'
 import { Efeito, EscolheModo, Regras, Temporario } from '../../ui/Autonomia'
 import { avisa, avisaErro } from '../../ui/Avisos'
 import { Broto } from '../../ui/Broto'
-import { Botao, COR_HEX } from '../../ui/base'
+import { Botao } from '../../ui/base'
 import { Escolha } from '../../ui/Escolha'
 import { AvatarPessoa, MarcaSetor, opcoesAgentesMini, opcoesPessoas } from '../../ui/Gente'
 import { Icone } from '../../ui/Icone'
@@ -200,7 +201,7 @@ function CartaoSetor({
     <article
       className={`cartao-setor ${solta.sobre ? 'alvo-drop' : ''}`}
       {...solta.props}
-      style={{ '--cor-setor': COR_HEX[s.cor] ?? COR_HEX.violet } as never}
+      style={{ '--cor-setor': corAgente[s.cor] ?? corAgente.violet } as never}
     >
       <header className="cartao-setor-topo">
         <span className="setor-icone">
