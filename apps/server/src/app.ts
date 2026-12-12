@@ -33,6 +33,7 @@ import {
   type Aprovacao,
   type Aviso,
   agentesVisiveis,
+  aprovaSoNoApp,
   CATALOGO_APPS,
   type CargoTime,
   type CategoriaAcao,
@@ -2737,7 +2738,7 @@ export function criaApp(d: Dependencias) {
         valor: z.string().min(1).max(20_000).optional(),
         usuario: z.string().trim().max(200).optional(),
         // onde a pessoa decidiu (o cartão mostra "Você aprovou no celular")
-        onde: z.enum(['conversa', 'caixa', 'celular']).optional(),
+        onde: z.enum(['conversa', 'caixa', 'celular', 'notch']).optional(),
         // como aprovou: segurar o botão (ms), tecla, dois passos ou toque; ação que não volta pede segurar
         metodo: z.enum(['toque', 'segurar', 'segurar_teclado', 'dois_passos']).optional(),
         segurouMs: z.number().int().min(0).max(600_000).optional(),
@@ -2745,6 +2746,9 @@ export function criaApp(d: Dependencias) {
         versao: z.string().trim().min(1).max(64).optional(),
       }),
     )
+    // o notch só aprova o que é baixo e volta; o resto se aprova no app (#655)
+    if (b.onde === 'notch' && b.decisao === 'aprovada' && aprovaSoNoApp(ap))
+      throw new ErroPedido(403, 'Esse pedido só se aprova no app.')
     if (b.versao && ap.estado === 'pendente' && b.versao !== ap.versao) {
       motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, { metodo: b.metodo, versao: b.versao })
       throw new ErroPedido(409, 'Esse pedido mudou. Abra de novo para decidir.')
