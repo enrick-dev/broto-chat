@@ -83,6 +83,29 @@ describe('caixa de entrada', () => {
     )
   })
 
+  test('encerrar cancela o que estava esperando para juntar mensagens', async () => {
+    const { db, w, motor, mensagem } = cena(30)
+    mensagem('oi')
+    motor.encerra()
+    await Bun.sleep(60)
+    expect(db.execucoes(w.id)).toHaveLength(0)
+  })
+
+  test('banco fechado antes da hora não derruba o timer de juntar mensagens', async () => {
+    const { db, mensagem } = cena(30)
+    mensagem('oi')
+    db.fecha()
+    const erros: unknown[] = []
+    const original = console.error
+    console.error = (...a: unknown[]) => erros.push(a)
+    try {
+      await Bun.sleep(60)
+    } finally {
+      console.error = original
+    }
+    expect(erros).toHaveLength(1)
+  })
+
   test('com o agente ocupado, o que chega espera a próxima execução', () => {
     const { db, w, agente, conversa, motor } = cena()
     db.criaExecucao({ workspaceId: w.id, agenteId: agente.id, conversaId: conversa.id, pedido: 'antes' })
