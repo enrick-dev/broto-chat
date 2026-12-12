@@ -86,7 +86,10 @@ export function ResumoDeVoltaVista({
   if (!resumo.mostrar || resumo.total === 0) return null
   const { lista, aprovacoes } = separa(resumo)
   return (
-    <section className="pilha-cartao resumo-volta" aria-label="Enquanto você esteve fora">
+    <section
+      className={`pilha-cartao resumo-volta${aprovacoes > 0 ? ' com-pedido' : ''}`}
+      aria-label="Enquanto você esteve fora"
+    >
       <p className="so-leitor" role="status" aria-live="polite">
         {anuncio(resumo)}
       </p>

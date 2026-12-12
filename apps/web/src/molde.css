@@ -1258,6 +1258,16 @@ body {
   /* #580: nunca esconde a conversa; o resto rola por dentro */
   max-height: 45vh;
   overflow-y: auto;
+  /* sombra no fim só enquanto há mais para rolar: a capa (local) a esconde ao chegar no fim */
+  background:
+    linear-gradient(var(--superficie), var(--superficie)) center bottom / 100% 24px no-repeat local,
+    linear-gradient(transparent, color-mix(in srgb, var(--texto) 12%, transparent)) center bottom / 100% 20px
+    no-repeat scroll,
+    var(--superficie);
+}
+/* com pedido pendente, quem cede espaço é o resumo: o "Precisa de você" vem primeiro */
+.resumo-volta.com-pedido {
+  max-height: 25vh;
 }
 .resumo-volta-topo {
   display: flex;

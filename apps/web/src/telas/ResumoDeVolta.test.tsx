@@ -74,6 +74,19 @@ describe('resumo de volta (#292)', () => {
     expect(rotuloCaixa({ esperando: [], falhou: [], feito: [] }, false)).toBe('Ver tudo na Caixa')
   })
 
+  test('com pedido pendente, o resumo ganha com-pedido e cede espaço (#580)', () => {
+    const sem = vista(resumo({ grupos: { esperando: [], falhou: [], feito: [item(1)] }, total: 1 }))
+    expect(sem).toContain('resumo-volta"')
+    expect(sem).not.toContain('com-pedido')
+    const com = vista(
+      resumo({
+        grupos: { esperando: [item(1, { tipo: 'aprovacao' })], falhou: [], feito: [item(2)] },
+        total: 2,
+      }),
+    )
+    expect(com).toContain('resumo-volta com-pedido')
+  })
+
   test('tempo fora sem segundos', () => {
     expect(tempoFora(40 * 60_000)).toBe('40 min')
     expect(tempoFora(5 * 3_600_000)).toBe('5 h')
