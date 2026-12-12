@@ -1,4 +1,4 @@
-/** Menor app de computador que este servidor aceita. Sobe só quando o servidor muda algo que app velho não entende. */
+/** Menor app de computador que este servidor aceita. Sobe só quando o servidor muda algo que app antigo não entende. */
 export const VERSAO_MINIMA_APP = '0.0.0'
 
 /** Menor servidor com que este app conversa. Sobe só quando o app passa a depender de algo novo do servidor. */
@@ -35,12 +35,12 @@ export function avisoDeVersao(
   if (saude.versaoMinimaApp && comparaVersoes(app, saude.versaoMinimaApp) < 0)
     return {
       quem: 'app',
-      texto: `O app (${app}) está velho para este servidor. Atualize o app para a ${saude.versaoMinimaApp} ou mais nova.`,
+      texto: `Este app (${app}) é antigo para este servidor. Atualize para a versão ${saude.versaoMinimaApp} ou mais nova.`,
     }
   if (saude.versao && comparaVersoes(saude.versao, minimaServidor) < 0)
     return {
       quem: 'servidor',
-      texto: `O servidor (${saude.versao}) está velho para este app. Ele precisa da ${minimaServidor} ou mais nova: atualize o servidor.`,
+      texto: `O servidor (${saude.versao}) é antigo para este app. Quem cuida dele precisa atualizar para a versão ${minimaServidor} ou mais nova.`,
     }
   return null
 }
