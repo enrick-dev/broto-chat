@@ -4598,6 +4598,12 @@ button.painel-linha {
 .novo-como-comeca p {
   margin: 0;
 }
+.novo-como-comeca p.discreto {
+  margin-top: 4px;
+}
+.novo-como-listas {
+  margin-bottom: 8px;
+}
 .novo-como-listas {
   display: grid;
   grid-template-columns: 1fr 1fr;
