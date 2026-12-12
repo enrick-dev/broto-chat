@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Banco } from '@broto/db'
-import { type Aviso, chaveApp } from '@broto/tipos'
+import { type Aviso, chaveApp, kitDaExecucao } from '@broto/tipos'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
@@ -233,7 +233,54 @@ describe('apps (MCP)', () => {
     expect(envelopada).toBe(true)
     expect(vistas.flat()).not.toContain('issues__apagar')
     expect(vistas[0]).not.toContain('issues__buscar')
+    // o passo guarda a consulta e o que foi liberado, só nome e app (#648)
+    const passos = db.execucao(e.id)?.passos ?? []
+    const daBusca = passos.find((p) => p.busca)
+    expect(daBusca?.busca).toEqual({
+      consulta: 'apagar buscar issue',
+      liberadas: [{ nome: 'issues__buscar', app: 'Issues' }],
+    })
+    expect(JSON.stringify(passos)).not.toContain('Busca issues pelo texto')
+    const ex = db.execucao(e.id)
+    expect(ex && kitDaExecucao(ex)).toEqual({ carregadas: expect.any(Number), sobDemanda: 1 })
+    expect(passos.filter((p) => p.kit)).toHaveLength(1)
     await apps.encerra()
+  })
+
+  test('busca sem nada achado: o passo guarda a lista vazia; sem adiamento, sem passo de kit', async () => {
+    let n = 0
+    const roteiro: Provedor = {
+      async responde() {
+        n++
+        if (n > 1) return { texto: 'fim', chamadas: [], uso: { entrada: 1, saida: 1 } }
+        return {
+          texto: '',
+          chamadas: [{ id: 'b1', nome: 'buscar_ferramentas', argumentos: { consulta: 'zzz qqq' } }],
+          uso: { entrada: 1, saida: 1 },
+        }
+      },
+    }
+    const { db, apps, motor, conexao, agente, pede } = prepara(roteiro, { limiteFerramentas: 1 })
+    db.atualizaAgente(agente.id, { acessos: { [chaveApp(conexao.id)]: 'escrever' } })
+    await apps.testa(conexao)
+    const e = pede('ache algo')
+    await motor.ocioso()
+    const passos = db.execucao(e.id)?.passos ?? []
+    expect(passos.find((p) => p.busca)?.busca).toEqual({ consulta: 'zzz qqq', liberadas: [] })
+    expect(kitDaExecucao({ passos })?.sobDemanda).toBe(2)
+
+    // limite alto: nada adiado, nenhum passo de kit
+    const outro = prepara({
+      responde: async () => ({ texto: 'ok', chamadas: [], uso: { entrada: 1, saida: 1 } }),
+    })
+    outro.db.atualizaAgente(outro.agente.id, { acessos: { [chaveApp(outro.conexao.id)]: 'escrever' } })
+    await outro.apps.testa(outro.conexao)
+    const e2 = outro.pede('oi')
+    await outro.motor.ocioso()
+    const ex2 = outro.db.execucao(e2.id)
+    expect(ex2 && kitDaExecucao(ex2)).toBeNull()
+    await apps.encerra()
+    await outro.apps.encerra()
   })
 
   test('conecta a um servidor local por stdio de verdade', async () => {

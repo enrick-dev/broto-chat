@@ -363,6 +363,26 @@ export interface Passo {
   texto: string
   estado: 'feito' | 'rodando' | 'falhou' | 'esperando'
   em: number
+  /**
+   * passo da busca de ferramentas (ADR 0041): a consulta e o que ficou liberado, só nome e app
+   * (nunca a descrição, que vem do servidor do app). Vazia quando nada foi achado.
+   */
+  busca?: { consulta: string; liberadas: { nome: string; app: string }[] }
+  /**
+   * passo que diz quantas ferramentas a execução começou com (carregadas) e quantas ficaram
+   * para a busca (sob demanda). Só aparece quando alguma ficou sob demanda.
+   */
+  kit?: { carregadas: number; sobDemanda: number }
+}
+
+/**
+ * Quantas ferramentas a execução carregou no início e quantas ficaram sob demanda. null quando
+ * nada ficou sob demanda (ou a execução é anterior a isso).
+ */
+export function kitDaExecucao(
+  e: Pick<Execucao, 'passos'>,
+): { carregadas: number; sobDemanda: number } | null {
+  return e.passos.find((p) => p.kit)?.kit ?? null
 }
 
 export interface Mensagem {
