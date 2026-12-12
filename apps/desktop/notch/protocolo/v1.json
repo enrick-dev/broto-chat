@@ -7,6 +7,9 @@
       "{\"v\":1,\"tipo\":\"estado\",\"time\":[],\"pedeVoce\":0}",
       "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"versao\":\"abcdef0123456789\",\"agente\":\"Lia\",\"texto\":\"Mandar o e-mail para a Ana?\",\"risco\":\"baixo\"},{\"id\":\"ok_2\",\"versao\":\"0123456789abcdef\",\"agente\":\"Max\",\"texto\":\"Apagar a pasta antiga\",\"risco\":\"alto\"}]}",
       "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[]}",
+      "{\"v\":1,\"tipo\":\"decisao\",\"id\":\"ok_1\",\"resultado\":\"feita\"}",
+      "{\"v\":1,\"tipo\":\"decisao\",\"id\":\"ok_1\",\"resultado\":\"mudou\"}",
+      "{\"v\":1,\"tipo\":\"decisao\",\"id\":\"ok_1\",\"resultado\":\"erro\"}",
       "{\"v\":1,\"tipo\":\"execucoes\",\"lista\":[{\"id\":\"ex_1\",\"agente\":\"Lia\",\"passo\":\"Lendo a planilha\"}]}",
       "{\"v\":1,\"tipo\":\"reacao\",\"agente\":\"Lia\",\"reacao\":\"entrega\",\"texto\":\"Relatório pronto\"}",
       "{\"v\":1,\"tipo\":\"encerrar\"}",
@@ -29,6 +32,19 @@
       { "linha": "{\"v\":1}", "motivo": "invalida" },
       { "linha": "{\"v\":1,\"tipo\":\"desconhecido\"}", "motivo": "invalida" },
       { "linha": "{\"v\":1,\"tipo\":\"encerrar\",\"sessao\":\"abc\"}", "motivo": "invalida" },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"decisao\",\"id\":\"ok_1\",\"resultado\":\"talvez\"}",
+        "motivo": "invalida"
+      },
+      { "linha": "{\"v\":1,\"tipo\":\"decisao\",\"id\":\"ok_1\"}", "motivo": "invalida" },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"decisao\",\"id\":\"../x\",\"resultado\":\"feita\"}",
+        "motivo": "invalida"
+      },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"decisao\",\"id\":\"ok_1\",\"resultado\":\"erro\",\"texto\":\"sessão expirou\"}",
+        "motivo": "invalida"
+      },
       { "linha": "{\"v\":1,\"tipo\":\"estado\",\"time\":[],\"pedeVoce\":-1}", "motivo": "invalida" },
       {
         "linha": "{\"v\":1,\"tipo\":\"estado\",\"time\":[{\"id\":\"ag_1\",\"nome\":\"Lia\",\"estado\":\"voando\"}],\"pedeVoce\":0}",

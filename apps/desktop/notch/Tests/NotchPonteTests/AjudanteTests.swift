@@ -65,6 +65,62 @@ final class AjudanteTests: XCTestCase {
     XCTAssertEqual(a.acao(.permitir("ok_2")), "{\"v\":1,\"tipo\":\"abrir\",\"id\":\"ok_2\"}\n")
   }
 
+  func testRiscoAltoNuncaSaiComoPermitirNemPorTecla() {
+    let a = Ajudante()
+    _ = a.recebe(pedidos)
+    XCTAssertEqual(
+      a.acao(.permitir("ok_2"), origem: .teclado(painelEmFoco: true)), "{\"v\":1,\"tipo\":\"abrir\",\"id\":\"ok_2\"}\n")
+    XCTAssertTrue(a.decidindo.isEmpty)
+  }
+
+  func testUmaDecisaoPorVezAteOAppResponder() {
+    let a = Ajudante()
+    _ = a.recebe(pedidos)
+    XCTAssertNotNil(a.acao(.permitir("ok_1")))
+    XCTAssertFalse(a.podeDecidir("ok_1"))
+    // segundo clique e recusar no mesmo pedido: nada sai
+    XCTAssertNil(a.acao(.permitir("ok_1")))
+    XCTAssertNil(a.acao(.recusar("ok_1")))
+    // outro pedido segue livre
+    XCTAssertTrue(a.podeDecidir("ok_2"))
+    XCTAssertEqual(a.recebe("{\"v\":1,\"tipo\":\"decisao\",\"id\":\"ok_1\",\"resultado\":\"mudou\"}"), [])
+    XCTAssertEqual(a.ultimoResultado?.id, "ok_1")
+    XCTAssertEqual(a.ultimoResultado?.resultado, .mudou)
+    XCTAssertTrue(a.podeDecidir("ok_1"))
+  }
+
+  func testRespostaParaPedidoQueNaoEsperavaNadaNaoMudaNada() {
+    let a = Ajudante()
+    _ = a.recebe(pedidos)
+    _ = a.recebe("{\"v\":1,\"tipo\":\"decisao\",\"id\":\"ok_1\",\"resultado\":\"feita\"}")
+    XCTAssertNil(a.ultimoResultado)
+  }
+
+  func testPedidoQueSaiuDaListaNaoFicaTravado() {
+    let a = Ajudante()
+    _ = a.recebe(pedidos)
+    _ = a.acao(.permitir("ok_1"))
+    _ = a.recebe("{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[]}")
+    XCTAssertTrue(a.decidindo.isEmpty)
+    XCTAssertFalse(a.seguraAberto)
+  }
+
+  func testTeclaForaDoPainelNuncaDecide() {
+    let a = Ajudante()
+    _ = a.recebe(pedidos)
+    XCTAssertNil(a.acao(.permitir("ok_1"), origem: .teclado(painelEmFoco: false)))
+    XCTAssertNil(a.acao(.recusar("ok_1"), origem: .teclado(painelEmFoco: false)))
+    XCTAssertTrue(a.podeDecidir("ok_1"))
+    XCTAssertNotNil(a.acao(.recusar("ok_1"), origem: .teclado(painelEmFoco: true)))
+  }
+
+  func testPedidoPendenteSeguraONotchAberto() {
+    let a = Ajudante()
+    XCTAssertFalse(a.seguraAberto)
+    _ = a.recebe(pedidos)
+    XCTAssertTrue(a.seguraAberto)
+  }
+
   func testPedidoQueOAppNaoMandouNaoSai() {
     let a = Ajudante()
     _ = a.recebe(pedidos)
