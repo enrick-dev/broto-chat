@@ -488,6 +488,11 @@ export type Risco = 'baixo' | 'medio' | 'alto'
 
 export interface Aprovacao {
   id: Id
+  /**
+   * versão do pedido, calculada pelo servidor sobre o que vai rodar e o que a pessoa vê; a
+   * decisão leva id e versão, e versão velha é ignorada (#533)
+   */
+  versao?: string
   workspaceId: Id
   execucaoId: Id
   agenteId: Id
@@ -1091,6 +1096,8 @@ export type Aviso =
   | { tipo: 'workspace' }
   | { tipo: 'proposta'; proposta: Proposta }
   | { tipo: 'mudanca'; mudanca: Mudanca }
+  /** o escopo de um agente nesta conversa mudou (a tela relê; o aviso não leva o escopo) */
+  | { tipo: 'escopo'; conversaId: Id; agenteId: Id }
 
 /**
  * Preço de tabela por milhão de tokens (entrada, saída), em dólares, da página de preços da
@@ -1259,9 +1266,11 @@ export * from './cartao'
 export * from './cerebro'
 export * from './computador'
 export * from './equipe'
+export * from './escopoConversa'
 export * from './gestao'
 export * from './gravacao'
 export * from './logSeguro'
 export * from './maquina'
+export * from './notch'
 export * from './skill'
 export * from './visibilidade'

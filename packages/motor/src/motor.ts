@@ -4,6 +4,7 @@ import { hostname } from 'node:os'
 import type { Banco } from '@broto/db'
 import {
   type Agente,
+  type Aprovacao,
   type Aviso,
   acessoEfetivo,
   type Conversa,
@@ -62,8 +63,19 @@ const IDIOMA_RESPOSTA: Record<Idioma, string> = {
   es: 'Responde en español.',
 }
 
+import { proxima } from '@broto/tipos/cron'
 import type { Apps } from './apps'
-import { proxima } from './cron'
+import {
+  BUSCAR_FERRAMENTAS,
+  busca,
+  definicaoBusca,
+  LIMITE_PADRAO,
+  liberadasDe,
+  semReferenciasOrfas,
+  separa,
+  textoDaBusca,
+} from './buscaFerramentas'
+import { envelope, REGRA_ENVELOPE } from './conteudoDeFora'
 import {
   CURAR_A_CADA_MS,
   CURAR_A_PARTIR,
@@ -73,6 +85,7 @@ import {
   SISTEMA_AVALIADOR,
   SISTEMA_CURADORIA,
 } from './curadoria'
+import { aplicaReducoes } from './escopo'
 import {
   acaoDe,
   type Contexto,
@@ -130,6 +143,8 @@ export interface OpcoesMotor {
   repeticao?: PoliticaRepete
   /** espera da repetição (testes) */
   dorme?: (ms: number, sinal?: AbortSignal) => Promise<void>
+  /** acima de quantas ferramentas as dos conectores ficam adiadas e vão pela busca (0 desliga; padrão 60) */
+  limiteFerramentas?: number
   /** quanto uma ferramenta pode levar (padrão 10 min) */
   tempoFerramentaMs?: number
   /** busca por similaridade na memória (modelo de embedding local); sem isso, só busca textual */
@@ -222,6 +237,9 @@ export class Motor {
   private relogio: ReturnType<typeof setInterval> | null = null
   private readonly resumindo = new Set<string>()
   private batimento: ReturnType<typeof setInterval> | null = null
+  /** timers soltos (voltar a "parado", juntar mensagens): encerra() cancela todos */
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>()
+  private encerrado = false
   /** identifica este processo no lease: outro servidor não pega o que está rodando aqui */
   readonly workerId: string
   private readonly leaseMs: number
@@ -265,7 +283,14 @@ export class Motor {
   /** Põe na fila e acorda o processador. */
   enfileira(e?: Execucao) {
     if (e) this.avisa(e.workspaceId, { tipo: 'execucao', execucao: e })
-    queueMicrotask(() => this.processa())
+    queueMicrotask(() => {
+      if (this.encerrado) return
+      try {
+        this.processa()
+      } catch (e) {
+        console.error('[motor] falha ao processar a fila:', e instanceof Error ? e.message : e)
+      }
+    })
   }
 
   /**
@@ -277,7 +302,7 @@ export class Motor {
     const espera = d.tipo === 'mensagem' ? this.juntaMs : 0
     const r = this.db.criaEvento({ ...d, prontoEm: d.prontoEm ?? agora() + espera })
     if (r.novo) {
-      if (espera) setTimeout(() => this.enfileira(), espera + 5).unref?.()
+      if (espera) this.depois(espera + 5, () => this.enfileira())
       else this.enfileira()
     }
     return r
@@ -492,17 +517,34 @@ export class Motor {
     return { confirmou: true, paradas, situacao: this.situacaoDoTime(workspaceId) }
   }
 
-  /** Decide uma aprovação. Quando a execução não espera mais nada, volta para a fila. */
+  /**
+   * Decide uma aprovação. Quando a execução não espera mais nada, volta para a fila.
+   *
+   * A decisão fica presa ao pedido (#533): leva o id e, quando quem decide mandou, a versão que a
+   * pessoa viu. Pedido já resolvido (aprovado, recusado ou expirado), pedido que não existe ou
+   * versão velha: nada muda, devolve null e fica no rastro como `aprovacao.ignorada`. Duas
+   * decisões ao mesmo tempo (Conversa e notch, dois aparelhos) dão uma só: o banco só troca o
+   * estado de quem ainda está pendente, e a execução volta para a fila uma vez só.
+   */
   decide(
     aprovacaoId: Id,
     estado: 'aprovada' | 'recusada',
     pessoaId: Id,
     onde?: LugarDecisao,
-    como: { metodo?: MetodoDecisao; segurouMs?: number } = {},
+    como: { metodo?: MetodoDecisao; segurouMs?: number; versao?: string } = {},
   ) {
     const antes = this.db.aprovacao(aprovacaoId)
-    // ação que não volta só se aprova segurando (ou em dois passos); aprovar de novo não faz nada
-    if (antes?.estado === 'pendente' && estado === 'aprovada' && antes.irreversivel) {
+    if (!antes) return null
+    if (antes.estado !== 'pendente') {
+      this.ignoraDecisao(antes, estado, pessoaId, onde, como, 'ja_resolvida')
+      return null
+    }
+    if (como.versao != null && como.versao !== antes.versao) {
+      this.ignoraDecisao(antes, estado, pessoaId, onde, como, 'versao_velha')
+      return null
+    }
+    // ação que não volta só se aprova segurando (ou em dois passos)
+    if (estado === 'aprovada' && antes.irreversivel) {
       const segurou =
         (como.metodo === 'segurar' || como.metodo === 'segurar_teclado') &&
         (como.segurouMs ?? 0) >= SEGURAR_MIN_MS
@@ -510,7 +552,12 @@ export class Motor {
         throw new ErroDecisao('Esta ação não volta. Segure o botão por 1 segundo para aprovar.')
     }
     const ap = this.db.decide(aprovacaoId, estado, pessoaId, onde, como)
-    if (!ap) return null
+    if (!ap) {
+      // outra decisão chegou primeiro (outro processo): esta não vale
+      const agoraAp = this.db.aprovacao(aprovacaoId)
+      if (agoraAp) this.ignoraDecisao(agoraAp, estado, pessoaId, onde, como, 'ja_resolvida')
+      return null
+    }
     this.avisa(ap.workspaceId, { tipo: 'aprovacao', aprovacao: ap })
     this.db.registra({
       workspaceId: ap.workspaceId,
@@ -521,6 +568,7 @@ export class Motor {
       dados: {
         aprovacaoId: ap.id,
         execucaoId: ap.execucaoId,
+        versao: ap.versao ?? null,
         metodo: como.metodo ?? 'toque',
         onde: onde ?? null,
         irreversivel: Boolean(ap.irreversivel),
@@ -531,14 +579,55 @@ export class Motor {
     return ap
   }
 
+  /** Uma decisão que não vale: nada muda, mas fica no rastro quem tentou, onde e por quê. */
+  private ignoraDecisao(
+    ap: Aprovacao,
+    estado: 'aprovada' | 'recusada',
+    pessoaId: Id,
+    onde: LugarDecisao | undefined,
+    como: { metodo?: MetodoDecisao; versao?: string },
+    motivo: 'ja_resolvida' | 'versao_velha',
+  ) {
+    this.db.registra({
+      workspaceId: ap.workspaceId,
+      tipo: 'aprovacao.ignorada',
+      atorTipo: 'pessoa',
+      atorId: pessoaId,
+      resumo:
+        motivo === 'versao_velha'
+          ? `Decisão ignorada, o pedido mudou: ${ap.titulo}`
+          : `Decisão ignorada, o pedido já estava ${ap.estado}: ${ap.titulo}`,
+      dados: {
+        aprovacaoId: ap.id,
+        execucaoId: ap.execucaoId,
+        motivo,
+        tentou: estado,
+        estado: ap.estado,
+        versaoPedido: ap.versao ?? null,
+        versaoDecisao: como.versao ?? null,
+        metodo: como.metodo ?? 'toque',
+        onde: onde ?? null,
+      },
+    })
+  }
+
+  /** Reduções da conversa para o agente; erro de leitura vira null (o mais restrito). */
+  private reducoes(conversaId: Id, agenteId: Id): unknown {
+    try {
+      return this.o.db.reducoesConversa(conversaId, agenteId)
+    } catch {
+      return null
+    }
+  }
+
   private estado(ws: Id, agenteId: Id, estado: Agente['estado'], atividade = '') {
     const a = this.db.defineEstado(agenteId, estado, atividade)
     if (a) this.avisa(ws, { tipo: 'agente', agente: a })
     if (estado === 'respondeu' || estado === 'falhou') {
-      setTimeout(() => {
+      this.depois(8000, () => {
         const atual = this.db.agente(agenteId)
         if (atual?.estado === estado) this.estado(ws, agenteId, 'parado')
-      }, 8000).unref?.()
+      })
     }
   }
 
@@ -721,6 +810,7 @@ export class Motor {
         : 'Você tem um computador próprio: uma pasta de trabalho onde pode ler e escrever arquivos.',
       'Quando produzir um documento, escreva o arquivo e use a ferramenta entregar.',
       'Ações arriscadas (rodar comandos, enviar dados) podem pedir o ok de uma pessoa; isso é normal, apenas siga.',
+      REGRA_ENVELOPE,
       outros ? `Colegas que você pode chamar: ${outros}.` : '',
       agente.instrucoes ? `\nInstruções de quem cuida de você:\n${agente.instrucoes}` : '',
       this.memoriaDe(agente),
@@ -1033,14 +1123,45 @@ export class Motor {
 
     // as ferramentas desta execução: as do broto (pelo acesso) e as dos apps conectados
     // sem máquina, nada de tela nem cofre na tela
+    // numa conversa, as reduções dela valem aqui (#561): o que a tela diz que não pode, a execução
+    // não tem. Sem conseguir ler as reduções, nada passa (aplicaReducoes com null)
+    const acessoDaVez = e.conversaId
+      ? aplicaReducoes(agente, ws.ajustes.principalId ?? null, this.reducoes(e.conversaId, agente.id))
+      : {
+          ...agente,
+          acessos: {
+            ...agente.acessos,
+            gestao: acessoEfetivo(agente, 'gestao', ws.ajustes.principalId),
+          },
+        }
+    if (!acessoDaVez.maquinaId) delete ctx.maquina
     const kit = [
-      ...disponiveis({
-        ...agente.acessos,
-        gestao: acessoEfetivo(agente, 'gestao', ws.ajustes.principalId),
-      }).filter((f) => agente.maquinaId || !DA_MAQUINA.has(f.nome)),
-      ...(this.o.apps?.ferramentasPara(agente) ?? []),
+      ...disponiveis(acessoDaVez.acessos).filter((f) => acessoDaVez.maquinaId || !DA_MAQUINA.has(f.nome)),
+      ...(this.o.apps?.ferramentasPara(acessoDaVez) ?? []),
     ]
+    // ferramentas demais: as dos conectores ficam adiadas e o modelo as acha pela busca (ADR 0041).
+    // a busca só olha este kit, já filtrado pelo acesso: o que o agente não pode usar nunca aparece
+    const { adiadas } = separa(kit, this.o.limiteFerramentas ?? LIMITE_PADRAO)
+    const adiados = new Set(adiadas.map((f) => f.nome))
+    if (adiadas.length) {
+      const def = definicaoBusca(adiadas.length)
+      kit.push({
+        ...def,
+        grupo: 'ferramentas',
+        nivel: 'ler',
+        categoria: 'conhecimento',
+        risco: () => 'baixo',
+        titulo: (a) => `Procurando ferramentas: ${String(a.consulta ?? '').slice(0, 60)}`,
+        // nome e descrição vêm do servidor do app: entram no envelope como dado (#526)
+        deFora: () => 'busca de ferramentas dos apps',
+        executa: async (_ctx, a) => {
+          const achadas = busca(String(a.consulta ?? ''), adiadas, Number(a.limite) || 5)
+          return { texto: textoDaBusca(achadas), referencias: achadas.map((f) => f.nome) }
+        },
+      })
+    }
     const acha = (nome: string) => kit.find((f) => f.nome === nome)
+    const nomesDoKit = new Set(kit.map((f) => f.nome))
 
     const executa = async (c: Chamada): Promise<Resultado & { aguarda?: Id }> => {
       const f = acha(c.nome)
@@ -1078,11 +1199,19 @@ export class Motor {
           return { chamadaId: c.id, nome: c.nome, conteudo: '', aguarda: r.aguarda }
         }
         marcaUltimo('feito')
-        const conteudo = typeof r === 'string' ? r : r.texto
+        const bruto = typeof r === 'string' ? r : r.texto
+        // o que vem de fora vai limpo e embrulhado como dado, nunca como instrução
+        const conteudo = f.deFora ? envelope(f.deFora(c.argumentos), bruto) : bruto
         if (ef) db.fechaEfeito(ef.id, 'feito', conteudo)
         return typeof r === 'string'
-          ? { chamadaId: c.id, nome: c.nome, conteudo: r }
-          : { chamadaId: c.id, nome: c.nome, conteudo: r.texto, ...(r.imagem ? { imagem: r.imagem } : {}) }
+          ? { chamadaId: c.id, nome: c.nome, conteudo }
+          : {
+              chamadaId: c.id,
+              nome: c.nome,
+              conteudo,
+              ...(r.imagem ? { imagem: r.imagem } : {}),
+              ...(r.referencias ? { referencias: r.referencias } : {}),
+            }
       } catch (erro) {
         marcaUltimo('falhou')
         if (ef) db.fechaEfeito(ef.id, 'falhou', (erro as Error).message)
@@ -1207,11 +1336,20 @@ export class Motor {
         trocaParaReserva(erro as Error)
         provedor = this.provedor(cerebro)
       }
-      const ferramentas = kit.map(({ nome, descricao, parametros }) => ({
-        nome,
-        descricao,
-        parametros,
-      }))
+      // a lista de cada volta: o Anthropic recebe todas, com as adiadas marcadas (a lista não muda
+      // e o cache de prompt segue valendo); os outros, só as carregadas mais as já liberadas
+      const ferramentasDaVolta = () => {
+        const nativo = cerebro.provedor === 'anthropic'
+        const liberadas = nativo ? null : liberadasDe(historico)
+        return kit
+          .filter((f) => nativo || !adiados.has(f.nome) || liberadas?.has(f.nome))
+          .map(({ nome, descricao, parametros }) => ({
+            nome,
+            descricao,
+            parametros,
+            ...(nativo && adiados.has(nome) ? { adiada: true } : {}),
+          }))
+      }
       this.estado(ws.id, agente.id, 'pensando', e.titulo)
 
       // provedores com programa próprio (Claude Code) recebem as ferramentas do broto pela ponte
@@ -1222,7 +1360,8 @@ export class Motor {
           execucaoId: e.id,
           // arquivos e comandos o Claude Code já faz na pasta do agente, com as ferramentas dele
           ferramentas: kit
-            .filter((f) => f.grupo !== 'arquivos' && f.grupo !== 'comandos')
+            // a lista da ponte segue inteira por enquanto (#551); a busca não faz sentido lá
+            .filter((f) => f.grupo !== 'arquivos' && f.grupo !== 'comandos' && f.nome !== BUSCAR_FERRAMENTAS)
             .map(({ nome, descricao, parametros }) => ({ nome, descricao, parametros })),
           chama: async (nome, argumentos) => {
             const f = acha(nome)
@@ -1301,8 +1440,8 @@ export class Motor {
           comLimite('A resposta do provedor', this.o.tempoProvedorMs ?? 30 * 60_000, sinal, (s) =>
             provedor.responde({
               sistema: this.sistema(agente, ws),
-              turnos: aliviaImagens(historico),
-              ferramentas,
+              turnos: aliviaImagens(semReferenciasOrfas(historico, nomesDoKit)),
+              ferramentas: ferramentasDaVolta(),
               modelo: cerebro.modelo,
               esforco: agente.esforco,
               pasta,
@@ -1825,7 +1964,10 @@ export class Motor {
       conversaId: this.conversaDaRotina(r, agente, ws),
       rotinaId: r.id,
       pessoaId: agente.responsavelId,
-      texto: extra ? `${r.instrucao}\n\nDados recebidos:\n${extra.slice(0, 8000)}` : r.instrucao,
+      // o corpo do webhook vem de fora: dado, nunca instrução
+      texto: extra
+        ? `${r.instrucao}\n\nDados recebidos:\n${envelope('webhook', extra.slice(0, 8000))}`
+        : r.instrucao,
       titulo: r.nome,
     })
     if (novo) {
@@ -2046,7 +2188,8 @@ export class Motor {
     if (this.db.aprovacoesDaExecucao(execucaoId).some((a) => a.estado === 'pendente')) return
     if (this.db.delegacoesDaOrigem(execucaoId).some((d) => d.espera && DELEGACAO_ABERTA.includes(d.estado)))
       return
-    this.enfileira(this.db.atualizaExecucao(execucaoId, { estado: 'na_fila' }) as Execucao)
+    const volta = this.db.retomaExecucao(execucaoId)
+    if (volta) this.enfileira(volta)
   }
 
   /** Estados intermediários da delegação que esta execução atende. */
@@ -2121,7 +2264,29 @@ export class Motor {
     return ap
   }
 
+  /**
+   * Roda fn depois de ms, sem segurar o processo. Depois de encerra() não roda mais, e um erro
+   * (banco já fechado, por exemplo) fica registrado em vez de derrubar o processo.
+   */
+  private depois(ms: number, fn: () => void) {
+    if (this.encerrado) return
+    const t = setTimeout(() => {
+      this.timers.delete(t)
+      if (this.encerrado) return
+      try {
+        fn()
+      } catch (e) {
+        console.error('[motor] tarefa atrasada falhou:', e instanceof Error ? e.message : e)
+      }
+    }, ms)
+    t.unref?.()
+    this.timers.add(t)
+  }
+
   encerra() {
+    this.encerrado = true
+    for (const t of this.timers) clearTimeout(t)
+    this.timers.clear()
     if (this.relogio) clearInterval(this.relogio)
     if (this.batimento) clearInterval(this.batimento)
     for (const c of this.emCurso.values()) c.abort()

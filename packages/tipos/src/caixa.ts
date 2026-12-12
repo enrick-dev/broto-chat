@@ -17,7 +17,7 @@ import type {
  */
 export interface ItemCaixa {
   chave: string
-  tipo: 'aprovacao' | 'proposta' | 'mencao' | 'falha' | 'entrega' | 'revisao' | 'wiki'
+  tipo: 'aprovacao' | 'proposta' | 'mencao' | 'falha' | 'entrega' | 'revisao' | 'wiki' | 'servidor'
   titulo: string
   texto: string
   em: number
@@ -31,6 +31,7 @@ export interface ItemCaixa {
     | { tela: 'tarefa'; tarefaId: Id }
     | { tela: 'entrega'; entregaId: Id }
     | { tela: 'wiki'; paginaId: Id }
+    | { tela: 'servidor' }
   /** pede uma ação sua (aprovar, revisar) e não some ao ler */
   pendente: boolean
 }
@@ -48,6 +49,8 @@ export interface DadosCaixa {
   paginas: PaginaWiki[]
   /** propostas do braço direito que esta pessoa decide */
   propostas?: Proposta[]
+  /** problemas de saúde do servidor, só para quem cuida dos ajustes */
+  avisosServidor?: { chave: string; titulo: string; texto: string; em: number }[]
   /** só o que aconteceu depois disto (aprovações e revisões pendentes entram sempre) */
   desde: number
 }
@@ -183,5 +186,36 @@ export function montaCaixa(d: DadosCaixa): ItemCaixa[] {
     })
   }
 
+  for (const a of d.avisosServidor ?? []) {
+    itens.push({
+      ...a,
+      tipo: 'servidor',
+      agenteId: null,
+      autor: 'Servidor',
+      alvo: { tela: 'servidor' },
+      pendente: true,
+    })
+  }
+
   return itens.sort((a, b) => Number(b.pendente) - Number(a.pendente) || b.em - a.em)
+}
+
+/** Estado de uma linha da saúde do servidor. */
+export type EstadoSaude = 'ok' | 'atencao' | 'problema'
+
+export interface LinhaSaude {
+  id: 'versao' | 'atualizacao' | 'copia' | 'https' | 'disco' | `maquina:${string}`
+  titulo: string
+  /** o valor em uma frase curta: "0.1.0, canal estável" */
+  detalhe: string
+  estado: EstadoSaude
+  /** o que fazer, ao lado da linha; null quando está tudo certo */
+  acao: { id: 'copiar' | 'atualizar' | 'https' | 'liberar-disco' | 'ver-maquina'; rotulo: string } | null
+}
+
+export interface SaudeServidor {
+  geradoEm: number
+  /** o pior estado entre as linhas */
+  estado: EstadoSaude
+  linhas: LinhaSaude[]
 }

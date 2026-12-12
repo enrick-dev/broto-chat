@@ -1,0 +1,413 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  type EntradaNotch,
+  escreveNotch,
+  LINHA_MAX_NOTCH,
+  leEntradaNotch,
+  leSaidaNotch,
+  type MotivoErroNotch,
+} from '@broto/tipos'
+import { type AcaoNotch, LeitorDeLinhas, PonteNotch, type ProcessoNotch, processoDoAjudante } from './notch'
+
+const pastaNotch = join(import.meta.dir, '..', 'notch')
+
+interface Invalida {
+  linha: string
+  motivo: MotivoErroNotch
+  recebida?: number
+}
+interface Lado {
+  validas: string[]
+  invalidas: Invalida[]
+}
+const exemplos = JSON.parse(readFileSync(join(pastaNotch, 'protocolo', 'v1.json'), 'utf8')) as {
+  versao: number
+  entrada: Lado
+  saida: Lado
+}
+
+describe('protocolo do notch (exemplos compartilhados com o Swift)', () => {
+  test('a versão dos exemplos é a do protocolo', () => {
+    expect(exemplos.versao).toBe(1)
+  })
+
+  for (const [lado, le] of [
+    ['entrada', leEntradaNotch],
+    ['saida', leSaidaNotch],
+  ] as const) {
+    for (const linha of exemplos[lado].validas) {
+      test(`${lado} aceita ${linha}`, () => {
+        const r = le(linha)
+        expect(r.ok).toBe(true)
+        // escrever de novo dá a mesma mensagem, com v primeiro
+        if (r.ok) {
+          const escrita = escreveNotch(r.mensagem)
+          expect(escrita.startsWith('{"v":1,"tipo":')).toBe(true)
+          expect(escrita.endsWith('\n')).toBe(true)
+          expect(JSON.parse(escrita)).toEqual(JSON.parse(linha))
+        }
+      })
+    }
+    for (const inv of exemplos[lado].invalidas) {
+      test(`${lado} recusa (${inv.motivo}) ${inv.linha}`, () => {
+        const r = le(inv.linha)
+        expect(r.ok).toBe(false)
+        if (!r.ok) {
+          expect(r.motivo).toBe(inv.motivo)
+          expect(r.recebida).toBe(inv.recebida)
+        }
+      })
+    }
+  }
+
+  test('linha longa demais é recusada antes de ler', () => {
+    const texto = 'a'.repeat(LINHA_MAX_NOTCH)
+    const r = leEntradaNotch(`{"v":1,"tipo":"reacao","agente":"Lia","reacao":"entrega","texto":"${texto}"}`)
+    expect(r).toEqual({ ok: false, motivo: 'longa' })
+  })
+
+  test('texto no limite passa; um a mais não', () => {
+    const linha = (n: number) =>
+      `{"v":1,"tipo":"reacao","agente":"Lia","reacao":"entrega","texto":"${'é'.repeat(n)}"}`
+    expect(leEntradaNotch(linha(280)).ok).toBe(true)
+    expect(leEntradaNotch(linha(281)).ok).toBe(false)
+  })
+})
+
+describe('leitor de linhas', () => {
+  test('junta pedaços e separa linhas', () => {
+    const linhas: string[] = []
+    const l = new LeitorDeLinhas(
+      (x) => linhas.push(x),
+      () => {},
+    )
+    l.empurra('{"a":')
+    l.empurra('1}\n{"b":2}\r\n\n{"c"')
+    l.empurra(':3}\n')
+    expect(linhas).toEqual(['{"a":1}', '{"b":2}', '{"c":3}'])
+  })
+
+  test('descarta a linha longa inteira, mesmo em pedaços, e segue', () => {
+    const linhas: string[] = []
+    let longas = 0
+    const l = new LeitorDeLinhas(
+      (x) => linhas.push(x),
+      () => longas++,
+      10,
+    )
+    l.empurra('123456')
+    l.empurra('7890123')
+    l.empurra('456\nok\n')
+    l.empurra('12345678901\nfim\n')
+    expect(linhas).toEqual(['ok', 'fim'])
+    expect(longas).toBe(2)
+  })
+})
+
+/** Um ajudante de mentira e um relógio de mentira. */
+function montaPonte(opcoes: { abreFalha?: boolean } = {}) {
+  let agora = 0
+  const esperas: { ms: number; fn: () => void; cancelada: boolean }[] = []
+  const registros: string[] = []
+  const acoes: AcaoNotch[] = []
+  const processos: FalsoProcesso[] = []
+
+  class FalsoProcesso implements ProcessoNotch {
+    escritas: string[] = []
+    encerrado = false
+    private ler: (p: string) => void = () => {}
+    private sair: () => void = () => {}
+    escreve(t: string) {
+      this.escritas.push(t)
+    }
+    aoLer(fn: (p: string) => void) {
+      this.ler = fn
+    }
+    aoSair(fn: () => void) {
+      this.sair = fn
+    }
+    encerra() {
+      this.encerrado = true
+      this.sair()
+    }
+    fala(t: string) {
+      this.ler(t)
+    }
+    cai() {
+      this.sair()
+    }
+    get mensagens() {
+      return this.escritas.map((e) => JSON.parse(e))
+    }
+  }
+
+  const ponte = new PonteNotch({
+    inicia: () => {
+      if (opcoes.abreFalha) throw new Error('ENOENT')
+      const p = new FalsoProcesso()
+      processos.push(p)
+      return p
+    },
+    registra: (t) => registros.push(t),
+    aoAgir: (a) => acoes.push(a),
+    agora: () => agora,
+    espera: (ms, fn) => {
+      const e = { ms, fn, cancelada: false }
+      esperas.push(e)
+      return () => {
+        e.cancelada = true
+      }
+    },
+  })
+  const passa = (ms: number) => {
+    agora += ms
+  }
+  const rodaEspera = () => {
+    const e = esperas.find((x) => !x.cancelada)
+    if (!e) throw new Error('nenhuma espera')
+    e.cancelada = true
+    passa(e.ms)
+    e.fn()
+    return e.ms
+  }
+  const ultimo = () => processos[processos.length - 1] as FalsoProcesso
+  return { ponte, processos, ultimo, registros, acoes, esperas, passa, rodaEspera }
+}
+
+const PRONTO = '{"v":1,"tipo":"pronto","versoes":[1]}\n'
+const PEDIDOS: EntradaNotch = {
+  v: 1,
+  tipo: 'pedidos',
+  lista: [
+    { id: 'ok_1', agente: 'Lia', texto: 'Mandar o e-mail?', risco: 'baixo' },
+    { id: 'ok_2', agente: 'Max', texto: 'Apagar a pasta', risco: 'alto' },
+  ],
+}
+
+describe('ponte do notch', () => {
+  test('guarda o que mandar até o ajudante ficar pronto e então manda', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ponte.envia({ v: 1, tipo: 'estado', time: [], pedeVoce: 1 })
+    t.ponte.envia({ v: 1, tipo: 'reacao', agente: 'Lia', reacao: 'entrega', texto: 'Pronto' })
+    t.ponte.envia(PEDIDOS)
+    expect(t.ultimo().escritas).toEqual([])
+    t.ultimo().fala(PRONTO)
+    expect(t.ponte.estado).toBe('pronta')
+    expect(t.ultimo().mensagens.map((m) => m.tipo)).toEqual(['estado', 'pedidos'])
+    t.ponte.envia({ v: 1, tipo: 'reacao', agente: 'Lia', reacao: 'falha', texto: 'Deu erro' })
+    expect(t.ultimo().escritas.at(-1)?.startsWith('{"v":1,"tipo":"reacao"')).toBe(true)
+  })
+
+  test('permitir e recusar voltam com o id do pedido', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ponte.envia(PEDIDOS)
+    t.ultimo().fala(PRONTO)
+    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"ok_1"}\n{"v":1,"tipo":"recusar","id":"ok_2"}\n')
+    t.ultimo().fala('{"v":1,"tipo":"abrir","id":null}\n')
+    expect(t.acoes).toEqual([
+      { tipo: 'permitir', id: 'ok_1' },
+      { tipo: 'recusar', id: 'ok_2' },
+      { tipo: 'abrir', id: null },
+    ])
+  })
+
+  test('risco alto não se aprova no notch: permitir vira abrir o app', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ponte.envia(PEDIDOS)
+    t.ultimo().fala(PRONTO)
+    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"ok_2"}\n')
+    expect(t.acoes).toEqual([{ tipo: 'abrir', id: 'ok_2' }])
+  })
+
+  test('pedido que o app não mandou é ignorado', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ponte.envia(PEDIDOS)
+    t.ultimo().fala(PRONTO)
+    t.ponte.envia({ v: 1, tipo: 'pedidos', lista: [] })
+    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"ok_1"}\n{"v":1,"tipo":"abrir","id":"outro"}\n')
+    expect(t.acoes).toEqual([])
+    expect(t.registros.filter((r) => r.includes('ignorado'))).toHaveLength(2)
+  })
+
+  test('versão desconhecida ou linha estranha do ajudante: registra sem a linha e segue', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ponte.envia(PEDIDOS)
+    t.ultimo().fala(PRONTO)
+    t.ultimo().fala('{"v":2,"tipo":"permitir","id":"ok_1"}\nsegredo-qualquer\n')
+    t.ultimo().fala('{"v":1,"tipo":"erro","motivo":"versao_desconhecida","recebida":2}\n')
+    expect(t.acoes).toEqual([])
+    expect(t.ponte.estado).toBe('pronta')
+    expect(t.registros).toEqual([
+      'Notch: mensagem do ajudante em versão desconhecida (2), ignorada',
+      'Notch: mensagem invalida do ajudante, ignorada',
+      'Notch: o ajudante recusou a versão 2',
+    ])
+    expect(t.registros.join(' ')).not.toContain('segredo')
+  })
+
+  test('ajudante que não fala a versão 1 desliga o notch sem religar', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ultimo().fala('{"v":1,"tipo":"pronto","versoes":[2]}\n')
+    expect(t.ponte.estado).toBe('desligada')
+    expect(t.ultimo().encerrado).toBe(true)
+    expect(t.esperas).toHaveLength(0)
+  })
+
+  test('religa até 3 vezes (1 s, 2 s, 4 s) e desiste em silêncio', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    const esperas: number[] = []
+    for (let i = 0; i < 3; i++) {
+      t.ultimo().cai()
+      expect(t.ponte.estado).toBe('esperando')
+      esperas.push(t.rodaEspera())
+    }
+    expect(esperas).toEqual([1000, 2000, 4000])
+    expect(t.processos).toHaveLength(4)
+    t.ultimo().cai()
+    expect(t.ponte.estado).toBe('desistiu')
+    expect(t.esperas.filter((e) => !e.cancelada)).toHaveLength(0)
+    expect(t.processos).toHaveLength(4)
+    expect(t.registros.at(-1)).toBe('Notch: o ajudante caiu de novo; o app segue sem notch')
+  })
+
+  test('depois de religar, manda de novo o estado guardado', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ponte.envia(PEDIDOS)
+    t.ultimo().fala(PRONTO)
+    t.ultimo().cai()
+    t.rodaEspera()
+    t.ultimo().fala(PRONTO)
+    expect(t.ultimo().mensagens.map((m) => m.tipo)).toEqual(['pedidos'])
+  })
+
+  test('60 s de pé zera a contagem', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ultimo().cai()
+    t.rodaEspera()
+    t.ultimo().cai()
+    t.rodaEspera()
+    t.passa(60_000)
+    t.ultimo().cai()
+    expect(t.rodaEspera()).toBe(1000)
+  })
+
+  test('religar nas configurações zera a contagem depois de desistir', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    for (let i = 0; i < 3; i++) {
+      t.ultimo().cai()
+      t.rodaEspera()
+    }
+    t.ultimo().cai()
+    expect(t.ponte.estado).toBe('desistiu')
+    t.ponte.liga()
+    expect(t.ponte.estado).toBe('ligando')
+    expect(t.processos).toHaveLength(5)
+    t.ultimo().cai()
+    expect(t.rodaEspera()).toBe(1000)
+  })
+
+  test('ajudante que nem abre conta como queda e não derruba o app', () => {
+    const t = montaPonte({ abreFalha: true })
+    t.ponte.liga()
+    for (let i = 0; i < 3; i++) t.rodaEspera()
+    expect(t.ponte.estado).toBe('desistiu')
+  })
+
+  test('desligar manda encerrar e não religa', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ultimo().fala(PRONTO)
+    t.ponte.desliga()
+    expect(t.ultimo().mensagens).toEqual([{ v: 1, tipo: 'encerrar' }])
+    expect(t.ultimo().encerrado).toBe(true)
+    expect(t.ponte.estado).toBe('desligada')
+    expect(t.esperas).toHaveLength(0)
+  })
+
+  test('desligar durante a espera cancela a religação', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ultimo().cai()
+    t.ponte.desliga()
+    expect(t.esperas.every((e) => e.cancelada)).toBe(true)
+  })
+})
+
+// Com o ajudante compilado (`swift build` em apps/desktop/notch, no CI do Mac), a ponte fala com o
+// binário de verdade. Sem ele (Linux, Windows), o teste é pulado.
+const binario = join(pastaNotch, '.build', 'debug', 'broto-notch')
+
+describe.skipIf(!existsSync(binario))('ponte com o ajudante compilado', () => {
+  const pontes: PonteNotch[] = []
+  // nenhum ajudante fica vivo depois do teste, nem quando o teste falha
+  afterEach(() => {
+    for (const p of pontes.splice(0)) p.desliga()
+  })
+
+  const montaReal = () => {
+    const registros: string[] = []
+    const processos: ProcessoNotch[] = []
+    const ponte = new PonteNotch({
+      inicia: () => {
+        const p = processoDoAjudante(binario)
+        processos.push(p)
+        return p
+      },
+      registra: (t) => registros.push(t),
+      aoAgir: () => {},
+      espera: (_ms, fn) => {
+        const t = setTimeout(fn, 1)
+        return () => clearTimeout(t)
+      },
+    })
+    pontes.push(ponte)
+    return { ponte, registros, processos }
+  }
+
+  const ate = async (cond: () => boolean) => {
+    for (let i = 0; i < 1000 && !cond(); i++) await Bun.sleep(10)
+    expect(cond()).toBe(true)
+  }
+
+  test(
+    'fica pronto, recusa versão desconhecida e encerra',
+    async () => {
+      const { ponte, registros, processos } = montaReal()
+      ponte.liga()
+      await ate(() => ponte.estado === 'pronta')
+      ponte.envia(PEDIDOS)
+      // linha de versão futura, escrita direto no processo
+      processos[0]?.escreve('{"v":9,"tipo":"estado"}\n')
+      await ate(() => registros.includes('Notch: o ajudante recusou a versão 9'))
+      ponte.desliga()
+      expect(ponte.estado).toBe('desligada')
+      expect(processos).toHaveLength(1)
+    },
+    { timeout: 20_000 },
+  )
+
+  test(
+    'cai e é religado',
+    async () => {
+      const { ponte, registros, processos } = montaReal()
+      ponte.liga()
+      await ate(() => ponte.estado === 'pronta')
+      processos[0]?.encerra()
+      await ate(() => processos.length === 2 && ponte.estado === 'pronta')
+      expect(registros).toContain('Notch: o ajudante caiu; religando (1 de 3)')
+    },
+    { timeout: 20_000 },
+  )
+})

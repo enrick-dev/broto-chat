@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Banco } from '@broto/db'
 import type { Aviso } from '@broto/tipos'
-import { descreve, proxima, valida } from './cron'
+import { descreve, proxima, valida } from '@broto/tipos/cron'
 import { dentro, ferramenta } from './ferramentas'
 import type { Provedor } from './historico'
 import { ErroDecisao, Motor, resumoDe } from './motor'
@@ -167,6 +167,42 @@ describe('motor', () => {
     pede('rode `ls`')
     await motor.ocioso()
     expect(db.aprovacoes(w.id)).toHaveLength(0)
+  })
+
+  describe('reduções da conversa (#561)', () => {
+    const capta = () => {
+      const vistas: string[][] = []
+      const provedor: Provedor = {
+        responde: async (p) => {
+          vistas.push(p.ferramentas.map((f) => f.nome))
+          return { texto: 'ok', chamadas: [], uso: { entrada: 0, saida: 0 } }
+        },
+      }
+      return { vistas, provedor }
+    }
+
+    test('comandos tirados nesta conversa: a execução não tem a ferramenta', async () => {
+      const { vistas, provedor } = capta()
+      const { db, motor, pede, agente, conversa, p } = prepara(provedor)
+      pede('oi')
+      await motor.ocioso()
+      expect(vistas.at(-1)).toContain('rodar_comando')
+      db.reduzConversa(conversa.id, agente.id, 'comandos', 'nenhum', p.id)
+      pede('rode `ls`')
+      await motor.ocioso()
+      expect(vistas.at(-1)).not.toContain('rodar_comando')
+    })
+
+    test('sem ler as reduções, nada passa', async () => {
+      const { vistas, provedor } = capta()
+      const { db, motor, pede } = prepara(provedor)
+      db.reducoesConversa = () => {
+        throw new Error('banco fora')
+      }
+      pede('rode `ls`')
+      await motor.ocioso()
+      expect(vistas.at(-1)).not.toContain('rodar_comando')
+    })
   })
 
   test('erro do provedor vira mensagem de erro', async () => {

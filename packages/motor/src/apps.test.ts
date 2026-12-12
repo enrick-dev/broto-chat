@@ -46,7 +46,7 @@ function servidorDeTeste() {
   return { s, apagados }
 }
 
-function prepara(roteiro: Provedor) {
+function prepara(roteiro: Provedor, extra: Partial<ConstructorParameters<typeof Motor>[0]> = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'broto-apps-'))
   pastas.push(dataDir)
   const db = new Banco()
@@ -80,6 +80,7 @@ function prepara(roteiro: Provedor) {
     claudeBin: 'claude',
     provedorDe: () => roteiro,
     apps,
+    ...extra,
   })
   const conexao = db.criaConexao({
     workspaceId: w.id,
@@ -152,7 +153,10 @@ describe('apps (MCP)', () => {
     pede('procure issues de login')
     await motor.ocioso()
     const ultima = db.mensagens(conversa.id).at(-1)
-    expect(ultima?.texto).toBe('Resultado: achei 2 issues sobre login')
+    // o resultado do app chega ao modelo embrulhado como dado de fora
+    expect(ultima?.texto).toBe(
+      'Resultado: <dado_de_fora origem="app Issues">\nachei 2 issues sobre login\n</dado_de_fora>',
+    )
     expect(JSON.stringify(ultima?.partes)).toContain('Issues: Buscar issues')
     await apps.encerra()
   })
@@ -170,7 +174,7 @@ describe('apps (MCP)', () => {
     motor.decide(ap?.id ?? '', 'aprovada', 'x', undefined, { metodo: 'segurar', segurouMs: 1000 })
     await motor.ocioso()
     expect(apagados).toEqual(['42'])
-    expect(db.mensagens(conversa.id).at(-1)?.texto).toBe('Resultado: apaguei 42')
+    expect(db.mensagens(conversa.id).at(-1)?.texto).toContain('\napaguei 42\n')
     await apps.encerra()
   })
 
@@ -183,6 +187,52 @@ describe('apps (MCP)', () => {
     expect(nomes()).toEqual(['issues__buscar'])
     db.atualizaAgente(agente.id, { acessos: { ...agente.acessos, [chaveApp(conexao.id)]: 'nenhum' } })
     expect(nomes()).toEqual([])
+    await apps.encerra()
+  })
+
+  test('resultado de app vem de fora: a ferramenta declara a origem para o envelope', async () => {
+    const { db, apps, conexao, agente } = prepara(chamaUmaVez('x', {}))
+    await apps.testa(conexao)
+    const fs = apps.ferramentasPara(db.agente(agente.id) as never)
+    expect(fs.length).toBeGreaterThan(0)
+    for (const f of fs) expect(f.deFora?.({})).toBe(`app ${conexao.nome}`)
+    await apps.encerra()
+  })
+
+  test('busca de ferramentas: com "ler", a de escrita nunca aparece nem entra na lista', async () => {
+    const vistas: string[][] = []
+    const achadas: string[] = []
+    let envelopada = false
+    const roteiro: Provedor = {
+      async responde(p) {
+        vistas.push(p.ferramentas.map((f) => f.nome))
+        const ultimo = p.turnos.at(-1)
+        if (ultimo?.papel === 'ferramenta') {
+          achadas.push(...(ultimo.resultados[0]?.referencias ?? []))
+          envelopada = ultimo.resultados[0]?.conteudo.startsWith('<dado_de_fora') ?? false
+          return { texto: 'fim', chamadas: [], uso: { entrada: 1, saida: 1 } }
+        }
+        return {
+          texto: '',
+          chamadas: [
+            { id: 'b1', nome: 'buscar_ferramentas', argumentos: { consulta: 'apagar buscar issue' } },
+          ],
+          uso: { entrada: 1, saida: 1 },
+        }
+      },
+    }
+    // limite 1: as ferramentas do app ficam adiadas
+    const { db, apps, motor, conexao, agente, pede } = prepara(roteiro, { limiteFerramentas: 1 })
+    db.atualizaAgente(agente.id, { acessos: { [chaveApp(conexao.id)]: 'ler' } })
+    await apps.testa(conexao)
+    const e = pede('ache e apague a issue 42')
+    await motor.ocioso()
+    expect(db.execucao(e.id)?.estado).toBe('pronta')
+    expect(achadas).toEqual(['issues__buscar'])
+    // a descrição vem do servidor do app: chega ao modelo dentro do envelope
+    expect(envelopada).toBe(true)
+    expect(vistas.flat()).not.toContain('issues__apagar')
+    expect(vistas[0]).not.toContain('issues__buscar')
     await apps.encerra()
   })
 

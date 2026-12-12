@@ -133,7 +133,7 @@ const novo = async (email: string) => {
 describe('funções puras', () => {
   test('co-author: só o do Claude, nunca o de agente', () => {
     const m = mensagemDeCommit(
-      'feat: x\n\nCo-authored-by: Davi <davi@agentes.chat>\nco-authored-by: Outro <o@agents.127.0.0.1>',
+      'feat: x\n\nCo-authored-by: Davi <davi@exemplo.dev>\nco-authored-by: Outro <o@agents.127.0.0.1>',
     )
     expect(m).toBe(`feat: x\n\n${COAUTOR_GITHUB}\n`)
     expect(m.match(/co-authored-by/gi)).toHaveLength(1)
