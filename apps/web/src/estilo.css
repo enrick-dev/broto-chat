@@ -2511,6 +2511,12 @@ kbd {
 }
 .menu-kbd {
   margin-left: auto;
+  padding: 0 0 0 16px;
+  border: 0;
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--texto-suave);
 }
 
 /* ---- uso e custo */
@@ -2900,7 +2906,9 @@ kbd {
   line-height: 1.35;
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
 }
-.balao::after {
+/* a seta só no balão de fala do Broto; o balão de menu (.balao em molde.css) não tem seta */
+.balao-cima::after,
+.balao-pontos::after {
   content: "";
   position: absolute;
   width: 10px;
