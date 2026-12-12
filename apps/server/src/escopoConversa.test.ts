@@ -59,6 +59,12 @@ describe('escopo visível da Conversa (#294)', () => {
     expect(comandos.motivo).toBe('desligado-no-agente')
   })
 
+  test('mostra o mesmo acesso que a execução tem: sem máquina, sem tela', async () => {
+    const e = await escopo()
+    const tela = e.naoPode.find((x: { grupo: string }) => x.grupo === 'computador')
+    expect(tela?.acesso).toBe('nenhum')
+  })
+
   test('reduz só nesta conversa, deixa rastro e não amplia', async () => {
     const r = await pede('POST', `/api/w/${ws}/conversas/${dm}/escopo/reduzir`, {
       agenteId: seiva,

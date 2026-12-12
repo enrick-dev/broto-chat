@@ -13,6 +13,7 @@ import {
   descreve,
   desfaz,
   ErroDecisao,
+  escopoDoMotor,
   type GanchosGestao,
   Motor,
   nomeDeHabilidade,
@@ -51,7 +52,6 @@ import {
   destinoDoPedido,
   type Evento,
   EXPRESSOES_BROTO,
-  escopoConversa,
   escopoDe,
   filtraPassos,
   GRUPOS_FERRAMENTAS,
@@ -2205,7 +2205,7 @@ export function criaApp(d: Dependencias) {
   }
   const escopoAgora = (conv: Conversa, a: Agente) => {
     const ws = db.workspace(conv.workspaceId) as Workspace
-    return escopoConversa(a, ws.ajustes.principalId ?? null, db.reducoesConversa(conv.id, a.id))
+    return escopoDoMotor(a, ws.ajustes.principalId ?? null, db.reducoesConversa(conv.id, a.id))
   }
 
   w.get('/conversas/:id/escopo', (c) => {
