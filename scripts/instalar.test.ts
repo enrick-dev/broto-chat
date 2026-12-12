@@ -38,7 +38,7 @@ function funcao(nome: string) {
   const linha = script.match(new RegExp(`^${nome}\\(\\) \\{.*\\}$`, 'm'))?.[0]
   return linha ?? script.match(new RegExp(`^${nome}\\(\\) \\{\\n[\\s\\S]*?\\n\\}`, 'm'))?.[0] ?? ''
 }
-const base = ['diz', 'falha', 'valor'].map(funcao).join('\n')
+const base = ['diz', 'falha', 'valor', 'porta_valida'].map(funcao).join('\n')
 
 // roda um trecho com comandos falsos (curl, systemctl, sha256sum) no começo do PATH
 function rodar(corpo: string, falsos: Record<string, string>, extra = '') {
@@ -66,7 +66,7 @@ test('opção sem valor para com mensagem clara, sem erro do shell', () => {
     expect(r.saida).not.toContain('passou')
   }
   expect(rodar('set -- --porta 8080\nvalor "$@"\necho passou', {}).saida).toContain('passou')
-  expect(script).toMatch(/--porta\) valor "\$@"; PORTA=/)
+  expect(script).toMatch(/--porta\) valor "\$@"; porta_valida "\$2"; PORTA=/)
 })
 
 const soma = funcao('confere_soma')
@@ -139,4 +139,18 @@ test('--atualizar: versão nova que liga fica, sem voltar', () => {
 test('--atualizar confere a saúde na porta do serviço instalado', () => {
   expect(script).toMatch(/PORTA_SERVICO="\$\(\$SUDO sed -n 's\/\^PORT=\/\/p' "\$AMBIENTE"/)
   expect(script).toMatch(/espera_saude "\$PORTA_SERVICO" 60 \|\| volta_anterior "\$PORTA_SERVICO"/)
+})
+
+test('porta só aceita número de 1 a 65535', () => {
+  for (const p of ['0', '65536', 'abc', '80;x', '-1', '0000080']) {
+    const r = rodar(`porta_valida '${p}' && echo passou`, {})
+    expect(r.saida).toContain('porta inválida')
+    expect(r.saida).not.toContain('passou')
+  }
+  for (const p of ['1', '8080', '65535'])
+    expect(rodar(`porta_valida ${p} && echo passou`, {}).saida).toContain('passou')
+})
+
+test('--atualizar usa só a última linha PORT= do ambiente', () => {
+  expect(script).toMatch(/s\/\^PORT=\/\/p' "\$AMBIENTE" 2>\/dev\/null \| tail -1/)
 })

@@ -21,6 +21,13 @@ valor() {
     '' | --*) falha "a opção $1 precisa de um valor" ;;
   esac
 }
+# porta só número de 1 a 65535: ela vai para o ambiente, o Caddyfile e o tailscale serve
+porta_valida() {
+  case "$1" in
+    '' | *[!0-9]*) falha "porta inválida: $1 (use um número de 1 a 65535)" ;;
+  esac
+  [ "${#1}" -le 5 ] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ] || falha "porta inválida: $1 (use um número de 1 a 65535)"
+}
 
 REPO="enrick-dev/broto-chat"
 PORTA=47821
@@ -33,7 +40,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --tailscale) TAILSCALE=1; shift ;;
     --dominio) valor "$@"; DOMINIO="$2"; shift 2 ;;
-    --porta) valor "$@"; PORTA="$2"; shift 2 ;;
+    --porta) valor "$@"; porta_valida "$2"; PORTA="$2"; shift 2 ;;
     --versao) valor "$@"; VERSAO="$2"; shift 2 ;;
     --atualizar) SO_ATUALIZA=1; shift ;;
     --sem-tela) TELA=0; shift ;;
@@ -125,7 +132,7 @@ $SUDO chown -R broto:broto "$DADOS"
 
 if [ "$SO_ATUALIZA" = 1 ]; then
   # a porta de verdade é a do serviço instalado, não o padrão
-  PORTA_SERVICO="$($SUDO sed -n 's/^PORT=//p' "$AMBIENTE" 2>/dev/null || true)"
+  PORTA_SERVICO="$($SUDO sed -n 's/^PORT=//p' "$AMBIENTE" 2>/dev/null | tail -1 || true)"
   [ -n "$PORTA_SERVICO" ] || PORTA_SERVICO="$PORTA"
   $SUDO systemctl restart broto-chat
   diz "esperando a versão nova ligar"
