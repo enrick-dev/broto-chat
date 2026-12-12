@@ -68,7 +68,7 @@ final class PaginaDoNotch: NSObject, WKNavigationDelegate, WKScriptMessageHandle
     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
   ) {
     guard let u = acao.request.url, u.isFileURL,
-      u.standardizedFileURL.path.hasPrefix(pasta.standardizedFileURL.path)
+      u.standardizedFileURL.path.hasPrefix(pasta.standardizedFileURL.path + "/")
     else {
       decisionHandler(.cancel)
       return

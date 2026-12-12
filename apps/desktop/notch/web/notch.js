@@ -114,12 +114,15 @@
     }
     corpo.appendChild(el('div', 'titulo', 'Trabalhando'))
     if (c.execucoes.length === 0) corpo.appendChild(el('div', 'vazio', 'Nenhuma execução agora'))
-    for (const x of c.execucoes.slice(0, 2)) {
+    for (const x of c.execucoes.slice(0, 1)) {
       const l = el('div', 'linha')
       l.appendChild(el('span', 'nome', x.agente))
       l.appendChild(el('span', 'texto', x.passo))
       corpo.appendChild(l)
     }
+    // cabe no painel de 160 pt: 2 pedidos e 1 execução; o resto fica no app
+    const mais = Math.max(0, c.pedidos.length - 2) + Math.max(0, c.execucoes.length - 1)
+    if (mais > 0) corpo.appendChild(el('div', 'vazio', '+' + mais + ' no app'))
     // o clique na lista de execuções leva ao app
     corpo.onclick = (e) => {
       if (!(e.target instanceof HTMLButtonElement)) manda({ tipo: 'abrir', id: null })
