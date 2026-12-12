@@ -326,6 +326,7 @@ function LinhaAgente({
   return (
     <CartaoComPonteiro
       agente={a}
+      rapido={false}
       className={`te-linha ${marcado ? 'marcada' : ''} ${a.pausado ? 'pausada' : ''}`}
     >
       <span className="te-marca">

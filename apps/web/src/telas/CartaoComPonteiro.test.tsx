@@ -24,7 +24,9 @@ describe('cartão de agente com ponteiro', () => {
 
   test('ligado na lista da Equipe, no painel do agente e na abertura da conversa', () => {
     const le = (f: string) => readFileSync(join(import.meta.dir, f), 'utf8')
-    expect(le('equipe/Lista.tsx')).toMatch(/<CartaoComPonteiro\s+agente=\{a\}\s+className=\{`te-linha/)
+    expect(le('equipe/Lista.tsx')).toMatch(
+      /<CartaoComPonteiro\s+agente=\{a\}\s+rapido=\{false\}\s+className=\{`te-linha/,
+    )
     expect(le('PainelAgente.tsx')).toContain(
       '<CartaoComPonteiro agente={agente} className="painel-identidade">',
     )

@@ -11,10 +11,13 @@ export const agenteOcupado = (estado?: string) => estado === 'pensando' || estad
 export function CartaoComPonteiro({
   agente,
   className,
+  rapido = true,
   children,
 }: {
   agente: { id: string; estado?: string; expressao?: string | undefined; pausado?: boolean }
   className?: string
+  /** em listas, `false`: só a pausa de 600 ms reage (mouse passando rápido não vira onda) */
+  rapido?: boolean
   children: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -22,6 +25,7 @@ export function CartaoComPonteiro({
   usePonteiroNoCard(ref, agente.pausado ? undefined : agente.id, {
     expressao: agente.expressao,
     ocupado: agenteOcupado(agente.estado),
+    rapido,
   })
   return (
     <div ref={ref} className={className}>
