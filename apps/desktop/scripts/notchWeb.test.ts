@@ -36,9 +36,9 @@ test('a página do notch não abre rede nem guarda nada, e não põe texto de fo
   expect(html).toContain("default-src 'none'")
   expect(html).toContain("base-uri 'none'")
   expect(html).toContain("form-action 'none'")
-  // o painel aberto cabe em 160 pt: 2 pedidos, 1 execução e o resto vira "+N no app"
+  // o painel aberto cabe em 160 pt: o que não cabe sai da lista e vira "+N" no título
   expect(js).toContain('c.execucoes.slice(0, 1)')
-  expect(js).toContain("' no app'")
+  expect(js).toContain('Trabalhando · +')
   expect(html).not.toMatch(/connect-src[^"]*https?:/)
   for (const t of [html, js, css]) expect(t).not.toMatch(/https?:\/\//)
   expect(js).not.toMatch(

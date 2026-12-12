@@ -101,7 +101,9 @@ func geoJSON(_ p: Posicao, area: CGRect) -> String {
   func r(_ x: CGFloat) -> Int { Int(x.rounded()) }
   let painel = p.painel
   let a = ["x": r(area.minX - painel.minX), "y": r(painel.maxY - area.maxY), "w": r(area.width), "h": r(area.height)]
-  var o: [String: Any] = ["area": a, "temNotch": p.temNotch]
+  // a ilha recolhida: a altura dela é a da faixa (no notch, a dele; sem notch, a da pílula)
+  let i = ["w": r(p.ilha.width), "h": r(p.ilha.height)]
+  var o: [String: Any] = ["area": a, "ilha": i, "temNotch": p.temNotch]
   if let n = p.notch { o["notch"] = ["w": r(n.width), "h": r(n.height)] }
   let d = (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data("{}".utf8)
   return String(decoding: d, as: UTF8.self)

@@ -51,20 +51,20 @@
 
   function faixa(c, g, mov) {
     const f = el('div', 'faixa')
-    const altura = g.notch ? g.notch.h : g.area.h
-    f.style.height = altura + 'px'
+    const altura = g.ilha ? g.ilha.h : g.notch ? g.notch.h : 24
+    f.style.height = `${altura}px`
     const esq = el('div', 'aba')
     for (const a of c.time.slice(0, 2)) esq.appendChild(broto(a.estado, Math.min(24, altura - 6), mov))
     f.appendChild(esq)
     if (g.notch) {
       const vao = el('div', 'vaoNotch')
-      vao.style.width = g.notch.w + 'px'
+      vao.style.width = `${g.notch.w}px`
       f.appendChild(vao)
     }
     const dir = el('div', 'aba direita')
     if (c.pedeVoce > 0) {
       const n = el('span', 'conta', String(c.pedeVoce))
-      n.setAttribute('aria-label', c.pedeVoce === 1 ? '1 pede você' : c.pedeVoce + ' pedem você')
+      n.setAttribute('aria-label', c.pedeVoce === 1 ? '1 pede você' : `${c.pedeVoce} pedem você`)
       dir.appendChild(n)
     }
     f.appendChild(dir)
@@ -79,7 +79,7 @@
     l.appendChild(
       el(
         'span',
-        'texto ' + (a.reacao === 'falha' ? 'falha' : a.reacao === 'entrega' ? 'entrega' : 'pedidoTag'),
+        `texto ${a.reacao === 'falha' ? 'falha' : a.reacao === 'entrega' ? 'entrega' : 'pedidoTag'}`,
         a.texto,
       ),
     )
@@ -112,17 +112,18 @@
       l.appendChild(no)
       corpo.appendChild(l)
     }
-    corpo.appendChild(el('div', 'titulo', 'Trabalhando'))
+    const titulo = el('div', 'titulo', 'Trabalhando')
+    corpo.appendChild(titulo)
     if (c.execucoes.length === 0) corpo.appendChild(el('div', 'vazio', 'Nenhuma execução agora'))
     for (const x of c.execucoes.slice(0, 1)) {
-      const l = el('div', 'linha')
+      const l = el('div', 'linha execucao')
       l.appendChild(el('span', 'nome', x.agente))
       l.appendChild(el('span', 'texto', x.passo))
       corpo.appendChild(l)
     }
-    // cabe no painel de 160 pt: 2 pedidos e 1 execução; o resto fica no app
-    const mais = Math.max(0, c.pedidos.length - 2) + Math.max(0, c.execucoes.length - 1)
-    if (mais > 0) corpo.appendChild(el('div', 'vazio', '+' + mais + ' no app'))
+    // o resto fica no app; o "+N" vai no título, sem linha própria que possa ser cortada
+    corpo.dataset.mais = String(Math.max(0, c.pedidos.length - 2) + Math.max(0, c.execucoes.length - 1))
+    corpo.titulo = titulo
     // o clique na lista de execuções leva ao app
     corpo.onclick = (e) => {
       if (!(e.target instanceof HTMLButtonElement)) manda({ tipo: 'abrir', id: null })
@@ -130,18 +131,44 @@
     return corpo
   }
 
+  // O que não cabe na altura do painel sai da lista e entra no "+N" do título, sempre com o
+  // respiro de baixo: primeiro a execução, depois o último pedido.
+  function cabe(corpo) {
+    let mais = Number(corpo.dataset.mais || 0)
+    const sobra = () => {
+      const ult = corpo.lastElementChild
+      return !!ult && ult.getBoundingClientRect().bottom > corpo.getBoundingClientRect().bottom - 12 + 0.5
+    }
+    while (sobra()) {
+      const ex = corpo.querySelector('.execucao')
+      const peds = corpo.querySelectorAll('.pedido')
+      if (ex) ex.remove()
+      else if (peds.length > 1) peds[peds.length - 1].remove()
+      else break
+      mais += 1
+    }
+    if (mais > 0 && corpo.titulo) corpo.titulo.textContent = `Trabalhando · +${mais}`
+  }
+
   function desenha() {
     if (!cena || !geo) return
     const { area, temNotch } = geo
-    ilha.className =
-      (temNotch ? 'com-notch' : 'pilula') + (cena.movimento.tipo === 'parado' ? ' sem-movimento' : '')
-    ilha.style.left = area.x + 'px'
-    ilha.style.width = area.w + 'px'
-    ilha.style.height = area.h + 'px'
+    // só o recolhido é pílula; aviso e aberto são cartões de cantos de 14 pt
+    const forma = !temNotch && cena.vista === 'recolhido' ? 'pilula' : temNotch ? 'com-notch' : 'cartao'
+    ilha.className = forma + (cena.movimento.tipo === 'parado' ? ' sem-movimento' : '')
+    ilha.style.left = `${area.x}px`
+    ilha.style.width = `${area.w}px`
+    ilha.style.height = `${area.h}px`
     ilha.replaceChildren()
     ilha.appendChild(faixa(cena, geo, cena.movimento))
     if (cena.vista === 'aviso' && cena.aviso) ilha.appendChild(aviso(cena))
-    if (cena.vista === 'aberto') ilha.appendChild(aberto(cena))
+    if (cena.vista === 'aberto') {
+      const corpo = aberto(cena)
+      const alta = geo.ilha ? geo.ilha.h : geo.notch ? geo.notch.h : 24
+      corpo.style.height = `${Math.max(0, area.h - alta)}px`
+      ilha.appendChild(corpo)
+      cabe(corpo)
+    }
     ritmo(cena.movimento)
   }
 

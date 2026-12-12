@@ -35,6 +35,9 @@ body {
 #ilha.pilula {
   border-radius: 999px;
 }
+#ilha.cartao {
+  border-radius: 14px;
+}
 .faixa {
   display: flex;
   align-items: center;
@@ -60,11 +63,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .corpo {
-  padding: 4px 14px 12px;
+  padding: 2px 14px 12px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   overflow: hidden;
 }
 .linha {
@@ -108,7 +111,7 @@ button {
   background: var(--elevada);
   border: 1px solid var(--linha-campo);
   border-radius: 8px;
-  padding: 3px 10px;
+  padding: 2px 10px;
   cursor: pointer;
 }
 button.principal {
