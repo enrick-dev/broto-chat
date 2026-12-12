@@ -2,6 +2,13 @@ export { Apps, type Cofre, type OpcoesApps, segredosDaConexao } from './apps'
 export * from './barra'
 export { descreve, interpreta, proxima, valida } from './cron'
 export {
+  aplicaReducoes,
+  type EntradaEscopo,
+  escopoEfetivo,
+  type ResultadoReducao,
+  reduzEscopo,
+} from './escopo'
+export {
   acaoDe,
   camadasDe,
   dentro,
