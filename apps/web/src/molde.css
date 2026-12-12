@@ -1253,6 +1253,34 @@ body {
   background: var(--atencao);
   flex: none;
 }
+/* resumo de volta (#292): reaproveita a pilha; só o topo com dispensar e a lista de itens */
+.resumo-volta-topo {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+.resumo-volta-topo .pilha-topo {
+  flex: 1;
+  min-width: 0;
+}
+.resumo-volta-itens {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 20px;
+}
+.resumo-volta-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--texto);
+  text-align: left;
+  cursor: pointer;
+}
+.resumo-volta-item:hover .pilha-texto,
+.resumo-volta-item:focus-visible .pilha-texto {
+  color: var(--texto);
+  text-decoration: underline;
+}
 .pilha-cartao.precisa {
   background: color-mix(in srgb, var(--atencao) 5%, var(--superficie));
 }

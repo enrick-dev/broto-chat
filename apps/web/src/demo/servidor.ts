@@ -3939,6 +3939,15 @@ function trata(p: Pedido): [number, unknown] {
       return [200, it]
     }
 
+    // a demonstração não guarda visitas: o resumo de volta nunca aparece
+    case 'resumo':
+      return [
+        200,
+        m === 'GET'
+          ? { mostrar: false, fora: 0, grupos: { esperando: [], falhou: [], feito: [] }, total: 0 }
+          : { ok: true },
+      ]
+
     case 'caixa': {
       if (r3 === 'vista' && m === 'POST') caixaEstado.vistaEm = agora()
       if (r3 === 'arquiva' && m === 'POST')
