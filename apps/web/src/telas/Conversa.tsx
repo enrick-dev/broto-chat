@@ -7,24 +7,19 @@ import {
   podeNoCanal,
 } from '@broto/tipos'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, ErroApi } from '../api'
 import { vai } from '../rota'
 import { muda, ouveAvisos, useEstado } from '../store'
 import { Broto, reage } from '../ui/Broto'
-import {
-  AguardandoRespostas,
-  Bolha,
-  CampoMensagem,
-  PrecisaDeVoce,
-  precisaSeparador,
-  Separador,
-} from '../ui/Chat'
+import { AguardandoRespostas, Bolha, PrecisaDeVoce, precisaSeparador, Separador } from '../ui/Chat'
 import { Icone } from '../ui/Icone'
 import { sugestoesPara } from '../ui/sugestoes'
+import { CampoRascunho } from './CampoRascunho'
 import { CartaoComPonteiro } from './CartaoComPonteiro'
 import { meuContexto } from './equipe/comum'
 import { PainelAgente, PainelCanal } from './PainelAgente'
 import { ResumoDeVolta } from './ResumoDeVolta'
+import { rascunhos } from './rascunhoNoAparelho'
 
 /** Duas mensagens seguidas do mesmo autor, em menos de dois minutos e sem cartões, se juntam. */
 const junta = (m: Msg, ant: Msg | undefined) =>
@@ -55,6 +50,15 @@ export function Conversa({
   const [aprovacoes, setAprovacoes] = useState<Aprovacao[]>([])
   const [digitando, setDigitando] = useState(false)
   const [erro, setErro] = useState('')
+  // a região de status oculta da conversa: o leitor de tela lê só o que vai aqui
+  const [aviso, setAviso] = useState('')
+  const relogioAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const anuncia = (t: string) => {
+    clearTimeout(relogioAviso.current)
+    setAviso('')
+    relogioAviso.current = setTimeout(() => setAviso(t), 50)
+  }
+  useEffect(() => () => clearTimeout(relogioAviso.current), [])
   // buscar nesta conversa: ⌘F abre; Enter vai para a próxima ocorrência
   const [busca, setBusca] = useState<string | null>(null)
   const [achado, setAchado] = useState(0)
@@ -72,7 +76,12 @@ export function Conversa({
         setMensagens(ms)
         setAprovacoes(aps)
       })
-      .catch((e) => setErro(e.message))
+      .catch((e) => {
+        // conversa apagada ou sem acesso: o rascunho dela some deste aparelho
+        const semAcesso = e instanceof ErroApi && (e.status === 403 || e.status === 404)
+        if (semAcesso) rascunhos.apagaDaConversa(ws, id)
+        setErro(e.message)
+      })
     api.lida(ws, id).catch(() => {})
     muda((e) =>
       e.painel
@@ -377,7 +386,9 @@ export function Conversa({
               Peça a quem cuida {canal ? 'do canal' : 'dele'}.
             </p>
           ) : (
-            <CampoMensagem
+            <CampoRascunho
+              chave={{ pessoa: eu, ws, conversa: id, thread: null }}
+              anuncia={anuncia}
               para={nomeConversa}
               agente={agente}
               onDigitando={setDigitando}
@@ -405,6 +416,7 @@ export function Conversa({
         <Thread
           conversaId={id}
           threadId={thread}
+          anuncia={anuncia}
           aprovacoes={aprovacoes}
           canal={variasVozes}
           fecha={() => vai(`/w/${ws}/c/${id}`)}
@@ -416,6 +428,9 @@ export function Conversa({
           <PainelCanal conversa={conversa} participantes={participantes} />
         ) : null
       ) : null}
+      <p className="so-leitor" role="status">
+        {aviso}
+      </p>
     </div>
   )
 }
@@ -423,17 +438,20 @@ export function Conversa({
 function Thread({
   conversaId,
   threadId,
+  anuncia,
   aprovacoes,
   canal,
   fecha,
 }: {
   conversaId: string
   threadId: string
+  anuncia: (t: string) => void
   aprovacoes: Aprovacao[]
   canal: boolean
   fecha: () => void
 }) {
   const ws = useEstado((e) => e.ws) as string
+  const eu = useEstado((e) => e.conta?.pessoa?.id) ?? ''
   const comoFiz = useEstado((e) => e.painel?.workspace.ajustes.comoFizAberto ?? false)
   const [ms, setMs] = useState<Msg[]>([])
   useEffect(() => {
@@ -466,7 +484,9 @@ function Thread({
         ))}
       </div>
       <div className="conversa-rodape">
-        <CampoMensagem
+        <CampoRascunho
+          chave={{ pessoa: eu, ws, conversa: conversaId, thread: threadId }}
+          anuncia={anuncia}
           para="a thread"
           placeholder="Responder na thread"
           envia={async (t) => {

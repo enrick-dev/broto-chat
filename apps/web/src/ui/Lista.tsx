@@ -2,6 +2,7 @@ import type { Agente, Conversa } from '@broto/tipos'
 import { useMemo, useState } from 'react'
 import { api } from '../api'
 import { alternaConversa, recarrega, useEstado } from '../store'
+import { useRascunhosDaLista } from '../telas/rascunhoNoAparelho'
 import { Broto } from './Broto'
 import { Icone } from './Icone'
 import { Menu } from './Menu'
@@ -51,6 +52,7 @@ export function ListaLateral({
   const conta = useEstado((e) => e.conta)
   const execucoes = useEstado((e) => e.execucoes)
   const prefs = useEstado((e) => e.prefs)
+  const rascunhosDaLista = useRascunhosDaLista(conta?.pessoa?.id, painel?.workspace.id)
   const [filtro, setFiltro] = useState<'todas' | 'naoLidas' | 'arquivadas'>('todas')
   const [menuItem, setMenuItem] = useState<string | null>(null)
   const [renomeia, setRenomeia] = useState<{ id: string; nome: string } | null>(null)
@@ -129,6 +131,8 @@ export function ListaLateral({
           : a
             ? a.funcao || 'Comece uma conversa'
             : c?.descricao || 'Canal'
+    // o rascunho deste aparelho (#683): o pedido de ok ganha dele, e a conversa aberta não mostra o seu
+    const rascunho = !pede && c && !sel ? rascunhosDaLista.get(c.id) : undefined
     const nome = a?.nome ?? `#${c?.nome}`
     if (compacta)
       return (
@@ -208,9 +212,15 @@ export function ListaLateral({
               {c?.ultimaEm ? <span className="lista-item-data">{dataCurta(c.ultimaEm)}</span> : null}
             </span>
             <span className="lista-item-linha">
-              <span className={`lista-item-previa ${pede ? 'atencao' : trabalho ? 'vivo' : ''}`}>
-                {previa}
-              </span>
+              {rascunho ? (
+                <span className="lista-item-previa">
+                  <span style={{ color: 'var(--texto)', fontWeight: 600 }}>Rascunho:</span> {rascunho}
+                </span>
+              ) : (
+                <span className={`lista-item-previa ${pede ? 'atencao' : trabalho ? 'vivo' : ''}`}>
+                  {previa}
+                </span>
+              )}
               {nao > 0 && <span className={`nao-lidas ${mudo ? 'mudo' : ''}`}>{nao}</span>}
             </span>
           </span>

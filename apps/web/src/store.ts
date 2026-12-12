@@ -2,6 +2,7 @@ import type { Aprovacao, Aviso, EstadoTela, Execucao, Permissao, Preferencias } 
 import { useSyncExternalStore } from 'react'
 import { api, type Caixa, type Conta, type Painel } from './api'
 import { criarEventos } from './eventosBroto'
+import { rascunhos } from './telas/rascunhoNoAparelho'
 import { espiadinha, reage } from './ui/Broto'
 
 /**
@@ -172,6 +173,8 @@ function aplica(a: Aviso) {
       }))
       break
     case 'conversa':
+      // apagada ou sem acesso: o rascunho dela some deste aparelho
+      if (a.removida && estado.ws) rascunhos.apagaDaConversa(estado.ws, a.conversa.id)
       mudaPainel((p) => ({
         conversas: p.conversas.some((x) => x.id === a.conversa.id)
           ? p.conversas.map((x) => (x.id === a.conversa.id ? { ...x, ...a.conversa } : x))
@@ -300,6 +303,7 @@ export async function abreWorkspace(ws: string) {
     api.preferencias(ws).catch(() => null),
   ])
   muda(() => ({ painel, prefs, execucoes: Object.fromEntries(ativas.map((x) => [x.id, x])) }))
+  podaRascunhos(ws, painel)
   recarregaCaixa(true)
   fonte = new EventSource(`/api/w/${ws}/eventos`)
   fonte.addEventListener('aviso', (ev) => aplica(JSON.parse((ev as MessageEvent).data) as Aviso))
@@ -321,6 +325,13 @@ export async function recarrega() {
   if (!ws) return
   const painel = await api.painel(ws)
   muda(() => ({ painel }))
+  podaRascunhos(ws, painel)
+}
+
+/** Conversa que saiu do painel (apagada ou sem acesso) perde o rascunho neste aparelho. */
+function podaRascunhos(ws: string, painel: Painel) {
+  const eu = estado.conta?.pessoa?.id
+  if (eu) rascunhos.podaSemAcesso(eu, ws, new Set(painel.conversas.map((c) => c.id)))
 }
 
 export function fechaWorkspace() {
