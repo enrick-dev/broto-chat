@@ -61,12 +61,20 @@ export interface ExecucaoNotch {
   passo: string
 }
 
+/**
+ * O que o servidor fez com um permitir ou recusar do notch (#504): `feita`, `mudou` (409: o pedido
+ * mudou ou já foi decidido em outro lugar) ou `erro` (sessão, permissão, rede; o app abre no
+ * pedido). Só o resultado: a mensagem do servidor nunca vai ao ajudante.
+ */
+export type ResultadoDecisaoNotch = 'feita' | 'mudou' | 'erro'
+
 /** Electron → ajudante. */
 export type EntradaNotch =
   | { v: 1; tipo: 'estado'; time: AgenteNotch[]; pedeVoce: number }
   | { v: 1; tipo: 'pedidos'; lista: PedidoNotch[] }
   | { v: 1; tipo: 'execucoes'; lista: ExecucaoNotch[] }
   | { v: 1; tipo: 'reacao'; agente: string; reacao: ReacaoNotch; texto: string }
+  | { v: 1; tipo: 'decisao'; id: string; resultado: ResultadoDecisaoNotch }
   | { v: 1; tipo: 'encerrar' }
 
 /** Ajudante → Electron. */
@@ -88,6 +96,7 @@ const VERSAO = /^[A-Za-z0-9_-]{1,64}$/
 const ESTADOS: readonly string[] = ['trabalhando', 'esperando', 'dormindo']
 const RISCOS: readonly string[] = ['baixo', 'medio', 'alto']
 const REACOES: readonly string[] = ['pedido', 'entrega', 'falha']
+const RESULTADOS: readonly string[] = ['feita', 'mudou', 'erro']
 
 type Obj = Record<string, unknown>
 
@@ -191,6 +200,13 @@ export function leEntradaNotch(linha: string): LeituraNotch<EntradaNotch> {
           typeof m.reacao === 'string' &&
           REACOES.includes(m.reacao) &&
           ehTexto(m.texto, LIMITES_NOTCH.texto)
+        )
+      case 'decisao':
+        return (
+          soCampos(m, ['v', 'tipo', 'id', 'resultado']) &&
+          ehId(m.id) &&
+          typeof m.resultado === 'string' &&
+          RESULTADOS.includes(m.resultado)
         )
       case 'encerrar':
         return soCampos(m, ['v', 'tipo'])

@@ -41,6 +41,16 @@ public struct Pedido: Equatable {
   public let risco: Risco
 }
 
+/// O que o servidor fez com a decisão que saiu do notch (#504).
+public enum ResultadoDecisao: String, Equatable {
+  /// decidido: o pedido sai da lista na próxima `pedidos`
+  case feita
+  /// 409: o pedido mudou ou já foi decidido em outro lugar; a lista nova vem em seguida
+  case mudou
+  /// o servidor recusou (sessão, permissão) ou não respondeu; o app abre no pedido
+  case erro
+}
+
 public struct Execucao: Equatable {
   public let id: String
   public let agente: String
@@ -53,6 +63,8 @@ public enum Entrada: Equatable {
   case pedidos([Pedido])
   case execucoes([Execucao])
   case reacao(agente: String, reacao: TipoReacao, texto: String)
+  /// a resposta do servidor a um permitir ou recusar: libera o botão do pedido
+  case decisao(id: String, resultado: ResultadoDecisao)
   case encerrar
 }
 
@@ -209,6 +221,12 @@ public func leEntrada(_ linha: String) -> Leitura<Entrada> {
       let t = texto(o["texto"], max: LimitesNotch.texto)
     {
       m = .reacao(agente: ag, reacao: reacao, texto: t)
+    } else { m = nil }
+  case "decisao":
+    if soCampos(o, ["v", "tipo", "id", "resultado"]), let id = ehId(o["id"]), let r = o["resultado"] as? String,
+      let resultado = ResultadoDecisao(rawValue: r)
+    {
+      m = .decisao(id: id, resultado: resultado)
     } else { m = nil }
   case "encerrar":
     m = soCampos(o, ["v", "tipo"]) ? .encerrar : nil
