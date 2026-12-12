@@ -1,4 +1,4 @@
-import type { Aprovacao, Aviso, Execucao, Id } from '@broto/tipos'
+import type { Aprovacao, Aviso, Entrega, Execucao, Id } from '@broto/tipos'
 
 /** O que uma pessoa vê no workspace, para filtrar o tempo real com a mesma regra das rotas. */
 export interface VisaoDoAviso {
@@ -61,12 +61,35 @@ export function aprovacaoPara(
   }
 }
 
+/** A conversa da execução (null sem conversa ou sem execução). */
+export type ConversaDaExecucao = (execucaoId: Id) => Id | null
+
+/**
+ * A entrega é para esta pessoa (#675)? Vê o agente e, se o arquivo saiu de uma conversa, participa
+ * dela ou decide os pedidos do agente. A mesma regra no arquivo, na lista, no fixar e no /eventos.
+ */
+export function entregaVisivel(
+  e: Pick<Entrega, 'agenteId' | 'execucaoId'>,
+  v: Pick<VisaoDoAviso, 've' | 'decide'>,
+  participa: Participa,
+  conversaDaExecucao: ConversaDaExecucao,
+): boolean {
+  if (!v.ve(e.agenteId)) return false
+  const conversa = e.execucaoId ? conversaDaExecucao(e.execucaoId) : null
+  return !conversa || participa(conversa) === true || v.decide(e.agenteId)
+}
+
 /**
  * O aviso que esta pessoa pode receber pelo /eventos (#593), ou null. Segue a regra da rota REST
  * de cada coisa: conversa e mensagem só para quem participa; o resto pelo escopo de agentes e
  * setores. Tipo novo de aviso precisa entrar aqui (o `never` no fim quebra o typecheck).
  */
-export function avisoVisivel(a: Aviso, v: VisaoDoAviso, participa: Participa): Aviso | null {
+export function avisoVisivel(
+  a: Aviso,
+  v: VisaoDoAviso,
+  participa: Participa,
+  conversaDaExecucao: ConversaDaExecucao = () => null,
+): Aviso | null {
   const ou = (ok: boolean) => (ok ? a : null)
   const doAgente = (id: Id | null) => id === null || v.ve(id)
   switch (a.tipo) {
@@ -118,7 +141,7 @@ export function avisoVisivel(a: Aviso, v: VisaoDoAviso, participa: Participa): A
     case 'habilidade':
       return ou(doAgente(a.habilidade.agenteId))
     case 'entrega':
-      return ou(v.ve(a.entrega.agenteId))
+      return ou(entregaVisivel(a.entrega, v, participa, conversaDaExecucao))
     case 'pagina':
       return ou(v.tudo || !a.pagina.setorId || v.setores.has(a.pagina.setorId))
     case 'tela':
