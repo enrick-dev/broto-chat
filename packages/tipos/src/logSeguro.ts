@@ -39,7 +39,12 @@ export function urlSemSegredo(url: string): string {
     const u = new URL(url)
     u.username = ''
     u.password = ''
-    const base = redige(`${u.origin}${u.pathname}`)
+    // trecho do caminho com cara de token (longo, letras e números) também some
+    const caminho = u.pathname
+      .split('/')
+      .map((t) => (t.length >= 20 && /[a-z]/i.test(t) && /\d/.test(t) ? OCULTO : t))
+      .join('/')
+    const base = redige(`${u.origin}${caminho}`)
     const nomes = [...u.searchParams.keys()]
     if (!nomes.length) return base
     // os nomes passam por redige um a um; o valor nunca entra
@@ -49,10 +54,11 @@ export function urlSemSegredo(url: string): string {
   }
 }
 
-const OPCAO_SENSIVEL =
-  /^--?(?:token|api[_-]?key|apikey|senha|password|passwd|secret|segredo|auth|authorization)$/i
-const OPCAO_SENSIVEL_COM_VALOR =
-  /^(--?(?:token|api[_-]?key|apikey|senha|password|passwd|secret|segredo|auth|authorization)=).+$/i
+// opção cujo nome contém uma parte sensível (--token, --access-token, --client-secret, --bearer)
+const PARTE_SENSIVEL =
+  '[A-Za-z0-9_.-]*(?:token|key|secret|segredo|senha|password|passwd|auth|bearer|credential)[A-Za-z0-9_.-]*'
+const OPCAO_SENSIVEL = new RegExp(`^--?${PARTE_SENSIVEL}$`, 'i')
+const OPCAO_SENSIVEL_COM_VALOR = new RegExp(`^(--?${PARTE_SENSIVEL}=).+$`, 'i')
 const CHAVE_SENSIVEL =
   /^([A-Za-z0-9_.-]*(?:token|key|secret|segredo|senha|password|passwd|auth)[A-Za-z0-9_.-]*=).+$/i
 

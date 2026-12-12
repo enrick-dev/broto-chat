@@ -53,5 +53,35 @@ describe('auditoria de conexão (#678)', () => {
       'livre',
     ])
     expect(argsSemSegredo(['--x', 'brt_abcdef'])).toEqual(['--x', '[oculto]'])
+    expect(
+      argsSemSegredo([
+        '--access-token',
+        'a',
+        '--api-token',
+        'b',
+        '--client-secret',
+        'c',
+        '--bearer',
+        'd',
+        '--porta',
+        '1',
+      ]),
+    ).toEqual([
+      '--access-token',
+      '[oculto]',
+      '--api-token',
+      '[oculto]',
+      '--client-secret',
+      '[oculto]',
+      '--bearer',
+      '[oculto]',
+      '--porta',
+      '1',
+    ])
+  })
+
+  test('urlSemSegredo esconde token no caminho', () => {
+    expect(urlSemSegredo('https://h.com/mcp/a1b2c3d4e5f6g7h8i9j0k1')).toBe('https://h.com/mcp/[oculto]')
+    expect(urlSemSegredo('https://h.com/api/v1/servidor-mcp')).toBe('https://h.com/api/v1/servidor-mcp')
   })
 })
