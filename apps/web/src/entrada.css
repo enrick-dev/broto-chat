@@ -164,6 +164,10 @@
 .entrada-form .entrada-suave {
   margin-bottom: 2px;
 }
+/* o título e o subtítulo ficam à distância das boas-vindas do desktop (6px), sem somar o gap */
+.entrada-form h1 + .entrada-suave {
+  margin-top: -14px;
+}
 .entrada-form .campo-rotulo {
   font-size: 12.5px;
   font-weight: 400;
