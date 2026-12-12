@@ -4673,6 +4673,7 @@ kbd {
 .segurar-bloco {
   display: inline-flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
 }
 .botao-segurar {
@@ -4704,6 +4705,35 @@ kbd {
     transition: none;
     transform: scaleX(0.5);
   }
+}
+.segurar-erro {
+  max-width: 32ch;
+}
+.botao-segurar {
+  min-height: 44px;
+}
+.botao-rotulos {
+  display: inline-grid;
+}
+.botao-rotulos > * {
+  grid-area: 1 / 1;
+}
+.botao-rotulo-oculto {
+  visibility: hidden;
+}
+.botao[aria-disabled="true"] {
+  cursor: default;
+}
+.botao-segurar.enviando .segurar-barra {
+  transform: scaleX(1);
+  transition: none;
+}
+.botao.botao-decidido,
+.botao.botao-decidido:disabled {
+  background: transparent;
+  border-color: var(--linha);
+  color: var(--texto-suave);
+  opacity: 1;
 }
 
 /* ---- entrar: painel do servidor e da máquina */
