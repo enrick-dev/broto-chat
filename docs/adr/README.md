@@ -39,6 +39,7 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0031](0031-gravar-tarefa-e-habilidade-proposta.md) | Gravar uma tarefa e propor uma habilidade: só local, passos sem imagem, filtro de segredos |
 | [0032](0032-cartao-nativo-na-conversa.md) | Cartão nativo na Conversa: catálogo fechado, esquema no servidor e ação idempotente |
 | [0033](0033-memoria-com-busca-por-similaridade-local.md) | Memória com busca por similaridade local |
+| [0034](0034-modelo-de-preco-e-planos.md) | Modelo de preço e planos: núcleo local grátis, Pessoal e Equipe por workspace (rascunho) |
 | [0035](0035-entrar-neste-computador-sem-senha.md) | Entrar neste computador, sem senha: loopback, bilhete do app, 2FA pulado e uma pessoa só |
 | [0036](0036-broto-reage-por-temperamento-e-agendador.md) | O Broto reage por temperamento, com agendador único e prioridade |
 | [0037](0037-github-app-do-servidor-fluxo-manifest.md) | GitHub App do servidor: fluxo manifest, permissões mínimas, segredos no cofre e URL pública |
