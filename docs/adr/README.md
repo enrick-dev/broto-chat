@@ -44,3 +44,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0037](0037-github-app-do-servidor-fluxo-manifest.md) | GitHub App do servidor: fluxo manifest, permissões mínimas, segredos no cofre e URL pública |
 | [0038](0038-cerebro-como-produto-separado.md) | Cérebro como produto separado e conectores de dados nele (proposto, adiado) |
 | [0039](0039-notch-do-mac-ajudante-swift.md) | Notch do Mac: ajudante nativo em Swift e job macos no lançamento |
+| [0041](0041-ferramentas-de-conectores-sob-demanda.md) | Ferramentas de conectores sob demanda: busca nossa, defer_loading no Anthropic e acesso igual |
