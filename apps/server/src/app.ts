@@ -418,6 +418,14 @@ export function criaApp(d: Dependencias) {
       db,
       publicUrl: cfg.PUBLIC_URL,
       avisa: (ws, a) => central.avisa(ws, a),
+      // MCP por HTTP não alcança a rede interna (#527): só o que o dono do servidor liberou e,
+      // com o servidor só nesta máquina, o próprio localhost (servidor MCP local)
+      rede: {
+        excecoes: [
+          ...cfg.CONEXOES_REDE_INTERNA,
+          ...(['127.0.0.1', '::1', 'localhost'].includes(cfg.HOST) ? ['localhost', '127.0.0.1', '::1'] : []),
+        ],
+      },
       cofre: {
         le: async (ws, n) => {
           const v = db.segredo(ws, n)
