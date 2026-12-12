@@ -210,6 +210,9 @@ export interface Nuvens {
 }
 
 export const api = {
+  /** pública: o painel da tela de login mostra com que servidor a pessoa está falando */
+  infoServidor: () =>
+    pede<{ ok: boolean; app: string; versao: string; publico: string | null }>('GET', '/health'),
   conta: () => pede<Conta>('GET', '/conta'),
   cadastro: (d: { nome: string; email: string; senha: string; workspace?: string; convite?: string }) =>
     pede<Conta>('POST', '/conta/cadastro', d),
@@ -331,13 +334,22 @@ export const api = {
     decisao: 'aprovada' | 'recusada',
     sempre = false,
     como?: { metodo: 'toque' | 'segurar' | 'segurar_teclado'; segurouMs?: number },
-  ) => pede<Aprovacao>('POST', w(ws, `/aprovacoes/${id}`), { decisao, sempre, ...(como ?? {}) }),
+    /** versão do pedido que a pessoa viu: se ele mudou, o servidor recusa com 409 (#533, #560) */
+    versao?: string,
+  ) =>
+    pede<Aprovacao>('POST', w(ws, `/aprovacoes/${id}`), {
+      decisao,
+      sempre,
+      ...(como ?? {}),
+      ...(versao ? { versao } : {}),
+    }),
   /** responde a um cofre_pedir: o valor vai direto para o cofre e o agente continua */
-  guardaSegredo: (ws: string, id: string, valor: string, usuario?: string) =>
+  guardaSegredo: (ws: string, id: string, valor: string, usuario?: string, versao?: string) =>
     pede<Aprovacao>('POST', w(ws, `/aprovacoes/${id}`), {
       decisao: 'aprovada',
       valor,
       ...(usuario ? { usuario } : {}),
+      ...(versao ? { versao } : {}),
     }),
 
   tarefas: (ws: string) => pede<Tarefa[]>('GET', w(ws, '/tarefas')),

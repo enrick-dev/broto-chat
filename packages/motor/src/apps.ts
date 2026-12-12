@@ -279,6 +279,7 @@ export class Apps {
           parametros: t.parametros,
           risco: () => (t.destrutiva ? 'alto' : t.soLeitura ? 'baixo' : 'medio'),
           titulo: () => `${c.nome}: ${t.titulo}`,
+          deFora: () => `app ${c.nome}`,
           executa: async (_ctx, args) => {
             const atual = this.o.db.conexao(c.id)
             if (!atual || atual.estado === 'desligada') throw new Error(`a conexão ${c.nome} foi desligada`)

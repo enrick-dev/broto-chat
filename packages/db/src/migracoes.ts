@@ -652,6 +652,14 @@ export const MIGRACOES: string[] = [
     PRIMARY KEY (workspace_id, pessoa_id, dispositivo)
   );
   `,
+  // estado do servidor (#479): última cópia, versão instalada e quando mudou
+  `
+  CREATE TABLE servidor_estado (
+    chave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL,
+    atualizado_em INTEGER NOT NULL
+  );
+  `,
   // notas de versão vistas por pessoa (#480)
   `
   CREATE TABLE notas_vistas (

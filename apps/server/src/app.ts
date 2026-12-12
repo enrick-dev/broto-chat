@@ -128,6 +128,14 @@ import { notasDaVersao } from './notasVersao'
 import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
 import { caminhoSeguro, criaLog, type Log, Metricas, observa, tokenMetricasCerto } from './observabilidade'
 import { rotasSso, SEGREDO_SSO, workspacesDoDominio } from './rotasSso'
+import {
+  type EstadoVersao,
+  lerDisco,
+  montaSaude,
+  registraCopia,
+  registraVersao,
+  type UltimaCopia,
+} from './saude'
 import { hashTokenScim, novoTokenScim, rotasScim } from './scim'
 import { descobre } from './sso'
 import { urlInsegura } from './urlSegura'
@@ -146,6 +154,8 @@ export interface Dependencias {
   nuvens?: ProvedorNuvem[]
   /** troca o fetch do webhook de auditoria (testes) */
   fetch?: typeof fetch
+  /** troca a leitura do espaço em disco (testes) */
+  disco?: typeof lerDisco
   /** troca o log (testes) */
   log?: Log
   /** troca o fetch da descoberta e do teste de modelos locais (testes) */
@@ -361,6 +371,7 @@ function validaModeloReserva(
 export function criaApp(d: Dependencias) {
   const { config: cfg, db, cifra } = d
   const central = new Central()
+  registraVersao(db, VERSAO)
   const chaves = new Map<string, string>()
 
   const carregaChaves = async (ws: Id) => {
@@ -447,6 +458,7 @@ export function criaApp(d: Dependencias) {
         recuoMs: cfg.PROVEDOR_RECUO_MS,
         recuoMaxMs: cfg.PROVEDOR_RECUO_MAX_MS,
       },
+      limiteFerramentas: cfg.FERRAMENTAS_LIMITE,
       ...(cfg.MEMORIA_EMBEDDINGS === 'ligado'
         ? { embeddings: { modelo: cfg.MEMORIA_EMBEDDING_MODELO } }
         : {}),
@@ -612,6 +624,7 @@ export function criaApp(d: Dependencias) {
       app: 'broto.chat',
       versao: VERSAO,
       publico: cfg.PUBLIC_URL,
+      maquina: { so: process.platform, arquitetura: process.arch },
     }),
   )
 
@@ -673,6 +686,7 @@ export function criaApp(d: Dependencias) {
     const b = await corpo(c, z.object({ destino: z.string().min(1).max(1000) }))
     if (!isAbsolute(b.destino) || !b.destino.endsWith('.db')) throw new ErroPedido(400, 'Destino inválido.')
     db.copia(b.destino)
+    registraCopia(db, b.destino)
     return c.json({ ok: true })
   })
 
@@ -1714,6 +1728,19 @@ export function criaApp(d: Dependencias) {
       .filter((x) => gere || (x.execucaoId && db.execucao(x.execucaoId)?.pessoaId === pessoaId))
   }
 
+  /** Saúde do servidor: versão, cópia, HTTPS, disco e as máquinas do workspace. */
+  const saudeDe = (ws: Workspace) =>
+    montaSaude({
+      versao: VERSAO,
+      canal: cfg.CANAL,
+      publicUrl: cfg.PUBLIC_URL,
+      versaoRegistrada: db.estadoServidor<EstadoVersao>('versao')?.valor ?? null,
+      copia: db.estadoServidor<UltimaCopia>('copia')?.valor ?? null,
+      disco: (d.disco ?? lerDisco)(cfg.DATA_DIR),
+      maquinas: db.maquinas(ws.id),
+      agora: Date.now(),
+    })
+
   const caixaDe = (ws: Workspace, p: { id: string; nome: string }) => {
     const estado = db.estadoCaixa(ws.id, p.id)
     const desde = Date.now() - 14 * 86_400_000
@@ -1731,10 +1758,25 @@ export function criaApp(d: Dependencias) {
       tarefas: db.tarefas(ws.id),
       paginas: db.paginas(ws.id),
       propostas: propostasDe(ws, p.id),
+      avisosServidor: permissoesDe(contextoDe(ws, p.id)).has('workspace.ajustes')
+        ? saudeDe(ws)
+            .linhas.filter((l) => l.estado === 'problema')
+            .map((l) => ({
+              chave: `sv:${l.id}`,
+              titulo: `Servidor: ${l.titulo}`,
+              texto: `${l.detalhe}${l.acao ? `. ${l.acao.rotulo}.` : ''}`,
+              em: Date.now(),
+            }))
+        : [],
       desde,
     }).filter((i) => i.pendente || !estado.arquivadas.includes(i.chave))
     return { itens, vistaEm: estado.vistaEm }
   }
+
+  w.get('/servidor/saude', (c) => {
+    exige(c, 'workspace.ajustes')
+    return c.json(saudeDe(c.get('workspace')))
+  })
 
   w.get('/caixa', (c) => c.json(caixaDe(c.get('workspace'), c.get('pessoa'))))
 
@@ -2581,8 +2623,14 @@ export function criaApp(d: Dependencias) {
         // como aprovou: segurar o botão (ms), tecla, dois passos ou toque; ação que não volta pede segurar
         metodo: z.enum(['toque', 'segurar', 'segurar_teclado', 'dois_passos']).optional(),
         segurouMs: z.number().int().min(0).max(600_000).optional(),
+        // versão do pedido que a pessoa viu; versão velha não decide nada (#533)
+        versao: z.string().trim().min(1).max(64).optional(),
       }),
     )
+    if (b.versao && ap.estado === 'pendente' && b.versao !== ap.versao) {
+      motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, { metodo: b.metodo, versao: b.versao })
+      throw new ErroPedido(409, 'Esse pedido mudou. Abra de novo para decidir.')
+    }
     if (ap.ferramenta === 'cofre_pedir' && b.decisao === 'aprovada') {
       if (ap.estado !== 'pendente') throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
       if (!b.valor) throw new ErroPedido(400, 'Digite o valor para guardar.')
@@ -2591,6 +2639,11 @@ export function criaApp(d: Dependencias) {
       const nome = String(args.nome ?? '').trim()
       if (!nome) throw new ErroPedido(400, 'O pedido veio sem nome.')
       const valorCifrado = await cifra.cifra(b.valor)
+      // outra decisão pode ter chegado enquanto cifrava (Conversa e notch): só uma guarda (#533)
+      if (db.aprovacao(ap.id)?.estado !== 'pendente') {
+        motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, { metodo: b.metodo, versao: b.versao })
+        throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
+      }
       const existe = db.itemCofrePorNome(ws.id, nome)
       const it = existe
         ? db.atualizaItemCofre(existe.id, {
@@ -2631,6 +2684,7 @@ export function criaApp(d: Dependencias) {
       feita = motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, {
         metodo: b.metodo,
         segurouMs: b.segurouMs,
+        versao: b.versao,
       })
     } catch (e) {
       if (e instanceof ErroDecisao) throw new ErroPedido(400, e.message)

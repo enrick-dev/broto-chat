@@ -1,6 +1,7 @@
 name: lançamento
 # Uma tag v0.2.0 gera o lançamento: o app para Mac, Windows e Linux, o servidor para VPS
-# (x64 e arm64) e o SHA256SUMS que o app e o instalar.sh conferem.
+# (x64 e arm64), o SBOM (CycloneDX) e o SHA256SUMS que o app e o instalar.sh conferem.
+# Como conferir: docs/verificar-lancamento.md
 on:
   push:
     tags: ['v*']
@@ -13,11 +14,11 @@ jobs:
   servidor-e-pc:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -34,22 +35,25 @@ jobs:
           ARCH=arm64 bun run scripts/empacota.ts --servidor
           PLATAFORMA=linux ARCH=x64 bun run scripts/empacota.ts
           PLATAFORMA=windows ARCH=x64 bun run scripts/empacota.ts
+      - name: SBOM das dependências (CycloneDX)
+        run: bun scripts/sbom.ts apps/desktop/build/broto-chat.cdx.json
       - uses: actions/upload-artifact@v7
         with:
           name: servidor-e-pc
           path: |
             apps/desktop/build/*.zip
             apps/desktop/build/*.tar.gz
+            apps/desktop/build/*.cdx.json
 
   mac:
     runs-on: macos-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -59,6 +63,17 @@ jobs:
         run: |
           PLATAFORMA=mac ARCH=arm64 bun run scripts/empacota.ts
           PLATAFORMA=mac ARCH=x64 bun run scripts/empacota.ts
+      # o empacota.ts já compila o ajudante do notch e assina de dentro para fora (ADR 0039);
+      # aqui se confere o que vai no zip, nos dois apps
+      - name: confere o ajudante do notch e a assinatura
+        working-directory: apps/desktop/build/pacote
+        run: |
+          for app in broto.chat-darwin-*/broto.chat.app; do
+            lipo -archs "$app/Contents/Resources/broto-notch" | grep -q 'x86_64 arm64'
+            codesign -dv "$app/Contents/Resources/broto-notch" 2>&1 | grep -q 'runtime'
+            codesign --verify --deep --strict "$app"
+            echo "ok: $app"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: mac
@@ -93,5 +108,5 @@ jobs:
           merge-multiple: true
       - run: |
           cd arquivos
-          ls *.zip *.tar.gz 2>/dev/null | xargs sha256sum > SHA256SUMS
+          ls *.zip *.tar.gz *.cdx.json 2>/dev/null | xargs sha256sum > SHA256SUMS
           gh release upload "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --clobber *.zip SHA256SUMS

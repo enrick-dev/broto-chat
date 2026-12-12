@@ -30,6 +30,7 @@ import {
   type Workspace,
 } from '@broto/tipos'
 import { avisoDeEstouro, LIMITES_COMANDO, rodaComLimites } from './comando'
+import { htmlParaTexto } from './conteudoDeFora'
 import { FERRAMENTAS_GESTAO } from './ferramentasGestao'
 import type { GanchosGestao } from './gestao'
 import type { DefinicaoFerramenta } from './historico'
@@ -80,7 +81,7 @@ export interface PedidoDelegacao {
 }
 
 /** O que uma ferramenta devolve: texto, ou texto e uma foto da tela. */
-export type Saida = string | { texto: string; imagem?: string; aguarda?: Id }
+export type Saida = string | { texto: string; imagem?: string; aguarda?: Id; referencias?: string[] }
 
 export interface Ferramenta extends DefinicaoFerramenta {
   grupo: string
@@ -95,6 +96,11 @@ export interface Ferramenta extends DefinicaoFerramenta {
   pedePessoa?: boolean
   /** categoria para a política de autonomia; sem ela, sai do nome e do grupo */
   categoria?: CategoriaAcao
+  /**
+   * O resultado vem de fora (página, arquivo, API, comando, app): o motor limpa os invisíveis e
+   * o entrega num envelope de dado com esta origem (ver conteudoDeFora.ts).
+   */
+  deFora?: (args: Record<string, unknown>) => string
 }
 
 const texto = (v: unknown, padrao = '') => (typeof v === 'string' ? v : padrao)
@@ -140,6 +146,7 @@ export const FERRAMENTAS: Ferramenta[] = [
     parametros: obj({ caminho: str('caminho relativo à sua pasta') }, ['caminho']),
     risco: () => 'baixo',
     titulo: (a) => `Ler ${texto(a.caminho)}`,
+    deFora: (a) => `arquivo ${texto(a.caminho)}`,
     async executa(ctx, a) {
       const conteudo = await readFile(dentro(ctx.pasta, texto(a.caminho)), 'utf8')
       return conteudo.length > LIMITE ? `${conteudo.slice(0, LIMITE)}\n…(cortado)` : conteudo
@@ -215,6 +222,7 @@ export const FERRAMENTAS: Ferramenta[] = [
     risco: () => 'alto',
     titulo: (a) =>
       `Rodar \`${texto(a.comando).slice(0, 80)}\`${Array.isArray(a.segredos) && a.segredos.length ? ` com ${a.segredos.join(', ')}` : ''}`,
+    deFora: () => 'saída de comando',
     async executa(ctx, a) {
       // as chaves do cofre viram variáveis; a saída volta com os valores escondidos
       const env: Record<string, string> = {}
@@ -303,6 +311,7 @@ export const FERRAMENTAS: Ferramenta[] = [
       `Abrir ${texto(a.url)
         .replace(/^https?:\/\//, '')
         .slice(0, 60)}`,
+    deFora: (a) => `página ${texto(a.url).slice(0, 200)}`,
     async executa(ctx, a) {
       const url = texto(a.url)
       if (!/^https?:\/\//.test(url)) throw new Error('use um endereço http ou https')
@@ -314,12 +323,8 @@ export const FERRAMENTAS: Ferramenta[] = [
         headers: { 'user-agent': 'broto.chat' },
       })
       const corpo = await r.text()
-      const limpo = (r.headers.get('content-type') ?? '').includes('html')
-        ? corpo
-            .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, '')
-            .replace(/<[^>]+>/g, ' ')
-            .replace(/\s+/g, ' ')
-        : corpo
+      // só o que uma pessoa veria: sem script, style, comentários nem texto escondido
+      const limpo = (r.headers.get('content-type') ?? '').includes('html') ? htmlParaTexto(corpo) : corpo
       return `HTTP ${r.status}\n${limpo.slice(0, LIMITE)}`
     },
   },
@@ -341,6 +346,7 @@ export const FERRAMENTAS: Ferramenta[] = [
       `${texto(a.metodo, 'POST').toUpperCase()} ${texto(a.url)
         .replace(/^https?:\/\//, '')
         .slice(0, 60)}`,
+    deFora: (a) => `API ${texto(a.url).slice(0, 200)}`,
     async executa(ctx, a) {
       const metodo = texto(a.metodo, 'POST').toUpperCase()
       if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(metodo)) throw new Error('método inválido')
@@ -1107,6 +1113,7 @@ FERRAMENTAS.push(
     parametros: obj({}),
     risco: () => 'baixo',
     titulo: () => 'Ler a página aberta',
+    deFora: () => 'página aberta no navegador',
     async executa(ctx) {
       const r = await naPagina(ctx, { acao: 'ler' })
       return descrevePagina(r.pagina, 12_000)
@@ -1121,6 +1128,7 @@ FERRAMENTAS.push(
     parametros: obj({ alvo: str('o texto do botão ou link, ou um seletor CSS') }, ['alvo']),
     risco: () => 'baixo',
     titulo: (a) => `Clicar em "${texto(a.alvo).slice(0, 40)}"`,
+    deFora: () => 'página aberta no navegador',
     async executa(ctx, a) {
       const r = await naPagina(ctx, { acao: 'clicar', alvo: texto(a.alvo) })
       return comFoto(ctx, `${r.feito}\n\n${descrevePagina(r.pagina, 3000)}`)
@@ -1142,6 +1150,7 @@ FERRAMENTAS.push(
     ),
     risco: () => 'baixo',
     titulo: (a) => `Preencher "${texto(a.alvo).slice(0, 30)}"${a.enviar ? ' e enviar' : ''}`,
+    deFora: () => 'página aberta no navegador',
     async executa(ctx, a) {
       const r = await naPagina(ctx, {
         acao: 'preencher',
