@@ -87,3 +87,19 @@ swift build          # .build/debug/broto-notch
 swift test           # protocolo, estado do ajudante e posição em cada tela
 bun test apps/desktop/src/notch.test.ts   # da raiz: a ponte, e com o binário se ele existir
 ```
+
+## O Broto no painel (passo 3)
+
+O painel tem um `WKWebView` que abre só arquivos da pasta `notch-web`, ao lado do binário (no app,
+`Contents/Resources/notch-web`): a página (`web/`), os tokens e o `broto-pet.js` com o chapéu 3D. Sem
+rede: a CSP começa em `default-src 'none'` e a navegação para fora da pasta é cancelada.
+
+- **Cena:** `cenaJSON` (em `NotchPonte`) junta o estado do ajudante numa linha de JSON; a página só
+  desenha. Pedido de risco alto vem sem Permitir, só "Abrir no app".
+- **Vistas:** recolhido (o Broto do time e o "pede você"), aviso (3 s depois de uma reação) e aberto
+  (mouse sobre o notch: pedidos e execuções). Aberto vence aviso; reação nova adia o fim do aviso.
+- **Movimento:** parado, poucos quadros ou cheio, como em `Movimento.swift`.
+- **Cliques:** permitir, recusar e abrir voltam pela ponte, como no passo 4.
+
+Para ver na mão: `bun apps/desktop/scripts/notchWeb.ts /tmp/notch-web` e
+`swift run broto-notch --web /tmp/notch-web`, colando linhas de `protocolo/v1.json` no stdin.

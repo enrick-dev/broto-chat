@@ -221,3 +221,35 @@ final class GeometriaTests: XCTestCase {
     XCTAssertTrue(emTelaCheia(j, telaCG: telaCG, meuPid: 7))
   }
 }
+
+final class AreaDaVistaTests: XCTestCase {
+  private let tela = DadosTela(
+    id: "a", quadro: CGRect(x: 0, y: 0, width: 1800, height: 1169), visivel: CGRect(x: 0, y: 0, width: 1800, height: 1131),
+    topoSeguro: 38, auxEsquerda: CGRect(x: 0, y: 1131, width: 790, height: 38),
+    auxDireita: CGRect(x: 1010, y: 1131, width: 790, height: 38))
+
+  func testRecolhidoEAIlhaEAbertoEOPainel() {
+    let p = posicao(em: tela)
+    XCTAssertEqual(areaDaVista(p, .recolhido), p.ilha)
+    XCTAssertEqual(areaDaVista(p, .aberto), p.painel)
+  }
+
+  func testAvisoCrescePraBaixoCentradoNoNotchSemSairDoPainel() {
+    let p = posicao(em: tela)
+    let a = areaDaVista(p, .aviso)
+    XCTAssertEqual(a.midX, p.notch!.midX, accuracy: 0.5)
+    XCTAssertEqual(a.maxY, p.painel.maxY)
+    XCTAssertEqual(a.width, Medidas.larguraAviso)
+    XCTAssertEqual(a.height, 38 + Medidas.alturaAvisoExtra)
+    XCTAssertTrue(p.painel.contains(a))
+    XCTAssertTrue(a.contains(p.ilha))
+  }
+
+  func testPilulaSemNotchTambemCabeNoPainel() {
+    let externa = DadosTela(
+      id: "b", quadro: CGRect(x: 0, y: 0, width: 3440, height: 1440), visivel: CGRect(x: 0, y: 0, width: 3440, height: 1415),
+      topoSeguro: 0, auxEsquerda: nil, auxDireita: nil)
+    let p = posicao(em: externa)
+    XCTAssertTrue(p.painel.contains(areaDaVista(p, .aviso)))
+  }
+}

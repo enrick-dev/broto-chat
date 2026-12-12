@@ -160,3 +160,34 @@ private func quaseIgual(_ a: CGRect, _ b: CGRect) -> Bool {
   abs(a.minX - b.minX) <= 1 && abs(a.minY - b.minY) <= 1 && abs(a.width - b.width) <= 1
     && abs(a.height - b.height) <= 1
 }
+
+/// O que o notch mostra, do ponto de vista da área: recolhido, aviso ou aberto.
+public enum AreaVista: Equatable {
+  case recolhido
+  case aviso
+  case aberto
+}
+
+extension Medidas {
+  /// o aviso cresce até esta largura e ganha esta altura abaixo da ilha
+  public static let larguraAviso: CGFloat = 440
+  public static let alturaAvisoExtra: CGFloat = 30
+}
+
+/// A área que a vista ocupa na tela, nas coordenadas da tela: o que se desenha e onde o painel
+/// recebe o mouse. Sempre dentro do painel. Recolhido é a ilha; aviso é a ilha mais larga e mais
+/// alta; aberto é o painel inteiro (600 × 160).
+public func areaDaVista(_ p: Posicao, _ v: AreaVista) -> CGRect {
+  switch v {
+  case .recolhido:
+    return p.ilha
+  case .aberto:
+    return p.painel
+  case .aviso:
+    let largura = min(max(p.ilha.width, Medidas.larguraAviso), p.painel.width)
+    let altura = min(p.ilha.height + Medidas.alturaAvisoExtra, p.painel.height)
+    let meio = p.notch?.midX ?? p.ilha.midX
+    let x = min(max(meio - largura / 2, p.painel.minX), p.painel.maxX - largura)
+    return CGRect(x: x, y: p.painel.maxY - altura, width: largura, height: altura)
+  }
+}
