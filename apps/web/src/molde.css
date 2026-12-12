@@ -5155,7 +5155,10 @@ textarea:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
-input[aria-invalid="true"] {
+input[aria-invalid="true"],
+textarea[aria-invalid="true"],
+input[aria-invalid="true"]:hover:not(:disabled):not(:focus),
+textarea[aria-invalid="true"]:hover:not(:disabled):not(:focus) {
   border-color: var(--erro);
 }
 input::-webkit-search-decoration,
