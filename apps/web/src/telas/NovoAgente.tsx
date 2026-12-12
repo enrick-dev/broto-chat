@@ -1,5 +1,5 @@
 import { type Agente, CORES_BROTO, EXPRESSOES_BROTO, type Provedor, sugereNomes } from '@broto/tipos'
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { api, type Provedores } from '../api'
 import { vai } from '../rota'
 import { useEstado } from '../store'
@@ -68,6 +68,8 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
   const [modelo, setModelo] = useState(inicial?.id ?? 'zero')
   const [previaExpr, setPreviaExpr] = useState<string | null>(null)
   const [pista, setPista] = useState('')
+  const campoNome = useRef<HTMLInputElement>(null)
+  const [faltaNome, setFaltaNome] = useState(false)
   const [nome, setNome] = useState(
     inicial?.nome && !usados.has(inicial.nome.toLowerCase()) ? inicial.nome : '',
   )
@@ -132,6 +134,12 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
   const cria = async (e: FormEvent) => {
     e.preventDefault()
     setErro('')
+    // sem nome, o botão não fica apagado: leva ao campo e diz ali o porquê (#715)
+    if (!nome.trim()) {
+      setFaltaNome(true)
+      campoNome.current?.focus()
+      return
+    }
     setOcupado(true)
     try {
       const m = MODELOS.find((x) => x.id === modelo)
@@ -237,14 +245,19 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
         <div className="novo-campos">
           <div className="grade-novo">
             <label className="campo-novo">
-              <span>
+              <span id="novo-nome-rotulo">
                 Nome <em className="obrigatorio">*</em>
               </span>
               <input
+                ref={campoNome}
                 value={nome}
+                aria-labelledby="novo-nome-rotulo"
+                aria-invalid={faltaNome || undefined}
+                aria-describedby={faltaNome ? 'novo-nome-erro' : undefined}
                 onChange={(e) => {
                   const v = e.target.value
                   setNome(v)
+                  if (v.trim()) setFaltaNome(false)
                   // do zero, o nome já sugere o papel ("Pesquisa" vira um agente de pesquisa)
                   if (modelo !== 'zero') return
                   const p = PISTAS.find(([re]) => re.test(v))
@@ -254,11 +267,15 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
                     setPista(p[1])
                   }
                 }}
-                required
                 maxLength={40}
                 placeholder={sugestoes[0] ?? 'Novo agente'}
                 autoFocus
               />
+              {faltaNome && (
+                <span id="novo-nome-erro" className="erro-texto pequeno" role="alert">
+                  Dê um nome para criar.
+                </span>
+              )}
               {!nome.trim() && sugestoes.length > 0 && (
                 <span className="sugestoes-nome">
                   Nomes curtos, de gente:{' '}
@@ -399,10 +416,9 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
               {erro}
             </p>
           )}
-          <button type="submit" className="botao botao-claro novo-criar" disabled={ocupado || !nome.trim()}>
+          <button type="submit" className="botao botao-claro novo-criar" disabled={ocupado}>
             {ocupado ? 'Criando…' : 'Criar agente'}
           </button>
-          {!nome.trim() && <p className="discreto pequeno centro">Dê um nome para criar.</p>}
         </div>
       </form>
     </div>
