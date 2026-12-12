@@ -33,7 +33,7 @@ import {
   ligaTailscale,
   servidoresNaRede,
 } from './alcance'
-import { agendaAtualizacao, confereAoAbrir, confirma, instala, procura } from './atualiza'
+import { agendaAtualizacao, confereAoAbrir, confirma, instala, procura, tentaDeNovo } from './atualiza'
 import { pastaPermitida } from './caminhos'
 import {
   abreAjustesDoSistema,
@@ -603,6 +603,9 @@ trata('muda', (a: AjustesApp) => {
     ...(a.atualizacao && typeof a.atualizacao.automatica === 'boolean'
       ? { atualizacao: { ...c.atualizacao, automatica: a.atualizacao.automatica } }
       : {}),
+    ...(a.atualizacao?.desfeitaAvisada === true && c.atualizacao.desfeita
+      ? { atualizacao: { ...c.atualizacao, desfeita: { ...c.atualizacao.desfeita, avisada: true } } }
+      : {}),
   })
   if (typeof a.notch === 'boolean') aplicaNotch()
   avisa()
@@ -680,6 +683,17 @@ trata('procura-atualizacao', async () => {
 trata('atualiza', () =>
   tenta(async () => {
     const l = await procura()
+    if (!l) throw new Error('já está na versão mais nova')
+    await instala(l)
+  }),
+)
+trata('tenta-de-novo', (versao: string) =>
+  tenta(async () => {
+    const v = String(versao).replace(/^v/, '')
+    if (!config().atualizacao.recusadas.includes(v)) throw new Error('essa versão não foi desfeita')
+    tentaDeNovo(v)
+    const l = await procura()
+    avisa()
     if (!l) throw new Error('já está na versão mais nova')
     await instala(l)
   }),

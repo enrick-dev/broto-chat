@@ -17,6 +17,7 @@ import { confereAssinatura } from './assinaturaApp'
 import { registra } from './computador'
 import { config, salva } from './config'
 import { confereSoma } from './verifica'
+import { aceitaDeNovo, recusa, recusasValendo, valeInstalar } from './versoes'
 
 export const REPO = 'enrick-dev/broto-chat'
 const plataforma = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux'
@@ -29,17 +30,17 @@ interface Lancamento {
   notas: string
 }
 
-const numeros = (v: string) =>
-  v
-    .replace(/^v/, '')
-    .split('-')[0]
-    ?.split('.')
-    .map((n) => Number(n) || 0) ?? []
-export function maisNova(a: string, b: string) {
-  const x = numeros(a)
-  const y = numeros(b)
-  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0)
-  return false
+/** A pessoa pediu para tentar de novo uma versão desfeita: ela deixa de ser recusada. */
+export function tentaDeNovo(versao: string) {
+  const a = config().atualizacao
+  salva({
+    atualizacao: {
+      ...a,
+      recusadas: aceitaDeNovo(a.recusadas, versao),
+      desfeita: a.desfeita?.para === versao.replace(/^v/, '') ? null : a.desfeita,
+    },
+  })
+  registra({ tipo: 'atualizacao', texto: `A versão ${versao} pode ser instalada de novo` })
 }
 
 export async function procura(): Promise<Lancamento | null> {
@@ -58,8 +59,9 @@ export async function procura(): Promise<Lancamento | null> {
   const versao = j.tag_name.replace(/^v/, '')
   const nome = `broto.chat-${versao}-${plataforma}-${process.arch}.zip`
   const zip = j.assets.find((a) => a.name === nome)?.browser_download_url
-  if (!zip || !maisNova(versao, app.getVersion())) {
-    salva({ atualizacao: { ...config().atualizacao, disponivel: null } })
+  const recusadas = recusasValendo(config().atualizacao.recusadas, app.getVersion())
+  if (!zip || !valeInstalar(versao, app.getVersion(), recusadas)) {
+    salva({ atualizacao: { ...config().atualizacao, disponivel: null, recusadas } })
     return null
   }
   salva({ atualizacao: { ...config().atualizacao, disponivel: versao } })
@@ -189,6 +191,16 @@ export function confereAoAbrir() {
   writeFileSync(marca(), JSON.stringify(m))
   if (m.tentativas <= 2 || !existsSync(m.anterior) || process.platform === 'win32') return
   registra({ tipo: 'atualizacao', texto: `A versão ${m.para} não abriu direito; voltando para a ${m.de}` })
+  // guarda a versão que falhou: sem isso, a madrugada seguinte baixava a mesma de novo (#686)
+  const a = config().atualizacao
+  salva({
+    atualizacao: {
+      ...a,
+      disponivel: null,
+      recusadas: recusa(a.recusadas, m.para),
+      desfeita: { de: m.para, para: m.de, em: Date.now(), avisada: false },
+    },
+  })
   const quebrada = `${m.aqui}.quebrada`
   rmSync(quebrada, { recursive: true, force: true })
   renameSync(m.aqui, quebrada)

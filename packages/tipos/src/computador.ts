@@ -32,7 +32,15 @@ export interface EstadoComputador {
     outraPasta: string | null
     lista: { nome: string; caminho: string; em: number; bytes: number }[]
   }
-  atualizacao: { automatica: boolean; ultimaVerificacao: number | null; disponivel: string | null }
+  atualizacao: {
+    automatica: boolean
+    ultimaVerificacao: number | null
+    disponivel: string | null
+    /** versões desfeitas (não abriram direito): a madrugada não as baixa de novo (#686). App antigo: ausente */
+    recusadas?: string[]
+    /** a última volta automática; `avisada` quando a página já contou ao servidor do workspace */
+    desfeita?: { de: string; para: string; em: number; avisada: boolean } | null
+  }
   naoDormir: boolean
   acordado: boolean
   /**
@@ -66,7 +74,8 @@ export interface AjustesApp {
   naoDormir?: boolean
   notch?: boolean
   copias?: { ligadas?: boolean; hora?: number }
-  atualizacao?: { automatica?: boolean }
+  /** `desfeitaAvisada`: a página já contou a volta ao servidor do workspace (#686) */
+  atualizacao?: { automatica?: boolean; desfeitaAvisada?: boolean }
 }
 
 /** A ponte que o app de computador põe na página (`window.brotoApp`). */
@@ -85,6 +94,8 @@ export interface PonteApp {
     escolheOutraPasta(): Promise<void>
     procuraAtualizacao(): Promise<{ versao: string | null; erro?: string }>
     atualizaAgora(): Promise<{ ok: boolean; erro?: string }>
+    /** tira a recusa da versão desfeita e instala (#686). Ausente em app antigo */
+    tentaAtualizacaoDeNovo?(versao: string): Promise<{ ok: boolean; erro?: string }>
     reinicia(): Promise<void>
     ligaMaquina(m: {
       workspaceId: string
