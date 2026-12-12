@@ -1,4 +1,4 @@
-import type { Aviso, Id } from '@broto/tipos'
+import type { Aprovacao, Aviso, Execucao, Id } from '@broto/tipos'
 
 /** O que uma pessoa vê no workspace, para filtrar o tempo real com a mesma regra das rotas. */
 export interface VisaoDoAviso {
@@ -9,6 +9,8 @@ export interface VisaoDoAviso {
   setores: ReadonlySet<Id>
   /** tem auditoria.ver: vê todas as mudanças */
   auditoria: boolean
+  /** pode decidir os pedidos de ok deste agente (vê o pedido inteiro mesmo fora da conversa) */
+  decide: (agenteId: Id) => boolean
 }
 
 /**
@@ -16,6 +18,48 @@ export interface VisaoDoAviso {
  * conversa já não existe (foi apagada).
  */
 export type Participa = (conversaId: Id) => boolean | null
+
+/**
+ * A execução como esta pessoa a vê (#662): de conversa em que ela não está, só id, estado, agente
+ * e números; sem pedido, título, passos, erro nem a conversa. Sem conversa (rotina, tarefa), inteira.
+ */
+export function execucaoPara(e: Execucao, participa: Participa): Execucao {
+  if (!e.conversaId || participa(e.conversaId) === true) return e
+  return {
+    ...e,
+    conversaId: null,
+    threadId: null,
+    pessoaId: null,
+    pedido: '',
+    titulo: '',
+    passos: [],
+    erro: null,
+    reservada: true,
+  }
+}
+
+/**
+ * O pedido de ok como esta pessoa o vê (#662): quem participa da conversa ou decide o pedido vê
+ * inteiro; os outros, só id, estado e agente.
+ */
+export function aprovacaoPara(
+  ap: Aprovacao,
+  participa: Participa,
+  decide: (agenteId: Id) => boolean,
+): Aprovacao {
+  if (!ap.conversaId || participa(ap.conversaId) === true || decide(ap.agenteId)) return ap
+  const { versao: _versao, ...resto } = ap
+  return {
+    ...resto,
+    conversaId: null,
+    ferramenta: '',
+    argumentos: {},
+    titulo: '',
+    resumo: '',
+    motivo: '',
+    reservada: true,
+  }
+}
 
 /**
  * O aviso que esta pessoa pode receber pelo /eventos (#593), ou null. Segue a regra da rota REST
@@ -57,9 +101,12 @@ export function avisoVisivel(a: Aviso, v: VisaoDoAviso, participa: Participa): A
     case 'agente':
       return ou(v.ve(a.agente.id))
     case 'execucao':
-      return ou(v.ve(a.execucao.agenteId))
+      if (!v.ve(a.execucao.agenteId)) return null
+      return { ...a, execucao: execucaoPara(a.execucao, participa) }
     case 'aprovacao':
-      return ou(v.ve(a.aprovacao.agenteId))
+      // quem decide o pedido recebe mesmo sem ver o agente (é a ele que o pedido vai)
+      if (!v.ve(a.aprovacao.agenteId) && !v.decide(a.aprovacao.agenteId)) return null
+      return { ...a, aprovacao: aprovacaoPara(a.aprovacao, participa, v.decide) }
     case 'delegacao':
       return ou(v.ve(a.delegacao.deAgenteId) || v.ve(a.delegacao.paraAgenteId))
     case 'tarefa':
