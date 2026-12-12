@@ -22,6 +22,7 @@ export function BotaoEntrarNesteComputador({
 }) {
   return (
     <div className="entrar-local">
+      <p className="entrada-ou">ou</p>
       <Botao tipo="secundario" icone="computador" onClick={aoClicar} disabled={ocupado}>
         {ocupado ? 'Entrando…' : 'Entrar neste computador'}
       </Botao>
