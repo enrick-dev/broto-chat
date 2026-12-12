@@ -3091,8 +3091,15 @@ export function criaApp(d: Dependencias) {
     if (!feita) throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
     if (b.sempre && b.decisao === 'aprovada' && ap.liberavel) {
       const a = db.agente(ap.agenteId)
-      if (a && !a.sempreAprovado.includes(ap.ferramenta)) {
-        const novo = db.atualizaAgente(a.id, { sempreAprovado: [...a.sempreAprovado, ap.ferramenta] })
+      // ferramenta de app: o "sempre" fica preso à impressão que a pessoa viu no pedido (ADR 0047);
+      // se a definição mudou até o clique, ou não há impressão do pedido, aprova só desta vez
+      const doPedido = motor.impressaoDaAprovacao(ap.id)
+      const agora = a ? apps.impressaoDe(a, ap.ferramenta) : undefined
+      const ehApp = Boolean(agora || doPedido)
+      const confere = !ehApp || (doPedido !== undefined && doPedido === agora)
+      const chave = ehApp && doPedido ? `${ap.ferramenta}@${doPedido}` : ap.ferramenta
+      if (a && confere && !a.sempreAprovado.includes(chave)) {
+        const novo = db.atualizaAgente(a.id, { sempreAprovado: [...a.sempreAprovado, chave] })
         if (novo) avisa(ws.id, { tipo: 'agente', agente: novo })
       }
     }
@@ -4739,6 +4746,35 @@ export function criaApp(d: Dependencias) {
       })
     if (nova) avisa(ws.id, { tipo: 'conexao', conexao: nova })
     return c.json(nova)
+  })
+
+  // a pessoa decide que uma ferramenta de app só lê (a anotação do servidor não decide, ADR 0047)
+  w.put('/conexoes/:id/ferramentas/:nome/leitura', async (c) => {
+    exige(c, 'apps.conectar')
+    const conexao = doWs(db.conexao(c.req.param('id')), c.get('workspace'))
+    const b = await corpo(
+      c,
+      z.object({ soLeitura: z.boolean(), impressao: z.string().trim().min(1).max(200) }),
+    )
+    const nome = c.req.param('nome')
+    const atual = conexao.ferramentas.find((x) => x.nome === nome)
+    if (!atual?.impressao) throw new ErroPedido(404, 'Ferramenta não encontrada neste app.')
+    if (atual.impressao !== b.impressao)
+      throw new ErroPedido(409, 'O app mudou essa ferramenta. Confira de novo antes de marcar.')
+    const feita = apps.marcaLeitura(conexao, nome, b.soLeitura)
+    if (!feita) throw new ErroPedido(404, 'Ferramenta não encontrada neste app.')
+    registraMudancaDaTela(c, {
+      alvoTipo: 'conexao',
+      alvoId: conexao.id,
+      alvoNome: conexao.nome,
+      acao: 'alterar',
+      antes: {
+        ferramenta: nome,
+        soLeitura: Boolean(conexao.ferramentas.find((x) => x.nome === nome)?.leituraDaPessoa),
+      },
+      depois: { ferramenta: nome, soLeitura: b.soLeitura, impressao: feita.impressao },
+    })
+    return c.json(feita.conexao)
   })
 
   w.post('/conexoes/:id/testar', async (c) => {

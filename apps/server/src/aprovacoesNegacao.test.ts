@@ -298,4 +298,42 @@ describe('aprovações: casos de negação', () => {
     )
     expect(guardados).toHaveLength(1)
   })
+
+  test('marcar só leitura exige a impressão atual da ferramenta (409 se velha)', async () => {
+    const cx = banco.criaConexao({
+      workspaceId: ws,
+      app: 'mcp',
+      nome: 'Ficha',
+      slug: 'ficha',
+      transporte: 'http',
+      url: 'http://127.0.0.1:1',
+      args: [],
+      autenticacao: 'nenhuma',
+    })
+    banco.atualizaConexao(cx.id, {
+      ferramentas: [
+        {
+          nome: 'ler_nota',
+          titulo: 'Ler nota',
+          descricao: '',
+          parametros: {},
+          soLeitura: false,
+          destrutiva: false,
+          impressao: 'atual',
+          alterada: true,
+        },
+      ],
+    } as never)
+    const url = `/api/w/${ws}/conexoes/${cx.id}/ferramentas/ler_nota/leitura`
+    const velha = await dona('PUT', url, { soLeitura: false, impressao: 'velha' })
+    expect(velha.status).toBe(409)
+    const sem = await dona('PUT', url, { soLeitura: true })
+    expect(sem.status).toBe(400)
+    expect(banco.conexao(cx.id)?.ferramentas[0]?.alterada).toBe(true)
+    const ok = await dona('PUT', url, { soLeitura: true, impressao: 'atual' })
+    expect(ok.status).toBe(200)
+    const dep = banco.conexao(cx.id)?.ferramentas[0]
+    expect(dep?.leituraDaPessoa).toBe(true)
+    expect(dep?.alterada).toBe(false)
+  })
 })

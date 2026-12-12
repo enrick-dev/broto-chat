@@ -104,6 +104,8 @@ export interface Ferramenta extends DefinicaoFerramenta {
    * o entrega num envelope de dado com esta origem (ver conteudoDeFora.ts).
    */
   deFora?: (args: Record<string, unknown>) => string
+  /** ferramenta de app: impressão da definição atual (o "liberar sempre" fica preso a ela) */
+  impressao?: string
 }
 
 const texto = (v: unknown, padrao = '') => (typeof v === 'string' ? v : padrao)
@@ -1398,12 +1400,35 @@ export const acaoDe = (f: Ferramenta, args: Record<string, unknown>): Acao => ({
   ...(f.pedePessoa ? { pedePessoa: true } : {}),
 })
 
+/**
+ * "Liberar sempre" de ferramenta de app guarda `nome@impressão` (ADR 0047): só vale enquanto a
+ * definição atual tem a mesma impressão. Sem impressão (registro antigo) ou com outra, cai.
+ */
+export function sempreValido(lista: string[], kit: Ferramenta[]): string[] {
+  const apps = new Map(kit.filter((f) => f.impressao).map((f) => [f.nome, f.impressao]))
+  return lista.flatMap((e) => {
+    const i = e.indexOf('@')
+    if (i < 0) return apps.has(e) ? [] : [e]
+    const nome = e.slice(0, i)
+    return apps.get(nome) === e.slice(i + 1) ? [nome] : []
+  })
+}
+
 /** As camadas de autonomia de um agente: workspace, setor dele e o próprio agente. */
-export function camadasDe(agente: Agente, ws: Workspace, setor: Setor | null): CamadasAutonomia {
+export function camadasDe(
+  agente: Agente,
+  ws: Workspace,
+  setor: Setor | null,
+  kit: Ferramenta[] = [],
+): CamadasAutonomia {
   return {
     workspace: ws.ajustes.autonomia,
     setor: setor ? { nome: setor.nome, politica: setor.autonomia } : null,
-    agente: { nome: agente.nome, politica: agente.autonomia, sempreAprovado: agente.sempreAprovado },
+    agente: {
+      nome: agente.nome,
+      politica: agente.autonomia,
+      sempreAprovado: sempreValido(agente.sempreAprovado, kit),
+    },
   }
 }
 
