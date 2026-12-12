@@ -231,8 +231,53 @@ describe('faixa "servidor sem HTTPS" (#460)', () => {
   }, 60_000)
 
   test('quem não é dono não recebe', async () => {
-    // a /api/conta só liga o aviso para quem tem cargo dono em algum workspace
-    const fonte = await Bun.file(join(import.meta.dir, 'app.ts')).text()
-    expect(fonte).toContain("w.cargo === 'dono'")
-  })
+    const d = mkdtempSync(join(tmpdir(), 'broto-semhttps-membro-'))
+    const a = criaApp({
+      config: config({
+        DATA_DIR: d,
+        OLLAMA_URL: 'http://127.0.0.1:1',
+        APP_TOKEN,
+        PUBLIC_URL: 'http://broto.exemplo.com',
+      }),
+      db: new Banco(),
+      cifra: await criaCifra('z'.repeat(32)),
+    })
+    const post = (url: string, corpo: unknown, cookie = '') =>
+      a.app.request(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify(corpo),
+      })
+    const biscoito = (r: Response) => (r.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+    const conta = async (cookie: string) =>
+      (await (await a.app.request('/api/conta', { headers: { cookie } })).json()) as {
+        semHttps?: boolean
+        workspaces: { id: string; cargo: string }[]
+      }
+    try {
+      const dona = await post('/api/conta/cadastro', {
+        nome: 'Ana Teste',
+        email: 'ana@exemplo.com',
+        senha: 'senha-bem-longa-1',
+      })
+      const cDona = biscoito(dona)
+      const ws = (await conta(cDona)).workspaces[0]?.id
+      const cv = await post(`/api/w/${ws}/convites`, { email: 'beto@exemplo.com', cargo: 'membro' }, cDona)
+      const token = ((await cv.json()) as { link: string }).link.split('/convite/')[1]
+      const beto = await post('/api/conta/cadastro', {
+        nome: 'Beto Teste',
+        email: 'beto@exemplo.com',
+        senha: 'senha-bem-longa-2',
+        convite: token,
+      })
+      expect(beto.status).toBe(201)
+      const doBeto = await conta(biscoito(beto))
+      expect(doBeto.workspaces.some((w) => w.cargo === 'dono')).toBe(false)
+      expect(doBeto.semHttps).toBeUndefined()
+      expect((await conta(cDona)).semHttps).toBe(true)
+    } finally {
+      a.motor.encerra()
+      rmSync(d, { recursive: true, force: true })
+    }
+  }, 30_000)
 })
