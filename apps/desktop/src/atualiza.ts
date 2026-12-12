@@ -4,14 +4,16 @@
  * lugar e abre de novo. A versão de antes fica guardada ao lado: se a nova não chegar a abrir
  * direito duas vezes seguidas, o app volta sozinho para ela.
  *
- * Sem assinatura da Apple (por enquanto, ad-hoc), o macOS não reclama de um app trocado por
- * ele mesmo: o arquivo baixado pelo próprio app não recebe a marca de quarentena.
+ * No Mac, além do SHA-256, o app novo só entra se a assinatura conferir (ADR 0043): o mesmo Team
+ * ID da Apple do app atual, notarizado, e nunca uma versão sem assinatura no lugar de uma assinada.
+ * O arquivo baixado pelo próprio app não recebe a marca de quarentena.
  */
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
+import { confereAssinatura } from './assinaturaApp'
 import { registra } from './computador'
 import { config, salva } from './config'
 import { confereSoma } from './verifica'
@@ -119,6 +121,15 @@ export async function instala(l: Lancamento) {
       ? join(ao, 'broto.chat.app')
       : join(ao, `broto.chat-${process.platform}-${process.arch}`)
   if (!existsSync(novo)) throw new Error('o pacote baixado não tem o app')
+  if (process.platform === 'darwin') {
+    try {
+      await confereAssinatura(novo, aqui)
+    } catch (e) {
+      rmSync(ao, { recursive: true, force: true })
+      registra({ tipo: 'erro', texto: `Atualização para a ${l.versao} recusada: ${(e as Error).message}` })
+      throw e
+    }
+  }
   const anterior = `${aqui}.anterior`
   writeFileSync(
     marca(),

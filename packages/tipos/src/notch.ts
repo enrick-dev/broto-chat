@@ -255,3 +255,15 @@ export function escreveNotch(m: EntradaNotch | SaidaNotch): string {
   const { v, tipo, ...resto } = m
   return `${JSON.stringify({ v, tipo, ...resto })}\n`
 }
+
+/** Ferramentas que nunca se aprovam no notch, seja qual for o risco que o pedido trouxe. */
+const SO_NO_APP_NOTCH = /^(cofre_|rodar_comando$)/
+
+/**
+ * Pedido que só se aprova no app, nunca no notch (#655): risco alto, ação que não volta, tudo do
+ * cofre e comando no terminal. Recusar pode vir de qualquer lugar. O app de computador usa a
+ * mesma regra para mostrar "abrir o app" no lugar de Permitir; o servidor recusa com 403.
+ */
+export function aprovaSoNoApp(ap: { risco: string; irreversivel?: boolean; ferramenta: string }): boolean {
+  return ap.risco === 'alto' || Boolean(ap.irreversivel) || SO_NO_APP_NOTCH.test(ap.ferramenta)
+}

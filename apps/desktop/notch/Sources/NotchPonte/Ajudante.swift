@@ -33,7 +33,30 @@ public final class Ajudante {
   /// Pedido pendente segura o notch aberto: ele só recolhe quando não há nada esperando a pessoa.
   public var seguraAberto: Bool { !pedidos.isEmpty }
 
+  // Movimento (passo 5): a vista vem do painel; energia e movimento reduzido, do sistema.
+  public private(set) var vista: Vista = .recolhido
+  public private(set) var energia: Energia = .tomada
+  public private(set) var reduzMovimento = false
+  /// Chamado quando o movimento muda; o painel e o WKWebView aplicam o novo valor.
+  public var aoMudarMovimento: ((Movimento) -> Void)?
+
+  /// Quanto o Broto se mexe agora.
+  public var movimentoAtual: Movimento {
+    NotchPonte.movimento(vista: vista, energia: energia, reduzMovimento: reduzMovimento)
+  }
+
   public init() {}
+
+  public func mudaVista(_ v: Vista) { mudaMovimento { vista = v } }
+  public func mudaEnergia(_ e: Energia) { mudaMovimento { energia = e } }
+  public func mudaReduzMovimento(_ r: Bool) { mudaMovimento { reduzMovimento = r } }
+
+  private func mudaMovimento(_ muda: () -> Void) {
+    let antes = movimentoAtual
+    muda()
+    let depois = movimentoAtual
+    if depois != antes { aoMudarMovimento?(depois) }
+  }
 
   /// A primeira linha: as versões que o ajudante fala.
   public func inicio() -> String { escreve(.pronto(versoes: [versaoNotch])) }

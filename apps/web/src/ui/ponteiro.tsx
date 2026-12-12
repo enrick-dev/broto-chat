@@ -16,6 +16,8 @@ export interface OpcoesPonteiro {
   ocupado: () => boolean
   /** o temperamento brincalhão (animado, curioso, feliz) ou desconfiado */
   brinca: boolean
+  /** mouse rápido vira brinca ou vigia (padrão sim; em listas, não, para não virar onda) */
+  rapido?: boolean
   agora?: () => number
   aleatorio?: () => number
   set?: (f: () => void, ms: number) => unknown
@@ -71,7 +73,7 @@ export function criarPonteiro(op: OpcoesPonteiro) {
       const t = agora()
       if (ultimoMov && t > ultimoMov.t) {
         const v = (Math.hypot(x - ultimoMov.x, y - ultimoMov.y) / (t - ultimoMov.t)) * 1000
-        if (v > VELOCIDADE_RAPIDA && livre() && !op.ocupado()) {
+        if (op.rapido !== false && v > VELOCIDADE_RAPIDA && livre() && !op.ocupado()) {
           op.toca(op.brinca ? 'brinca-ponteiro' : 'vigia-ponteiro')
           marca()
         }
@@ -97,9 +99,9 @@ const BRINCALHAO = new Set(['excite', 'curieux', 'heureux'])
 export function usePonteiroNoCard(
   ref: RefObject<HTMLElement | null>,
   agenteId: string | undefined,
-  opcoes: { expressao?: string | undefined; ocupado?: boolean } = {},
+  opcoes: { expressao?: string | undefined; ocupado?: boolean; rapido?: boolean } = {},
 ) {
-  const { expressao, ocupado = false } = opcoes
+  const { expressao, ocupado = false, rapido = true } = opcoes
   useEffect(() => {
     const card = ref.current
     if (!card || !agenteId) return
@@ -112,6 +114,7 @@ export function usePonteiroNoCard(
       jeito: t.jeitoPonteiro,
       ocupado: () => ocupado,
       brinca: BRINCALHAO.has(expressao ?? 'neutre'),
+      rapido,
     })
     const move = (e: PointerEvent) => p.mexe(e.clientX, e.clientY)
     card.addEventListener('pointerenter', p.entra)
@@ -123,7 +126,7 @@ export function usePonteiroNoCard(
       card.removeEventListener('pointermove', move)
       card.removeEventListener('pointerleave', p.sai)
     }
-  }, [ref, agenteId, expressao, ocupado])
+  }, [ref, agenteId, expressao, ocupado, rapido])
 }
 
 /** Um `<li>` de agente que reage ao ponteiro (para listas, onde não dá para usar o hook em cada item). */
