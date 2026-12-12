@@ -4741,9 +4741,11 @@ kbd {
 .segurar-bloco {
   display: inline-flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
 }
 .botao-segurar {
+  min-height: 44px;
   position: relative;
   overflow: hidden;
   touch-action: none;
@@ -4772,6 +4774,33 @@ kbd {
     transition: none;
     transform: scaleX(0.5);
   }
+}
+.segurar-erro {
+  max-width: 32ch;
+}
+.botao-rotulos {
+  display: inline-grid;
+}
+.botao-rotulos > * {
+  grid-area: 1 / 1;
+}
+.botao-rotulo-oculto {
+  visibility: hidden;
+}
+.botao[aria-disabled="true"] {
+  cursor: default;
+}
+.botao-segurar.enviando .segurar-barra {
+  transform: scaleX(1);
+  transition: none;
+}
+.botao.botao-decidido,
+.botao.botao-decidido:hover,
+.botao.botao-decidido:active {
+  background: transparent;
+  border-color: var(--linha);
+  color: var(--texto-suave);
+  opacity: 1;
 }
 
 /* Saúde do servidor: cartão e linha de estado (#482). Só desktop. */
