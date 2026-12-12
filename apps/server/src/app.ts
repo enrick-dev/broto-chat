@@ -3037,7 +3037,9 @@ export function criaApp(d: Dependencias) {
   /** Arquiva de uma vez as tarefas feitas. */
   w.post('/tarefas/arquivar-feitas', (c) => {
     const ws = c.get('workspace')
-    for (const t of db.tarefas(ws.id).filter((x) => x.estado === 'feita' && !x.arquivada)) {
+    // só as do escopo da pessoa, como a lista de tarefas (#700)
+    const feitas = db.tarefas(ws.id).filter((x) => x.estado === 'feita' && !x.arquivada)
+    for (const t of doEscopo(c, feitas, (x) => x.agenteId)) {
       const x = db.atualizaTarefa(t.id, { arquivada: true })
       if (x) avisa(ws.id, { tipo: 'tarefa', tarefa: x })
     }
