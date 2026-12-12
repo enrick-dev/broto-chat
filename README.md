@@ -1,5 +1,8 @@
 # broto.chat
 
+[![ci](https://github.com/enrick-dev/broto-chat/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/enrick-dev/broto-chat/actions/workflows/ci.yml)
+[![codeql](https://github.com/enrick-dev/broto-chat/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/enrick-dev/broto-chat/actions/workflows/codeql.yml)
+
 Onde seus agentes brotam. Um gerenciador de agentes de IA que roda na sua máquina, com o **Broto**
 como companheiro que mostra, sem texto, o que cada agente está fazendo.
 
@@ -30,6 +33,24 @@ como companheiro que mostra, sem texto, o que cada agente está fazendo.
   você escolher; o que muda algo no app pede o seu ok. Em Configurações › Apps ou na Loja.
 - **Biblioteca, Loja e custo:** arquivos entregues com fixados no topo, agentes e habilidades
   prontos, e uso com custo estimado por agente e por dia.
+
+## Por que confiar
+
+- **Testado em todo pull request:** o CI roda os testes, o typecheck e o lint, audita as
+  dependências, confere licenças e fronteiras entre pacotes, varre segredos e testa as migrações
+  do banco nos dois sentidos. O CodeQL analisa o código toda semana.
+- **Decisões abertas:** cada escolha de arquitetura tem um ADR público, com contexto e o porquê,
+  em [docs/adr](docs/adr/README.md). Nenhum é apagado; quando muda, outro o substitui.
+- **Lançamentos conferíveis:** cada versão sai de uma tag `v*`, com `SHA256SUMS` (o app e o
+  instalador recusam o que não bate) e a lista de dependências (SBOM). Só a última versão recebe
+  correções. Como conferir: [docs/verificar-lancamento.md](docs/verificar-lancamento.md).
+- **Segredos fora do modelo:** senhas e chaves ficam cifradas no cofre e nunca passam pela
+  conversa nem pelo modelo ([ADR 0011](docs/adr/0011-segredo-na-conversa-navegador-nuvem-e-cli.md)).
+- **Tudo deixa rastro:** o que é arriscado para e pede o seu ok, e toda ação que escreve fica
+  registrada ([ADR 0014](docs/adr/0014-autonomia-em-camadas.md),
+  [ADR 0021](docs/adr/0021-efeitos-avaliador-curadoria-e-traco.md)).
+- **Falha de segurança:** relate em privado, com resposta em até 3 dias úteis
+  ([SECURITY.md](SECURITY.md)).
 
 ## Rodar
 

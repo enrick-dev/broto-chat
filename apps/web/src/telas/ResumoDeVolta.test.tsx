@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ItemResumo, ResumoDeVolta } from '../api'
-import { anuncio, destinoDe, dispositivo, ResumoDeVoltaVista, separa, tempoFora } from './ResumoDeVoltaVista'
+import {
+  anuncio,
+  destinoDe,
+  dispositivo,
+  ResumoDeVoltaVista,
+  rotuloCaixa,
+  separa,
+  tempoFora,
+} from './ResumoDeVoltaVista'
 import { cacheDeResumo } from './resumoCache'
 
 const item = (n: number, p: Partial<ItemResumo> = {}): ItemResumo => ({
@@ -52,7 +60,31 @@ describe('resumo de volta (#292)', () => {
     const h = vista(resumo({ grupos: { esperando: [], falhou, feito }, total: 10 }))
     expect(h).toContain('Item 2')
     expect(h).not.toContain('Item 3')
-    expect(h).toContain('Mais 4 na Caixa')
+    // Feito recolhido: a contagem enganaria
+    expect(h).toContain('Ver tudo na Caixa')
+    expect(h).not.toContain('Mais 4')
+  })
+
+  test('link da Caixa conta só o que sobra dos grupos à vista', () => {
+    const cinco = (tipo?: Partial<ItemResumo>) => Array.from({ length: 5 }, (_, i) => item(i, tipo))
+    const falhou = cinco({ tipo: 'falha' })
+    expect(rotuloCaixa({ esperando: [], falhou, feito: cinco() }, false)).toBe('Ver tudo na Caixa')
+    expect(rotuloCaixa({ esperando: [], falhou, feito: cinco() }, true)).toBe('Mais 4 na Caixa')
+    expect(rotuloCaixa({ esperando: [], falhou, feito: [] }, false)).toBe('Mais 2 na Caixa')
+    expect(rotuloCaixa({ esperando: [], falhou: [], feito: [] }, false)).toBe('Ver tudo na Caixa')
+  })
+
+  test('com pedido pendente, o resumo ganha com-pedido e cede espaço (#580)', () => {
+    const sem = vista(resumo({ grupos: { esperando: [], falhou: [], feito: [item(1)] }, total: 1 }))
+    expect(sem).toContain('resumo-volta"')
+    expect(sem).not.toContain('com-pedido')
+    const com = vista(
+      resumo({
+        grupos: { esperando: [item(1, { tipo: 'aprovacao' })], falhou: [], feito: [item(2)] },
+        total: 2,
+      }),
+    )
+    expect(com).toContain('resumo-volta com-pedido')
   })
 
   test('tempo fora sem segundos', () => {

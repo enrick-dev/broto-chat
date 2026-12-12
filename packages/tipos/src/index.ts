@@ -1106,6 +1106,8 @@ export type Aviso =
   | { tipo: 'workspace' }
   | { tipo: 'proposta'; proposta: Proposta }
   | { tipo: 'mudanca'; mudanca: Mudanca }
+  /** o escopo de um agente nesta conversa mudou (a tela relê; o aviso não leva o escopo) */
+  | { tipo: 'escopo'; conversaId: Id; agenteId: Id }
 
 /**
  * Preço de tabela por milhão de tokens (entrada, saída), em dólares, da página de preços da

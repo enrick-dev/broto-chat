@@ -9,9 +9,13 @@ import {
   busca,
   definicaoBusca,
   liberadasDe,
+  MAX_CONSULTA,
+  MAX_TERMOS,
+  semReferenciasOrfas,
   separa,
   tamanhoDaLista,
 } from './buscaFerramentas'
+import { MARCA_ENVELOPE } from './conteudoDeFora'
 import { FERRAMENTAS, type Ferramenta } from './ferramentas'
 import type { Pedido, Provedor } from './historico'
 import { Motor } from './motor'
@@ -102,6 +106,52 @@ describe('ferramentas sob demanda', () => {
     expect(busca('issue', app, 50)).toHaveLength(6)
   })
 
+  test('consulta tem teto de tamanho e de termos', () => {
+    const app = conectorFalso()
+    expect(busca('issue', app)).not.toEqual([])
+    // o que passa de MAX_CONSULTA caracteres é ignorado
+    expect(busca(`${'z'.repeat(MAX_CONSULTA)} issue`, app)).toEqual([])
+    // só os primeiros MAX_TERMOS termos distintos contam
+    const ruido = Array.from({ length: MAX_TERMOS }, (_, i) => `zz${i}`).join(' ')
+    expect(busca(`${ruido} issue`, app)).toEqual([])
+    expect(busca(`issue ${ruido}`, app)[0]?.nome).toContain('issue')
+  })
+
+  test('referência a ferramenta que saiu da lista some do histórico', () => {
+    const historico = [
+      { papel: 'usuario' as const, texto: 'oi' },
+      {
+        papel: 'ferramenta' as const,
+        resultados: [
+          {
+            chamadaId: 'b1',
+            nome: BUSCAR_FERRAMENTAS,
+            conteudo: 'Liberei 2',
+            referencias: ['git__criar_issue', 'git__fechar_issue'],
+          },
+          {
+            chamadaId: 'b2',
+            nome: BUSCAR_FERRAMENTAS,
+            conteudo: 'Liberei 1',
+            referencias: ['git__fechar_issue'],
+          },
+        ],
+      },
+    ]
+    const limpo = semReferenciasOrfas(historico, new Set(['git__criar_issue']))
+    const [r1, r2] = limpo[1]?.papel === 'ferramenta' ? limpo[1].resultados : []
+    expect(r1?.referencias).toEqual(['git__criar_issue'])
+    expect(r2 && 'referencias' in r2).toBe(false)
+    // o texto fica para o modelo saber o que tinha achado
+    expect(r2?.conteudo).toBe('Liberei 1')
+    // não muda o histórico recebido; sem órfãs, devolve o mesmo
+    expect(historico[1]?.papel === 'ferramenta' && historico[1].resultados[1]?.referencias).toEqual([
+      'git__fechar_issue',
+    ])
+    const todas = new Set(['git__criar_issue', 'git__fechar_issue'])
+    expect(semReferenciasOrfas(historico, todas)).toBe(historico)
+  })
+
   test('liberadas saem do histórico, só da busca', () => {
     expect(
       liberadasDe([
@@ -147,6 +197,7 @@ function prepara(
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), 'broto-busca-'))
   pastas.push(dataDir)
+  const estado = { conector: conectorFalso() }
   const db = new Banco()
   const p = db.criaPessoa('a@b.c', 'Ana', 'x')
   const w = db.criaWorkspace('Time', p.id)
@@ -178,7 +229,7 @@ function prepara(
     ollamaUrl: 'http://localhost:11434',
     claudeBin: 'claude',
     provedorDe: () => roteiro,
-    apps: { ferramentasPara: () => conectorFalso() } as unknown as Apps,
+    apps: { ferramentasPara: () => estado.conector } as unknown as Apps,
     limiteFerramentas: limite,
   })
   const agente = db.criaAgente(w.id, {
@@ -198,7 +249,7 @@ function prepara(
     conversaId: conversa.id,
     pedido: 'abra uma issue',
   })
-  return { db, motor, e, pedidos, conversa, w }
+  return { db, motor, e, pedidos, conversa, w, p, estado }
 }
 
 describe('ferramentas sob demanda no motor', () => {
@@ -238,6 +289,43 @@ describe('ferramentas sob demanda no motor', () => {
       const [ap] = db.aprovacoes(w.id, 'pendente')
       expect(ap?.ferramenta).toBe('git__fechar_issue')
       expect(ap?.risco).toBe('alto')
+    }
+  })
+
+  test('resultado da busca vai no envelope de conteúdo de fora', async () => {
+    const { motor, e, pedidos } = prepara('demo')
+    motor.enfileira(e)
+    await motor.ocioso()
+    const t = pedidos[1]?.turnos.at(-1)
+    const conteudo = t?.papel === 'ferramenta' ? t.resultados[0]?.conteudo : ''
+    expect(conteudo?.startsWith(`<${MARCA_ENVELOPE} origem=`)).toBe(true)
+    expect(conteudo).toContain('git__listar_issue')
+  })
+
+  test('Anthropic: conector desligado entre aprovação e retomada não deixa tool_reference órfão', async () => {
+    const { db, motor, e, w, p, pedidos, estado } = prepara(
+      'anthropic',
+      60,
+      'fechar issue',
+      'git__fechar_issue',
+    )
+    motor.enfileira(e)
+    await motor.ocioso()
+    expect(db.execucao(e.id)?.estado).toBe('esperando')
+    const antes = pedidos.length
+    // a ferramenta achada sai da lista antes da retomada
+    estado.conector = estado.conector.filter((f) => f.nome !== 'git__fechar_issue')
+    const [ap] = db.aprovacoes(w.id, 'pendente')
+    motor.decide(ap?.id ?? '', 'aprovada', p.id, 'conversa')
+    await motor.ocioso()
+    const depois = pedidos.slice(antes)
+    expect(depois.length).toBeGreaterThan(0)
+    for (const pd of depois) {
+      const nomes = new Set(pd.ferramentas.map((f) => f.nome))
+      const refs = pd.turnos.flatMap((t) =>
+        t.papel === 'ferramenta' ? t.resultados.flatMap((r) => r.referencias ?? []) : [],
+      )
+      expect(refs.filter((n) => !nomes.has(n))).toEqual([])
     }
   })
 
