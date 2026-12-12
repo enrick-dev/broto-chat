@@ -10,7 +10,7 @@
  *   que a pessoa viu. 409 vira `mudou`; qualquer outra falha, `erro`.
  */
 
-import type { Aprovacao, Id } from '@broto/tipos'
+import type { Agente, Aprovacao, Execucao, Id } from '@broto/tipos'
 import { LIMITES_NOTCH, type PedidoNotch, type ResultadoDecisaoNotch } from '@broto/tipos'
 
 /** Ferramentas que nunca se aprovam no notch, seja qual for o risco que o pedido trouxe. */
@@ -23,7 +23,7 @@ export const VERSAO_AUSENTE = 'sem-versao'
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/
 
 /** Texto de uma linha, sem caractere de controle, cortado no limite do notch. */
-function linha(texto: string, max: number): string {
+export function linha(texto: string, max: number): string {
   let s = ''
   for (const c of texto) s += c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f ? ' ' : c
   s = s.replace(/\s+/g, ' ').trim()
@@ -74,6 +74,16 @@ interface ContaResposta {
   workspaces?: { id: Id }[]
 }
 
+/** O que o assinante precisa para montar o estado: a foto de todos os workspaces da pessoa. */
+export interface FotoDoNotch {
+  workspaces: Id[]
+  agentes: Pick<Agente, 'id' | 'nome' | 'pausado'>[]
+  /** todos os pedidos pendentes que a pessoa vê, sem o corte do notch */
+  pedidos: PedidoNotch[]
+  /** só as execuções em andamento (na fila, rodando, esperando) */
+  execucoes: Execucao[]
+}
+
 /**
  * Fala com o servidor pela sessão do app. `origem` é o endereço do servidor que a janela usa;
  * `busca` já leva os cookies da sessão (no app, `session.defaultSession.fetch`).
@@ -86,6 +96,16 @@ export class ServidorDoNotch {
     private readonly origem: string,
     private readonly busca: Busca,
   ) {}
+
+  /** Endereço de uma rota da API (para o assinante abrir o SSE). */
+  urlApi(caminho: string) {
+    return this.url(caminho)
+  }
+
+  /** Guarda de que workspace é um pedido que chegou pelo SSE: a decisão vai para o mesmo. */
+  lembra(pedidoId: Id, workspaceId: Id) {
+    this.wsDoPedido.set(pedidoId, workspaceId)
+  }
 
   private url(caminho: string) {
     return `${this.origem.replace(/\/+$/, '')}/api${caminho}`
@@ -118,6 +138,44 @@ export class ServidorDoNotch {
     this.wsDoPedido = ws
     // os mais antigos primeiro: o notch mostra a cabeça da fila
     return lista.slice(0, LIMITES_NOTCH.pedidos)
+  }
+
+  /**
+   * A foto inicial (e a de depois de uma reconexão): workspaces, agentes, pedidos pendentes e
+   * execuções em andamento. Qualquer resposta que não seja 200 derruba a foto inteira: o
+   * assinante tenta de novo, em vez de mostrar um estado pela metade.
+   */
+  async foto(): Promise<FotoDoNotch> {
+    const rc = await this.busca(this.url('/conta'))
+    if (rc.status !== 200) throw new Error(`conta ${rc.status}`)
+    const conta = (await rc.json()) as ContaResposta
+    const foto: FotoDoNotch = { workspaces: [], agentes: [], pedidos: [], execucoes: [] }
+    if (!conta.pessoa) return foto
+    const ws = new Map<Id, Id>()
+    for (const w of conta.workspaces ?? []) {
+      const base = `/w/${encodeURIComponent(w.id)}`
+      const [ra, rg, re] = await Promise.all([
+        this.busca(this.url(`${base}/aprovacoes?estado=pendente`)),
+        this.busca(this.url(`${base}/agentes`)),
+        this.busca(this.url(`${base}/execucoes?estados=na_fila,rodando,esperando`)),
+      ])
+      if (ra.status !== 200 || rg.status !== 200 || re.status !== 200)
+        throw new Error(`foto ${ra.status}/${rg.status}/${re.status}`)
+      const aps = (await ra.json()) as Aprovacao[]
+      const agentes = (await rg.json()) as Agente[]
+      const nomes = new Map(agentes.map((a) => [a.id, a.nome]))
+      foto.workspaces.push(w.id)
+      for (const a of agentes) foto.agentes.push({ id: a.id, nome: a.nome, pausado: a.pausado })
+      for (const ap of aps) {
+        const p = pedidoDoNotch(ap, nomes.get(ap.agenteId) ?? 'Agente')
+        if (!p) continue
+        foto.pedidos.push(p)
+        ws.set(p.id, w.id)
+      }
+      foto.execucoes.push(...((await re.json()) as Execucao[]))
+    }
+    this.wsDoPedido = ws
+    return foto
   }
 
   /** Permitir ou recusar pelo notch: a trilha registra `onde: 'notch'` e a versão vista. */

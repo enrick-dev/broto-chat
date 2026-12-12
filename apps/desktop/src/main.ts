@@ -22,6 +22,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  powerMonitor,
   session,
   shell,
   Tray,
@@ -57,6 +58,8 @@ import {
 import { cifra, config, salva } from './config'
 import { agendaCopias, copiaAgora, copias, pastaDasCopias, restaura } from './copias'
 import { criaPonteNotch, notchLigado, type PonteNotch, perguntaTemNotch } from './notch'
+import { AssinanteNotch } from './notchEventos'
+import { ServidorDoNotch } from './notchServidor'
 import {
   dados,
   defineEnderecoTailscale,
@@ -759,6 +762,8 @@ const temAjudante = mac && existsSync(ajudanteNotch)
 let temNotchCache = false
 const temNotch = () => temNotchCache
 let ponteNotch: PonteNotch | null = null
+/** O notch ao vivo: o SSE do servidor, pela sessão do app, traduzido para o ajudante (#630). */
+let assinanteNotch: AssinanteNotch | null = null
 const notchAgora = () =>
   notchLigado({ plataforma: process.platform, temAjudante, escolha: config().notch, temNotch: temNotch() })
 
@@ -769,6 +774,7 @@ function aplicaNotch() {
       ponteNotch.desliga()
       registra({ tipo: 'app', texto: 'Broto no notch desligado' })
     }
+    assinanteNotch?.desliga()
     return
   }
   ponteNotch ??= criaPonteNotch(ajudanteNotch, {
@@ -780,9 +786,22 @@ function aplicaNotch() {
     ponteNotch.liga()
     registra({ tipo: 'app', texto: 'Broto no notch ligado' })
   }
+  const ponte = ponteNotch
+  if (!ponte) return
+  assinanteNotch ??= new AssinanteNotch({
+    servidor: () =>
+      origem() ? new ServidorDoNotch(origem(), (url, init) => session.defaultSession.fetch(url, init)) : null,
+    fluxo: (url, init) => session.defaultSession.fetch(url, init),
+    envia: (m) => ponte.envia(m),
+    registra: (texto) => console.warn(`[notch] ${texto}`),
+  })
+  assinanteNotch.liga()
 }
 
 // ---- ciclo de vida
+
+// o Mac acordou: a conexão do notch com o servidor costuma ter morrido, então refaz na hora
+powerMonitor.on('resume', () => assinanteNotch?.acordou())
 
 app.on('second-instance', () => abreJanela())
 app.on('activate', () => abreJanela())
@@ -794,6 +813,7 @@ app.on('before-quit', (e) => {
   saindo = true
   e.preventDefault()
   encerraConectores()
+  assinanteNotch?.desliga()
   ponteNotch?.desliga()
   paraServidor().then(() => app.quit())
 })
