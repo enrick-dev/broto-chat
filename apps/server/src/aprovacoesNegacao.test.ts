@@ -135,6 +135,26 @@ describe('aprovações: casos de negação', () => {
     expect(lista.some((x: { id: string }) => x.id === ap.id)).toBe(true)
   })
 
+  test('decisão com versão velha é 409, não decide e fica no rastro (#533)', async () => {
+    const ap = await geraPedido('@Seiva rode `echo negado-versao`')
+    expect(ap.versao).toMatch(/^[0-9a-f]{16}$/)
+    const velha = await dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, {
+      decisao: 'aprovada',
+      versao: '0000000000000000',
+    })
+    expect(velha.status).toBe(409)
+    const ainda = (await dona('GET', `/api/w/${ws}/aprovacoes?estado=pendente`)).dados.find(
+      (a: { id: string }) => a.id === ap.id,
+    )
+    expect(ainda?.estado).toBe('pendente')
+    const certa = await dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, {
+      decisao: 'recusada',
+      versao: ap.versao,
+    })
+    expect(certa.status).toBe(200)
+    expect(certa.dados.estado).toBe('recusada')
+  })
+
   test('pedido de cofre: aprovar sem valor é 400 e o pedido segue pendente', async () => {
     const w = await dona('GET', `/api/w/${ws}`)
     const dm = w.dados.conversas.find((c: { tipo: string }) => c.tipo === 'direta')
@@ -153,5 +173,15 @@ describe('aprovações: casos de negação', () => {
     expect(membroTenta.status).toBe(403)
     const cofre = (await dona('GET', `/api/w/${ws}/cofre`)).dados
     expect(cofre.some((i: { nome: string }) => i.nome === 'CHAVE_NEG')).toBe(false)
+    // duas decisões ao mesmo tempo (Conversa e notch): uma guarda, a outra é 409 (#533)
+    const [x, y] = await Promise.all([
+      dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'aprovada', valor: 'valor-um' }),
+      dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'aprovada', valor: 'valor-dois' }),
+    ])
+    expect([x.status, y.status].sort()).toEqual([200, 409])
+    const guardados = (await dona('GET', `/api/w/${ws}/cofre`)).dados.filter(
+      (i: { nome: string }) => i.nome === 'CHAVE_NEG',
+    )
+    expect(guardados).toHaveLength(1)
   })
 })

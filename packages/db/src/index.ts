@@ -1,4 +1,5 @@
 import { Database } from 'bun:sqlite'
+import { createHash } from 'node:crypto'
 import { chmodSync, existsSync } from 'node:fs'
 import {
   ACESSOS_PADRAO,
@@ -285,8 +286,30 @@ const paraDelegacao = (l: Linha): Delegacao => ({
   atualizadoEm: n(l.atualizado_em),
 })
 
+/**
+ * Versão de um pedido de ok: impressão do que a pessoa vê e do que vai rodar. Se o pedido
+ * mudar (ferramenta, argumentos, título, resumo, risco ou se volta), a versão muda e a decisão
+ * dada sobre a versão velha não vale (#533).
+ */
+function versaoDaAprovacao(l: Linha) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        s(l.ferramenta),
+        s(l.argumentos),
+        s(l.titulo),
+        s(l.resumo),
+        s(l.risco),
+        Boolean(l.irreversivel),
+      ]),
+    )
+    .digest('hex')
+    .slice(0, 16)
+}
+
 const paraAprovacao = (l: Linha): Aprovacao & { chamadaId: string } => ({
   id: s(l.id),
+  versao: versaoDaAprovacao(l),
   workspaceId: s(l.workspace_id),
   execucaoId: s(l.execucao_id),
   agenteId: s(l.agente_id),
@@ -2332,6 +2355,19 @@ export class Banco {
       id,
     )
     return r.changes > 0 ? this.aprovacao(id) : null
+  }
+
+  /**
+   * Execução que esperava volta para a fila, só se ainda esperava. Duas decisões ao mesmo tempo
+   * (ou dois processos) não põem a mesma execução duas vezes na fila (#533).
+   */
+  retomaExecucao(id: Id) {
+    const r = this.roda(
+      `UPDATE execucoes SET estado = 'na_fila', atualizado_em = ? WHERE id = ? AND estado = 'esperando'`,
+      Date.now(),
+      id,
+    )
+    return r.changes > 0 ? this.execucao(id) : null
   }
 
   /** Ninguém decidiu a tempo: sem pessoa, com a hora em que expirou. */

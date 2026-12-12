@@ -4,6 +4,7 @@ import { hostname } from 'node:os'
 import type { Banco } from '@broto/db'
 import {
   type Agente,
+  type Aprovacao,
   type Aviso,
   acessoEfetivo,
   type Conversa,
@@ -502,17 +503,34 @@ export class Motor {
     return { confirmou: true, paradas, situacao: this.situacaoDoTime(workspaceId) }
   }
 
-  /** Decide uma aprovação. Quando a execução não espera mais nada, volta para a fila. */
+  /**
+   * Decide uma aprovação. Quando a execução não espera mais nada, volta para a fila.
+   *
+   * A decisão fica presa ao pedido (#533): leva o id e, quando quem decide mandou, a versão que a
+   * pessoa viu. Pedido já resolvido (aprovado, recusado ou expirado), pedido que não existe ou
+   * versão velha: nada muda, devolve null e fica no rastro como `aprovacao.ignorada`. Duas
+   * decisões ao mesmo tempo (Conversa e notch, dois aparelhos) dão uma só: o banco só troca o
+   * estado de quem ainda está pendente, e a execução volta para a fila uma vez só.
+   */
   decide(
     aprovacaoId: Id,
     estado: 'aprovada' | 'recusada',
     pessoaId: Id,
     onde?: LugarDecisao,
-    como: { metodo?: MetodoDecisao; segurouMs?: number } = {},
+    como: { metodo?: MetodoDecisao; segurouMs?: number; versao?: string } = {},
   ) {
     const antes = this.db.aprovacao(aprovacaoId)
-    // ação que não volta só se aprova segurando (ou em dois passos); aprovar de novo não faz nada
-    if (antes?.estado === 'pendente' && estado === 'aprovada' && antes.irreversivel) {
+    if (!antes) return null
+    if (antes.estado !== 'pendente') {
+      this.ignoraDecisao(antes, estado, pessoaId, onde, como, 'ja_resolvida')
+      return null
+    }
+    if (como.versao != null && como.versao !== antes.versao) {
+      this.ignoraDecisao(antes, estado, pessoaId, onde, como, 'versao_velha')
+      return null
+    }
+    // ação que não volta só se aprova segurando (ou em dois passos)
+    if (estado === 'aprovada' && antes.irreversivel) {
       const segurou =
         (como.metodo === 'segurar' || como.metodo === 'segurar_teclado') &&
         (como.segurouMs ?? 0) >= SEGURAR_MIN_MS
@@ -520,7 +538,12 @@ export class Motor {
         throw new ErroDecisao('Esta ação não volta. Segure o botão por 1 segundo para aprovar.')
     }
     const ap = this.db.decide(aprovacaoId, estado, pessoaId, onde, como)
-    if (!ap) return null
+    if (!ap) {
+      // outra decisão chegou primeiro (outro processo): esta não vale
+      const agoraAp = this.db.aprovacao(aprovacaoId)
+      if (agoraAp) this.ignoraDecisao(agoraAp, estado, pessoaId, onde, como, 'ja_resolvida')
+      return null
+    }
     this.avisa(ap.workspaceId, { tipo: 'aprovacao', aprovacao: ap })
     this.db.registra({
       workspaceId: ap.workspaceId,
@@ -531,6 +554,7 @@ export class Motor {
       dados: {
         aprovacaoId: ap.id,
         execucaoId: ap.execucaoId,
+        versao: ap.versao ?? null,
         metodo: como.metodo ?? 'toque',
         onde: onde ?? null,
         irreversivel: Boolean(ap.irreversivel),
@@ -539,6 +563,38 @@ export class Motor {
     })
     this.retomaSePronta(ap.execucaoId)
     return ap
+  }
+
+  /** Uma decisão que não vale: nada muda, mas fica no rastro quem tentou, onde e por quê. */
+  private ignoraDecisao(
+    ap: Aprovacao,
+    estado: 'aprovada' | 'recusada',
+    pessoaId: Id,
+    onde: LugarDecisao | undefined,
+    como: { metodo?: MetodoDecisao; versao?: string },
+    motivo: 'ja_resolvida' | 'versao_velha',
+  ) {
+    this.db.registra({
+      workspaceId: ap.workspaceId,
+      tipo: 'aprovacao.ignorada',
+      atorTipo: 'pessoa',
+      atorId: pessoaId,
+      resumo:
+        motivo === 'versao_velha'
+          ? `Decisão ignorada, o pedido mudou: ${ap.titulo}`
+          : `Decisão ignorada, o pedido já estava ${ap.estado}: ${ap.titulo}`,
+      dados: {
+        aprovacaoId: ap.id,
+        execucaoId: ap.execucaoId,
+        motivo,
+        tentou: estado,
+        estado: ap.estado,
+        versaoPedido: ap.versao ?? null,
+        versaoDecisao: como.versao ?? null,
+        metodo: como.metodo ?? 'toque',
+        onde: onde ?? null,
+      },
+    })
   }
 
   private estado(ws: Id, agenteId: Id, estado: Agente['estado'], atividade = '') {
@@ -2056,7 +2112,8 @@ export class Motor {
     if (this.db.aprovacoesDaExecucao(execucaoId).some((a) => a.estado === 'pendente')) return
     if (this.db.delegacoesDaOrigem(execucaoId).some((d) => d.espera && DELEGACAO_ABERTA.includes(d.estado)))
       return
-    this.enfileira(this.db.atualizaExecucao(execucaoId, { estado: 'na_fila' }) as Execucao)
+    const volta = this.db.retomaExecucao(execucaoId)
+    if (volta) this.enfileira(volta)
   }
 
   /** Estados intermediários da delegação que esta execução atende. */
