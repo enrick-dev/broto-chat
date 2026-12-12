@@ -1,8 +1,14 @@
 import { afterAll, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { AJUDANTE_NOTCH, levaEntitlements, ordemDeAssinatura, pecasDoApp } from './assinaturaMac'
+import {
+  AJUDANTE_NOTCH,
+  entitlementsPara,
+  levaEntitlements,
+  ordemDeAssinatura,
+  pecasDoApp,
+} from './assinaturaMac'
 
 const raiz = mkdtempSync(join(tmpdir(), 'assinatura-mac-'))
 afterAll(() => rmSync(raiz, { recursive: true, force: true }))
@@ -88,4 +94,14 @@ test('o ajudante do notch, bibliotecas e frameworks não recebem os entitlements
   expect(
     levaEntitlements({ caminho: '/a.app/Contents/Resources/servidor/broto-servidor', tipo: 'executavel' }),
   ).toBe(true)
+})
+
+test('Developer ID usa entitlements sem desligar a validação de biblioteca; o ad-hoc segue com ela', () => {
+  const recursos = join(import.meta.dir, '..', 'recursos')
+  const adhoc = readFileSync(entitlementsPara(recursos, '-'), 'utf8')
+  const devid = readFileSync(entitlementsPara(recursos, 'Developer ID Application: X (ABCDE12345)'), 'utf8')
+  expect(adhoc).toContain('com.apple.security.cs.disable-library-validation')
+  expect(devid).not.toContain('com.apple.security.cs.disable-library-validation')
+  for (const chave of ['allow-jit', 'allow-unsigned-executable-memory', 'audio-input', 'apple-events'])
+    expect(devid).toContain(chave)
 })
