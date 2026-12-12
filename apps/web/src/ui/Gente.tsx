@@ -1,7 +1,8 @@
 import type { Agente, Cargo, CargoTime, Setor } from '@broto/tipos'
+import { corAgente } from '@broto/tokens'
 import type { Membro } from '../api'
 import { Broto } from './Broto'
-import { COR_HEX, iniciais } from './base'
+import { iniciais } from './base'
 import type { Opcao } from './Escolha'
 
 /** Pessoas, cargos e setores: avatares, nomes e opções para as Escolhas. */
@@ -49,7 +50,7 @@ export function MarcaSetor({ setor, tamanho = 10 }: { setor: Pick<Setor, 'cor'> 
       style={{
         width: tamanho,
         height: tamanho,
-        background: setor ? (COR_HEX[setor.cor] ?? COR_HEX.violet) : undefined,
+        background: setor ? (corAgente[setor.cor] ?? corAgente.violet) : undefined,
       }}
       aria-hidden
     />

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { claro, coresDeNome, escuro, variavel } from './index'
+import { claro, corAgente, corBroto, coresDeNome, coresDoBroto, escuro, variavel } from './index'
 
 const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8')
 
@@ -110,4 +110,9 @@ test('no tema claro, nomes de agente e texto de atenção passam 4,5:1 em todos 
     ([cor, hex]) => fundos.filter((f) => contraste(hex, claro[f]) < 4.5).map((f) => `${cor}/${f}`),
   )
   expect(ruins).toEqual([])
+})
+
+test('corBroto e corAgente têm as mesmas chaves de coresDoBroto', () => {
+  expect(Object.keys(corBroto).sort()).toEqual([...coresDoBroto].sort())
+  expect(Object.keys(corAgente).sort()).toEqual([...coresDoBroto].sort())
 })
