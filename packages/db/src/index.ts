@@ -621,7 +621,14 @@ export class Banco {
 
   pessoaPorEmail(email: string) {
     const l = this.um('SELECT * FROM pessoas WHERE email = ?', email.trim().toLowerCase())
-    return l ? { ...this.paraPessoa(l), senhaHash: s(l.senha_hash), totp: ou<string>(l.totp) } : null
+    return l
+      ? {
+          ...this.paraPessoa(l),
+          senhaHash: s(l.senha_hash),
+          totp: ou<string>(l.totp),
+          totpUltimoPasso: ou<number>(l.totp_ultimo_passo),
+        }
+      : null
   }
 
   /** A primeira pessoa do servidor: a dona deste computador no modo sem senha. */
@@ -633,7 +640,14 @@ export class Banco {
   /** Senha, segredo do autenticador e o resto da pessoa (para quem confere a entrada). */
   credenciais(id: Id) {
     const l = this.um('SELECT * FROM pessoas WHERE id = ?', id)
-    return l ? { ...this.paraPessoa(l), senhaHash: s(l.senha_hash), totp: ou<string>(l.totp) } : null
+    return l
+      ? {
+          ...this.paraPessoa(l),
+          senhaHash: s(l.senha_hash),
+          totp: ou<string>(l.totp),
+          totpUltimoPasso: ou<number>(l.totp_ultimo_passo),
+        }
+      : null
   }
 
   atualizaPessoa(
@@ -654,8 +668,24 @@ export class Banco {
       sets.push(`${col[k]} = ?`)
       vals.push(v)
     }
+    // segredo novo ou desligado: o passo usado antes não vale mais
+    if (d.totp !== undefined) sets.push('totp_ultimo_passo = NULL')
     if (sets.length) this.roda(`UPDATE pessoas SET ${sets.join(', ')} WHERE id = ?`, ...vals, id)
     return this.pessoa(id)
+  }
+
+  /**
+   * Gasta um passo TOTP: só grava se for depois do último aceito. Devolve false quando o código
+   * já foi usado (outro pedido chegou antes), de forma atômica.
+   */
+  gastaPassoTotp(id: Id, passo: number): boolean {
+    const r = this.roda(
+      'UPDATE pessoas SET totp_ultimo_passo = ? WHERE id = ? AND (totp_ultimo_passo IS NULL OR totp_ultimo_passo < ?)',
+      passo,
+      id,
+      passo,
+    )
+    return r.changes > 0
   }
 
   pessoa(id: Id): Pessoa | null {
@@ -742,6 +772,21 @@ export class Banco {
       .query('DELETE FROM sessoes WHERE pessoa_id = ? AND substr(token_hash, 1, 16) = ?')
       .run(pessoaId, id)
     return r.changes > 0
+  }
+
+  /** Apaga os tokens pessoais da pessoa; devolve quantos eram. */
+  apagaTokens(pessoaId: Id): number {
+    return this.roda("DELETE FROM sessoes WHERE pessoa_id = ? AND tipo = 'token'", pessoaId).changes
+  }
+
+  contaTokens(pessoaId: Id): number {
+    return n(
+      this.um(
+        "SELECT count(*) AS c FROM sessoes WHERE pessoa_id = ? AND tipo = 'token' AND expira_em > ?",
+        pessoaId,
+        Date.now(),
+      )?.c,
+    )
   }
 
   /** Fecha as outras sessões do navegador (depois de trocar a senha, por exemplo). */

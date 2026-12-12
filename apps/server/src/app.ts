@@ -34,6 +34,7 @@ import {
   type Aviso,
   agentesVisiveis,
   aprovaSoNoApp,
+  argsSemSegredo,
   CATALOGO_APPS,
   type CargoTime,
   type CategoriaAcao,
@@ -91,6 +92,7 @@ import {
   somaUsoPorPessoa,
   TIPOS_DE_PASSO,
   TODAS_PERMISSOES,
+  urlSemSegredo,
   VERSAO_PRECOS,
   type Workspace,
 } from '@broto/tipos'
@@ -104,7 +106,6 @@ import { emJsonLines, enviaAuditoria, eventoExportado, periodoDaAuditoria } from
 import {
   abreSessao,
   confereSenha,
-  confereTotp,
   fechaSessao,
   hashDaSessao,
   hashDoToken,
@@ -112,6 +113,7 @@ import {
   linkTotp,
   novoSegredoTotp,
   novoTokenPessoal,
+  passoTotp,
   pessoaDoPedido,
 } from './auth'
 import { aprovacaoPara, avisoVisivel, execucaoPara, MUDA_VISAO, type VisaoDoAviso } from './avisoVisivel'
@@ -858,7 +860,9 @@ export function criaApp(d: Dependencias) {
       if (!b.codigo)
         return c.json({ erro: 'Digite o código do seu app autenticador.', precisaCodigo: true }, 401)
       const segredo = await cifra.decifra(p.totp).catch(() => '')
-      if (!confereTotp(segredo, b.codigo)) {
+      const passo = passoTotp(segredo, b.codigo, Date.now(), p.totpUltimoPasso)
+      // código já usado (ou outro pedido gastou antes) conta como errado
+      if (passo === null || !db.gastaPassoTotp(p.id, passo)) {
         totp.falhou(chaveEmail)
         porIp.falhou(chaveIp)
         return c.json({ erro: 'Esse código não confere. Use o mais recente.', precisaCodigo: true }, 401)
@@ -899,6 +903,43 @@ export function criaApp(d: Dependencias) {
     return c.json(db.atualizaPessoa(p.id, b))
   })
 
+  /**
+   * Confere a senha (e o código, quando pedido) de quem já está dentro, com o mesmo limite de
+   * tentativas do login: uma sessão roubada não testa senhas sem espera (#577).
+   */
+  const confereDeNovo = async (
+    c: Context,
+    p: { id: string; email: string },
+    senha: string,
+    erro: string,
+    codigo?: string,
+  ) => {
+    const chaveIp = ipDe(c)
+    const chaveEmail = p.email.trim().toLowerCase()
+    const espera = Math.max(porIp.espera(chaveIp), porConta.espera(chaveEmail), totp.espera(chaveEmail))
+    if (espera) return recusaComEspera(c, espera)
+    const cred = db.credenciais(p.id)
+    if (!cred || !(await confereSenha(senha, cred.senhaHash))) {
+      porIp.falhou(chaveIp)
+      porConta.falhou(chaveEmail)
+      throw new ErroPedido(403, erro)
+    }
+    if (codigo !== undefined && cred.totp) {
+      if (!codigo)
+        return c.json({ erro: 'Digite o código do seu app autenticador.', precisaCodigo: true }, 401)
+      const segredo = await cifra.decifra(cred.totp).catch(() => '')
+      const passo = passoTotp(segredo, codigo, Date.now(), cred.totpUltimoPasso)
+      if (passo === null || !db.gastaPassoTotp(p.id, passo)) {
+        totp.falhou(chaveEmail)
+        porIp.falhou(chaveIp)
+        return c.json({ erro: 'Esse código não confere. Use o mais recente.', precisaCodigo: true }, 401)
+      }
+      totp.acertou(chaveEmail)
+    }
+    porConta.acertou(chaveEmail)
+    return null
+  }
+
   app.post('/api/conta/senha', async (c) => {
     const p = eu(c)
     const b = await corpo(
@@ -906,15 +947,20 @@ export function criaApp(d: Dependencias) {
       z.object({
         atual: z.string(),
         nova: z.string().min(8, 'a senha precisa de pelo menos 8 caracteres').max(200),
+        apagarTokens: z.boolean().optional(),
+        codigo: z.string().max(20).optional(),
       }),
     )
-    const cred = db.credenciais(p.id)
-    if (!cred || !(await confereSenha(b.atual, cred.senhaHash)))
-      throw new ErroPedido(403, 'A senha atual não confere.')
+    // com 2FA ligado, trocar a senha também pede o código: sessão mais senha não bastam (#577)
+    const recusa = await confereDeNovo(c, p, b.atual, 'A senha atual não confere.', b.codigo ?? '')
+    if (recusa) return recusa
     db.atualizaPessoa(p.id, { senhaHash: await hashSenha(b.nova) })
     // quem tinha a senha antiga em outro navegador sai
     db.fechaOutrasSessoes(p.id, hashDaSessao(c))
-    return c.json({ ok: true })
+    // tokens pessoais ficam (scripts seguem rodando), a não ser que a pessoa peça; a tela avisa
+    // quantos ficaram (#577)
+    const tokensApagados = b.apagarTokens ? db.apagaTokens(p.id) : 0
+    return c.json({ ok: true, tokensApagados, tokensMantidos: db.contaTokens(p.id) })
   })
 
   app.get('/api/conta/sessoes', (c) => {
@@ -959,17 +1005,31 @@ export function criaApp(d: Dependencias) {
   app.post('/api/conta/dois-fatores/ligar', async (c) => {
     const p = eu(c)
     const b = await corpo(c, z.object({ segredo: z.string().min(16).max(64), codigo: z.string() }))
-    if (!confereTotp(b.segredo, b.codigo))
+    // com 2FA já ligado, trocar o autenticador só depois de desligar (que pede senha e código):
+    // sem isso a sessão sozinha trocaria o segredo e desfaria o resto (#577)
+    if (db.credenciais(p.id)?.totp)
+      throw new ErroPedido(409, 'O 2FA já está ligado. Desligue antes de trocar o autenticador.')
+    const chave = p.email.trim().toLowerCase()
+    const espera = totp.espera(chave)
+    if (espera) return recusaComEspera(c, espera)
+    const passo = passoTotp(b.segredo, b.codigo)
+    if (passo === null) {
+      totp.falhou(chave)
       throw new ErroPedido(400, 'Esse código não confere. Tente o próximo.')
-    return c.json(db.atualizaPessoa(p.id, { totp: await cifra.cifra(b.segredo) }))
+    }
+    totp.acertou(chave)
+    db.atualizaPessoa(p.id, { totp: await cifra.cifra(b.segredo) })
+    // o código que ligou não serve para entrar logo depois
+    db.gastaPassoTotp(p.id, passo)
+    return c.json(db.pessoa(p.id))
   })
 
+  // desligar pede a senha e o código atual: sessão roubada mais a senha não bastam (#577)
   app.post('/api/conta/dois-fatores/desligar', async (c) => {
     const p = eu(c)
-    const b = await corpo(c, z.object({ senha: z.string() }))
-    const cred = db.credenciais(p.id)
-    if (!cred || !(await confereSenha(b.senha, cred.senhaHash)))
-      throw new ErroPedido(403, 'A senha não confere.')
+    const b = await corpo(c, z.object({ senha: z.string(), codigo: z.string().max(20).optional() }))
+    const recusa = await confereDeNovo(c, p, b.senha, 'A senha não confere.', b.codigo ?? '')
+    if (recusa) return recusa
     return c.json(db.atualizaPessoa(p.id, { totp: null }))
   })
 
@@ -4315,6 +4375,37 @@ export function criaApp(d: Dependencias) {
       )
   }
 
+  /** Endereço de app por HTTP: só https://, ou localhost para testes e servidores locais. */
+  const exigeHttps = (url: string) => {
+    try {
+      const u = new URL(url)
+      if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname))
+        throw new Error('https')
+    } catch {
+      throw new ErroPedido(400, 'O endereço precisa ser https:// (ou localhost).')
+    }
+  }
+
+  /**
+   * Os segredos de uma conexão valem para o destino em que foram colados. Por HTTP o destino é a
+   * origem do endereço; num comando local, o comando e os argumentos. Se o destino muda, o token
+   * antigo não pode seguir para ele (#678).
+   */
+  const mudaDestino = (conexao: Conexao, url: string | undefined, args: string[] | undefined) => {
+    if (conexao.transporte === 'http') {
+      if (!url) return false
+      try {
+        return new URL(url).origin !== new URL(conexao.url).origin
+      } catch {
+        return true
+      }
+    }
+    return (
+      (url !== undefined && url !== conexao.url) ||
+      (args !== undefined && JSON.stringify(args) !== JSON.stringify(conexao.args))
+    )
+  }
+
   /** Liga a conexão: OAuth devolve o endereço de entrada; o resto testa e lista as ferramentas. */
   const liga = async (conexao: Conexao) => {
     if (conexao.autenticacao === 'oauth') {
@@ -4356,15 +4447,7 @@ export function criaApp(d: Dependencias) {
     const transporte = b.transporte ?? modelo?.transporte ?? 'http'
     const url = b.url ?? modelo?.url
     if (!url) throw new ErroPedido(400, 'Informe o endereço do servidor ou o comando.')
-    if (transporte === 'http') {
-      try {
-        const u = new URL(url)
-        if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname))
-          throw new Error('https')
-      } catch {
-        throw new ErroPedido(400, 'O endereço precisa ser https:// (ou localhost).')
-      }
-    }
+    if (transporte === 'http') exigeHttps(url)
     const autenticacao = b.autenticacao ?? modelo?.autenticacao ?? 'nenhuma'
     if (autenticacao === 'token' && !b.token) throw new ErroPedido(400, 'Cole o token deste app.')
     const nome = b.nome ?? modelo?.nome ?? 'App'
@@ -4418,19 +4501,46 @@ export function criaApp(d: Dependencias) {
         clienteSegredo: z.string().trim().min(1).max(500).optional(),
       }),
     )
+    if (b.url && conexao.transporte === 'http') exigeHttps(b.url)
+    const destinoNovo = mudaDestino(conexao, b.url, b.args)
+    if (destinoNovo) {
+      // nada do que foi colado para o destino antigo segue para o novo
+      for (const nome of [segredosDaConexao.token, segredosDaConexao.oauth, segredosDaConexao.cliente])
+        db.apagaSegredo(conexao.workspaceId, nome(conexao.id))
+    }
     await guardaCredenciais(conexao, b)
     await apps.fecha(conexao.id)
+    // em oauth, um token colado não substitui a entrada: a conexão pede para entrar de novo
+    const semCredencial =
+      destinoNovo && conexao.autenticacao !== 'nenhuma' && !(b.token && conexao.autenticacao === 'token')
     let nova = db.atualizaConexao(conexao.id, {
       ...(b.nome ? { nome: b.nome } : {}),
       ...(b.url ? { url: b.url } : {}),
       ...(b.args ? { args: b.args } : {}),
-      ...(b.ligada === false ? { estado: 'desligada' as const } : {}),
+      ...(b.ligada === false
+        ? { estado: 'desligada' as const }
+        : semCredencial
+          ? {
+              estado: 'precisa-entrar' as const,
+              erro: 'O endereço mudou. Conecte de novo para este destino.',
+              ...(conexao.autenticacao === 'oauth' ? { oauthEstado: null } : {}),
+            }
+          : {}),
     })
-    if (nova && (b.ligada === true || ((b.token || b.url || b.args) && nova.autenticacao !== 'oauth')))
+    if (
+      nova &&
+      !semCredencial &&
+      (b.ligada === true || ((b.token || b.url || b.args) && nova.autenticacao !== 'oauth'))
+    )
       nova = await apps.testa(nova)
+    const mudouUrl = b.url !== undefined && b.url !== conexao.url
+    const mudouArgs = b.args !== undefined && JSON.stringify(b.args) !== JSON.stringify(conexao.args)
     const muda = {
       ...(b.nome && b.nome !== conexao.nome ? { nome: b.nome } : {}),
       ...(b.ligada !== undefined ? { ligada: b.ligada } : {}),
+      ...(mudouUrl && b.url ? { url: urlSemSegredo(b.url) } : {}),
+      ...(mudouArgs && b.args ? { args: argsSemSegredo(b.args) } : {}),
+      ...(destinoNovo ? { credenciais: b.token ? 'trocadas' : 'apagadas' } : {}),
     }
     if (Object.keys(muda).length)
       registraMudancaDaTela(c, {
@@ -4441,6 +4551,8 @@ export function criaApp(d: Dependencias) {
         antes: {
           ...('nome' in muda ? { nome: conexao.nome } : {}),
           ...('ligada' in muda ? { ligada: conexao.estado !== 'desligada' } : {}),
+          ...(mudouUrl ? { url: urlSemSegredo(conexao.url) } : {}),
+          ...(mudouArgs ? { args: argsSemSegredo(conexao.args) } : {}),
         },
         depois: muda,
       })

@@ -46,9 +46,18 @@ export class ErroApi extends Error {
     msg: string,
     /** o corpo da resposta (ex.: precisaCodigo na entrada com dois fatores) */
     readonly dados?: Record<string, unknown>,
+    /** segundos do Retry-After, quando o servidor pede para esperar (429) */
+    readonly espera?: number,
   ) {
     super(msg)
   }
+}
+
+/** O que a troca de senha devolve: quantos tokens pessoais saíram e quantos continuam valendo. */
+export interface SenhaTrocada {
+  ok: true
+  tokensApagados?: number
+  tokensMantidos?: number
 }
 
 /** O que a pessoa lê quando uma decisão de aprovação falha. */
@@ -74,12 +83,15 @@ async function pede<T>(metodo: string, caminho: string, corpo?: unknown): Promis
     credentials: 'same-origin',
   })
   const dados = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text()
-  if (!r.ok)
+  if (!r.ok) {
+    const espera = Number(r.headers.get('retry-after'))
     throw new ErroApi(
       r.status,
       (dados as { erro?: string })?.erro ?? 'Não deu certo. Tente de novo.',
       typeof dados === 'object' && dados ? (dados as Record<string, unknown>) : undefined,
+      Number.isFinite(espera) && espera > 0 ? espera : undefined,
     )
+  }
   return dados as T
 }
 
@@ -256,7 +268,9 @@ export const api = {
     pede<Conta>('POST', '/conta/entrar-neste-computador', { bilhete }),
   mudaConta: (d: { nome?: string; foto?: string | null; idioma?: Pessoa['idioma'] }) =>
     pede<Pessoa>('PATCH', '/conta', d),
-  mudaSenha: (atual: string, nova: string) => pede('POST', '/conta/senha', { atual, nova }),
+  /** com 2FA ligado o servidor pede `codigo`; `apagarTokens` apaga os tokens pessoais junto (#597) */
+  mudaSenha: (atual: string, nova: string, extra: { codigo?: string; apagarTokens?: boolean } = {}) =>
+    pede<SenhaTrocada>('POST', '/conta/senha', { atual, nova, ...extra }),
   sessoes: () => pede<Sessao[]>('GET', '/conta/sessoes'),
   fechaSessao: (id: string) => pede('DELETE', `/conta/sessoes/${id}`),
   criaToken: (nome: string) =>
@@ -264,7 +278,8 @@ export const api = {
   iniciaDoisFatores: () => pede<{ segredo: string; link: string }>('POST', '/conta/dois-fatores/iniciar'),
   ligaDoisFatores: (segredo: string, codigo: string) =>
     pede<Pessoa>('POST', '/conta/dois-fatores/ligar', { segredo, codigo }),
-  desligaDoisFatores: (senha: string) => pede<Pessoa>('POST', '/conta/dois-fatores/desligar', { senha }),
+  desligaDoisFatores: (senha: string, codigo: string) =>
+    pede<Pessoa>('POST', '/conta/dois-fatores/desligar', { senha, codigo }),
   criaWorkspace: (nome: string) => pede<Workspace>('POST', '/workspaces', { nome }),
   convite: (token: string) =>
     pede<{ workspace: string; email: string; cargo: Cargo }>('GET', `/convite/${token}`),
