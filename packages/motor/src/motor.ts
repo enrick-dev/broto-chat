@@ -63,8 +63,8 @@ const IDIOMA_RESPOSTA: Record<Idioma, string> = {
   es: 'Responde en español.',
 }
 
+import { proxima } from '@broto/tipos/cron'
 import type { Apps } from './apps'
-import { proxima } from './cron'
 import {
   CURAR_A_CADA_MS,
   CURAR_A_PARTIR,
