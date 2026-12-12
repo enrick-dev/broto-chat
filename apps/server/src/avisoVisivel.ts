@@ -61,12 +61,16 @@ export function aprovacaoPara(
   }
 }
 
-/** A conversa da execução (null sem conversa ou sem execução). */
-export type ConversaDaExecucao = (execucaoId: Id) => Id | null
+/**
+ * A conversa da execução: o id, null quando ela não tem conversa e undefined quando a execução
+ * não existe mais (apagada; entrega não tem chave estrangeira para ela).
+ */
+export type ConversaDaExecucao = (execucaoId: Id) => Id | null | undefined
 
 /**
  * A entrega é para esta pessoa (#675)? Vê o agente e, se o arquivo saiu de uma conversa, participa
  * dela ou decide os pedidos do agente. A mesma regra no arquivo, na lista, no fixar e no /eventos.
+ * Se a execução foi apagada, não dá para saber de que conversa veio: só quem decide os pedidos vê.
  */
 export function entregaVisivel(
   e: Pick<Entrega, 'agenteId' | 'execucaoId'>,
@@ -75,7 +79,9 @@ export function entregaVisivel(
   conversaDaExecucao: ConversaDaExecucao,
 ): boolean {
   if (!v.ve(e.agenteId)) return false
-  const conversa = e.execucaoId ? conversaDaExecucao(e.execucaoId) : null
+  if (!e.execucaoId) return true
+  const conversa = conversaDaExecucao(e.execucaoId)
+  if (conversa === undefined) return v.decide(e.agenteId)
   return !conversa || participa(conversa) === true || v.decide(e.agenteId)
 }
 
