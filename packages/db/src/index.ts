@@ -64,6 +64,7 @@ import {
   politicaWorkspaceDe,
   QUEM_FALA_PADRAO,
   type QuemFala,
+  type ReducoesEscopo,
   type RegistroProgresso,
   type ResultadoAcaoCartao,
   type Rotina,
@@ -1434,6 +1435,37 @@ export class Banco {
 
   apagaConversa(id: Id) {
     this.roda('DELETE FROM conversas WHERE id = ?', id)
+  }
+
+  // ---- escopo da Conversa (#561)
+
+  /** O que esta conversa tirou do agente. null quando não deu para ler: vale o mais restrito. */
+  reducoesConversa(conversaId: Id, agenteId: Id): ReducoesEscopo | null {
+    try {
+      const l = this.um(
+        'SELECT reducoes FROM conversa_escopo WHERE conversa_id = ? AND agente_id = ?',
+        conversaId,
+        agenteId,
+      )
+      if (!l) return []
+      const bruto: unknown = JSON.parse(s(l.reducoes))
+      if (!Array.isArray(bruto) || bruto.some((x) => typeof x !== 'string')) return null
+      return [...new Set(bruto as string[])]
+    } catch {
+      return null
+    }
+  }
+
+  /** Grava a lista inteira; quem chama já conferiu que ela só cresce. */
+  gravaReducoesConversa(conversaId: Id, agenteId: Id, reducoes: ReducoesEscopo) {
+    this.roda(
+      `INSERT INTO conversa_escopo (conversa_id, agente_id, reducoes, atualizado_em) VALUES (?, ?, ?, ?)
+       ON CONFLICT (conversa_id, agente_id) DO UPDATE SET reducoes = excluded.reducoes, atualizado_em = excluded.atualizado_em`,
+      conversaId,
+      agenteId,
+      JSON.stringify(reducoes),
+      Date.now(),
+    )
   }
 
   // ---- mensagens

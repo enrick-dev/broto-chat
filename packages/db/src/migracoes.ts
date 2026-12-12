@@ -660,4 +660,14 @@ export const MIGRACOES: string[] = [
     atualizado_em INTEGER NOT NULL
   );
   `,
+  // escopo da Conversa (#561): o que cada conversa tirou de cada agente; a lista só cresce
+  `
+  CREATE TABLE conversa_escopo (
+    conversa_id TEXT NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+    agente_id TEXT NOT NULL REFERENCES agentes(id) ON DELETE CASCADE,
+    reducoes TEXT NOT NULL DEFAULT '[]',
+    atualizado_em INTEGER NOT NULL,
+    PRIMARY KEY (conversa_id, agente_id)
+  );
+  `,
 ]

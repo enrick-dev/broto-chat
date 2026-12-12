@@ -6,13 +6,16 @@ import type { Banco } from '@broto/db'
 import {
   Apps,
   aplicaItem,
+  camadasDe,
   confereDesfazer,
   confereItem,
   dentro,
   descobreRuntimes,
   descreve,
   desfaz,
+  type EntradaEscopo,
   ErroDecisao,
+  escopoEfetivo,
   type GanchosGestao,
   Motor,
   nomeDeHabilidade,
@@ -20,6 +23,7 @@ import {
   pastaDoAgente,
   permissaoParaDesfazer,
   proxima,
+  reduzEscopo,
   segredosDaConexao,
   slugLivre,
   testaCapacidade,
@@ -2186,6 +2190,88 @@ export function criaApp(d: Dependencias) {
   w.get('/conversas/:id', (c) => {
     const conv = conversaVisivel(c, c.req.param('id'))
     return c.json({ conversa: conv, participantes: db.participantes(conv.id) })
+  })
+
+  // ---- escopo visível da Conversa (#561): o motor calcula; aqui só lê, reduz e deixa rastro
+
+  /** O agente precisa ser deste workspace e estar nesta conversa. */
+  const agenteDaConversa = (conv: Conversa, agenteId: Id): Agente => {
+    const a = db.agente(agenteId)
+    const esta =
+      conv.agenteId === agenteId ||
+      db.participantes(conv.id).some((x) => x.tipo === 'agente' && x.id === agenteId)
+    if (!a || a.workspaceId !== conv.workspaceId || !esta)
+      throw new ErroPedido(404, 'Agente não está nesta conversa.')
+    return a
+  }
+  const agentesDaConversa = (conv: Conversa): Id[] => [
+    ...new Set([
+      ...(conv.agenteId ? [conv.agenteId] : []),
+      ...db
+        .participantes(conv.id)
+        .filter((x) => x.tipo === 'agente')
+        .map((x) => x.id),
+    ]),
+  ]
+  /** As entradas do motor. Sem conseguir ler as reduções, o pedido falha (nunca mostra a mais). */
+  const entradaEscopo = (conv: Conversa, a: Agente): EntradaEscopo => {
+    const reducoes = db.reducoesConversa(conv.id, a.id)
+    if (reducoes === null)
+      throw new ErroPedido(409, 'Não deu para ler o escopo desta conversa. Tente de novo.')
+    const ws = db.workspace(conv.workspaceId) as Workspace
+    const maquina = a.maquinaId ? db.maquina(a.maquinaId) : null
+    return {
+      agente: a,
+      principalId: ws.ajustes.principalId ?? null,
+      conexoes: db.conexoes(ws.id),
+      maquina: maquina && maquina.workspaceId === ws.id ? maquina : null,
+      camadas: camadasDe(a, ws, a.setorId ? db.setor(a.setorId) : null),
+      reducoes,
+    }
+  }
+
+  w.get('/conversas/:id/escopo', (c) => {
+    const conv = conversaVisivel(c, c.req.param('id'))
+    const so = c.req.query('agente')
+    const ids = so ? [so] : agentesDaConversa(conv)
+    return c.json(
+      ids.map((id) => {
+        const a = agenteDaConversa(conv, id)
+        return { agenteId: a.id, ...escopoEfetivo(entradaEscopo(conv, a)) }
+      }),
+    )
+  })
+
+  w.post('/conversas/:id/escopo/reduz', async (c) => {
+    const conv = conversaVisivel(c, c.req.param('id'))
+    const b = await corpo(
+      c,
+      z.object({ agenteId: z.string().min(1).max(80).optional(), chave: z.string().min(1).max(200) }),
+    )
+    exigeNoCanal(c, conv, 'gerenciar')
+    const ids = agentesDaConversa(conv)
+    const agenteId = b.agenteId ?? (ids.length === 1 ? ids[0] : undefined)
+    if (!agenteId) throw new ErroPedido(400, 'Diga de qual agente tirar.')
+    const a = agenteDaConversa(conv, agenteId)
+    const entrada = entradaEscopo(conv, a)
+    const antes = escopoEfetivo(entrada)
+    const r = reduzEscopo(entrada, b.chave)
+    if (!r.ok) throw new ErroPedido(400, r.motivo)
+    const mudou = r.reducoes.length !== (entrada.reducoes ?? []).length
+    if (mudou) {
+      db.gravaReducoesConversa(conv.id, a.id, r.reducoes)
+      const item = antes.pode.find((i) => i.chave === b.chave)
+      db.registra({
+        workspaceId: conv.workspaceId,
+        tipo: 'conversa.escopo.reduzido',
+        atorTipo: 'pessoa',
+        atorId: c.get('pessoa').id,
+        resumo: `Tirou ${item?.rotulo ?? 'um item'} de ${a.nome} nesta conversa`,
+        dados: { conversaId: conv.id, agenteId: a.id, chave: b.chave },
+      })
+      avisa(conv.workspaceId, { tipo: 'escopo', conversaId: conv.id, agenteId: a.id })
+    }
+    return c.json({ agenteId: a.id, ...escopoEfetivo({ ...entrada, reducoes: r.reducoes }) })
   })
 
   w.patch('/conversas/:id', async (c) => {
