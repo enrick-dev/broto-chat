@@ -15,6 +15,8 @@
 # Sem --tailscale nem --dominio, abre em http://IP:47821 (sem HTTPS: bom para testar, não para o time).
 # No fim aparece o endereço. Abra-o no app do broto.chat, em "Num servidor", ou no navegador.
 set -eu
+diz() { printf '\033[1;33m▸\033[0m %s\n' "$*"; }
+falha() { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 # opção que pede valor: "--porta" sozinho ou "--porta --tailscale" param com mensagem clara
 valor() {
   case "${2:-}" in
@@ -47,9 +49,6 @@ while [ $# -gt 0 ]; do
     *) echo "opção desconhecida: $1" >&2; exit 1 ;;
   esac
 done
-
-diz() { printf '\033[1;33m▸\033[0m %s\n' "$*"; }
-falha() { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)" = Linux ] || falha "este instalador é para Linux. No Mac e no Windows, use o app do broto.chat."
 SUDO=""

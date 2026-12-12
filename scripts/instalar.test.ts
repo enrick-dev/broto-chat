@@ -154,3 +154,19 @@ test('porta só aceita número de 1 a 65535', () => {
 test('--atualizar usa só a última linha PORT= do ambiente', () => {
   expect(script).toMatch(/s\/\^PORT=\/\/p' "\$AMBIENTE" 2>\/dev\/null \| tail -1/)
 })
+
+test('o script inteiro barra porta inválida ou sem valor antes de qualquer coisa', () => {
+  const casos: [string[], string][] = [
+    [['--porta', 'abc'], 'porta inválida'],
+    [['--porta', '0'], 'porta inválida'],
+    [['--porta', '70000'], 'porta inválida'],
+    [['--porta'], 'precisa de um valor'],
+  ]
+  for (const [args, msg] of casos) {
+    const r = Bun.spawnSync(['sh', join(import.meta.dir, '..', 'instalar.sh'), ...args], { stderr: 'pipe', stdout: 'pipe' })
+    expect(r.exitCode).toBe(1)
+    const erro = r.stderr.toString()
+    expect(erro).toContain(msg)
+    expect(erro).not.toContain('not found')
+  }
+})
