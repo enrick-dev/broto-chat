@@ -271,6 +271,8 @@ export function rotasScim<E extends Env>(d: {
       const p = existente
         ? (db.pessoa(existente.id) as Pessoa)
         : db.criaPessoa(email, nomeDe(b, email), await hashSenha(aleatorio(32)))
+      // conta criada por este provedor: o SSO dele entra nela sem a pessoa ligar (#688)
+      if (!existente) db.ligaSso(ws.id, p.id, { origem: '', sujeito: '', dona: true })
       if (b.active !== false) ativa(ws.id, p)
       return scim(c, usuario(ws.id, p, db.membro(ws.id, p.id)), 201)
     }),

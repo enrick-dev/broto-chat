@@ -686,4 +686,25 @@ export const MIGRACOES: string[] = [
   `
   ALTER TABLE pessoas ADD COLUMN totp_ultimo_passo INTEGER;
   `,
+  // SSO (#688): conta ligada ao SSO de um workspace e domínio provado por DNS (ADR 0046)
+  `
+  CREATE TABLE sso_contas (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    pessoa_id TEXT NOT NULL REFERENCES pessoas(id) ON DELETE CASCADE,
+    origem TEXT NOT NULL DEFAULT '',
+    sujeito TEXT NOT NULL DEFAULT '',
+    dona INTEGER NOT NULL DEFAULT 0,
+    criado_em INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, pessoa_id)
+  );
+  CREATE INDEX sso_contas_sujeito ON sso_contas (workspace_id, origem, sujeito);
+  CREATE TABLE sso_dominios (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    dominio TEXT NOT NULL,
+    token TEXT NOT NULL,
+    provado_em INTEGER,
+    PRIMARY KEY (workspace_id, dominio)
+  );
+  CREATE UNIQUE INDEX sso_dominio_provado ON sso_dominios (dominio) WHERE provado_em IS NOT NULL;
+  `,
 ]
