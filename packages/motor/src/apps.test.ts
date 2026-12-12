@@ -261,4 +261,92 @@ describe('apps (MCP)', () => {
     expect(await apps.chama(ligada, 'eco', { texto: 'oi' })).toBe('eco: oi')
     await apps.encerra()
   }, 20_000)
+
+  describe('MCP por HTTP não alcança a rede interna (#527)', () => {
+    function semTransporte(rede: ConstructorParameters<typeof Apps>[0]['rede'], url: string) {
+      const db = new Banco()
+      const p = db.criaPessoa('a@b.c', 'Ana', 'x')
+      const w = db.criaWorkspace('Time', p.id)
+      const apps = new Apps({
+        db,
+        avisa: () => {},
+        publicUrl: 'http://localhost:3000',
+        cofre: { le: async () => undefined, grava: async () => {} },
+        rede,
+      })
+      const c = db.criaConexao({
+        workspaceId: w.id,
+        app: 'mcp',
+        nome: 'Remoto',
+        slug: 'remoto',
+        transporte: 'http',
+        url,
+        args: [],
+        autenticacao: 'nenhuma',
+      })
+      return { apps, c }
+    }
+
+    test('endereço de loopback, metadados da nuvem ou DNS que resolve para rede interna: recusa sem buscar', async () => {
+      const casos: Array<[string, string[]]> = [
+        ['http://127.0.0.1:3000/mcp', []],
+        ['http://169.254.169.254/mcp', []],
+        ['https://mcp.exemplo.com/mcp', ['10.0.0.5']],
+        ['https://mcp.exemplo.com/mcp', ['93.184.216.34', '::1']],
+      ]
+      for (const [url, ips] of casos) {
+        const buscados: string[] = []
+        const { apps, c } = semTransporte(
+          {
+            resolver: async () => ips,
+            fetch: async (u) => {
+              buscados.push(u)
+              return new Response('nada', { status: 500 })
+            },
+          },
+          url,
+        )
+        const r = await apps.testa(c)
+        expect(r.estado).toBe('erro')
+        expect(r.erro ?? '').toContain('rede interna')
+        expect(buscados).toEqual([])
+        await apps.encerra()
+      }
+    })
+
+    test('redirecionamento para a rede interna é recusado no salto', async () => {
+      const buscados: string[] = []
+      const { apps, c } = semTransporte(
+        {
+          resolver: async (h) => (h === 'mcp.exemplo.com' ? ['93.184.216.34'] : ['127.0.0.1']),
+          fetch: async (u) => {
+            buscados.push(u)
+            return new Response(null, { status: 307, headers: { location: 'http://interno.exemplo/mcp' } })
+          },
+        },
+        'https://mcp.exemplo.com/mcp',
+      )
+      const r = await apps.testa(c)
+      expect(r.estado).toBe('erro')
+      expect(buscados).toEqual(['https://mcp.exemplo.com/mcp'])
+      await apps.encerra()
+    })
+
+    test('exceção explícita libera o servidor MCP local', async () => {
+      const buscados: string[] = []
+      const { apps, c } = semTransporte(
+        {
+          excecoes: ['127.0.0.1:8765'],
+          fetch: async (u) => {
+            buscados.push(u)
+            return new Response('fora do ar', { status: 503 })
+          },
+        },
+        'http://127.0.0.1:8765/mcp',
+      )
+      await apps.testa(c)
+      expect(buscados[0]).toBe('http://127.0.0.1:8765/mcp')
+      await apps.encerra()
+    })
+  })
 })
