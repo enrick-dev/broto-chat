@@ -15,7 +15,12 @@ let ws = ''
 let pessoaId = ''
 
 beforeAll(async () => {
-  app = criaApp({ config: cfg, db: banco, cifra: await criaCifra('r'.repeat(32)) })
+  app = criaApp({
+    disco: () => ({ livre: 50 * 1024 ** 3, total: 100 * 1024 ** 3 }),
+    config: cfg,
+    db: banco,
+    cifra: await criaCifra('r'.repeat(32)),
+  })
 })
 afterAll(() => {
   app.motor.encerra()
