@@ -8,15 +8,17 @@ import {
   leEntradaNotch,
   leSaidaNotch,
   type MotivoErroNotch,
+  type ResultadoDecisaoNotch,
 } from '@broto/tipos'
 import {
   type AcaoNotch,
   LeitorDeLinhas,
   levaAcaoDoNotch,
+  notchLigado,
   PonteNotch,
   type ProcessoNotch,
+  perguntaTemNotch,
   processoDoAjudante,
-  type RespostaDecisao,
 } from './notch'
 
 const pastaNotch = join(import.meta.dir, '..', 'notch')
@@ -246,6 +248,40 @@ describe('ponte do notch', () => {
     expect(t.acoes).toEqual([{ tipo: 'permitir', id: 'ok_1', versao: 'v2aaaaaaaaaaaaaa' }])
   })
 
+  test('uma decisão por pedido até o servidor responder (#504)', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ponte.envia(PEDIDOS)
+    t.ultimo().fala(PRONTO)
+    const permitir = '{"v":1,"tipo":"permitir","id":"ok_1","versao":"v1aaaaaaaaaaaaaa"}\n'
+    t.ultimo().fala(permitir)
+    t.ultimo().fala(permitir)
+    t.ultimo().fala('{"v":1,"tipo":"recusar","id":"ok_1","versao":"v1aaaaaaaaaaaaaa"}\n')
+    expect(t.acoes).toEqual([{ tipo: 'permitir', id: 'ok_1', versao: 'v1aaaaaaaaaaaaaa' }])
+    expect(t.registros.filter((r) => r.includes('outra decisão a caminho'))).toHaveLength(2)
+    // a resposta volta ao ajudante e libera o pedido
+    t.ponte.resultado('ok_1', 'mudou')
+    expect(t.ultimo().mensagens.at(-1)).toEqual({ v: 1, tipo: 'decisao', id: 'ok_1', resultado: 'mudou' })
+    t.ultimo().fala(permitir)
+    expect(t.acoes).toHaveLength(2)
+    // resposta para pedido que não esperava nada não vai ao ajudante
+    const antes = t.ultimo().escritas.length
+    t.ponte.resultado('ok_2', 'feita')
+    expect(t.ultimo().escritas.length).toBe(antes)
+  })
+
+  test('pedido que saiu da lista não fica travado', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ponte.envia(PEDIDOS)
+    t.ultimo().fala(PRONTO)
+    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"ok_1","versao":"v1aaaaaaaaaaaaaa"}\n')
+    t.ponte.envia({ v: 1, tipo: 'pedidos', lista: [] })
+    t.ponte.envia(PEDIDOS)
+    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"ok_1","versao":"v1aaaaaaaaaaaaaa"}\n')
+    expect(t.acoes).toHaveLength(2)
+  })
+
   test('risco alto não se aprova no notch: permitir vira abrir o app', () => {
     const t = montaPonte()
     t.ponte.liga()
@@ -253,6 +289,23 @@ describe('ponte do notch', () => {
     t.ultimo().fala(PRONTO)
     t.ultimo().fala('{"v":1,"tipo":"permitir","id":"ok_2","versao":"v1bbbbbbbbbbbbbb"}\n')
     expect(t.acoes).toEqual([{ tipo: 'abrir', id: 'ok_2' }])
+  })
+
+  test('pedido sem versão: nem recusar decide no notch, só abre o app', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ponte.envia({
+      v: 1,
+      tipo: 'pedidos',
+      lista: [{ id: 'sv_1', versao: 'sem-versao', agente: 'Lia', texto: 'Mandar?', risco: 'alto' }],
+    })
+    t.ultimo().fala(PRONTO)
+    t.ultimo().fala('{"v":1,"tipo":"recusar","id":"sv_1","versao":"sem-versao"}\n')
+    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"sv_1","versao":"sem-versao"}\n')
+    expect(t.acoes).toEqual([
+      { tipo: 'abrir', id: 'sv_1' },
+      { tipo: 'abrir', id: 'sv_1' },
+    ])
   })
 
   test('pedido que o app não mandou é ignorado', () => {
@@ -445,51 +498,136 @@ describe.skipIf(!existsSync(binario))('ponte com o ajudante compilado', () => {
   )
 })
 
-describe('decisão do notch no servidor (#557)', () => {
-  const monta = (respostas: (RespostaDecisao | Error)[]) => {
+describe('ajuste "Broto no notch" (passo 5)', () => {
+  const base = { plataforma: 'darwin', temAjudante: true, escolha: null, temNotch: true }
+
+  test('sem escolha, vem ligado só em Mac com notch', () => {
+    expect(notchLigado(base)).toBe(true)
+    expect(notchLigado({ ...base, temNotch: false })).toBe(false)
+  })
+
+  test('a escolha da pessoa vale nos dois sentidos', () => {
+    expect(notchLigado({ ...base, escolha: false })).toBe(false)
+    expect(notchLigado({ ...base, temNotch: false, escolha: true })).toBe(true)
+  })
+
+  test('fora do Mac ou sem o ajudante no app, nunca liga', () => {
+    for (const plataforma of ['win32', 'linux'])
+      expect(notchLigado({ ...base, plataforma, escolha: true })).toBe(false)
+    expect(notchLigado({ ...base, temAjudante: false, escolha: true })).toBe(false)
+  })
+
+  test('pergunta ao ajudante sem ambiente e com prazo; falha conta como sem notch', async () => {
+    const vistos: unknown[] = []
+    expect(
+      await perguntaTemNotch('/app/broto-notch', async (c, a, o) => {
+        vistos.push(c, a, o)
+        return '1\n'
+      }),
+    ).toBe(true)
+    expect(vistos).toEqual(['/app/broto-notch', ['--tem-notch'], { timeout: 3000, env: {} }])
+    expect(await perguntaTemNotch('/x', async () => '0\n')).toBe(false)
+    expect(await perguntaTemNotch('/x', async () => 'talvez')).toBe(false)
+    expect(
+      await perguntaTemNotch('/x', async () => {
+        throw new Error('não abriu')
+      }),
+    ).toBe(false)
+  })
+
+  test('desligar encerra o ajudante e ele não volta sozinho', () => {
+    let encerrou = 0
+    let inicios = 0
+    const ponte = new PonteNotch({
+      inicia: () => {
+        inicios++
+        return { escreve() {}, aoLer() {}, aoSair() {}, encerra: () => encerrou++ }
+      },
+      registra() {},
+      aoAgir() {},
+      espera: () => () => {},
+    })
+    ponte.liga()
+    ponte.desliga()
+    expect(encerrou).toBe(1)
+    expect(ponte.estado).toBe('desligada')
+    expect(inicios).toBe(1)
+  })
+})
+
+describe('decisão do notch no servidor (#557, #504)', () => {
+  const monta = (respostas: (ResultadoDecisaoNotch | Error)[]) => {
     const chamadas: { id: string; decisao: string; versao: string }[] = []
+    const respondidas: [string, ResultadoDecisaoNotch][] = []
     const registros: string[] = []
     let recargas = 0
     const abertos: (string | null)[] = []
     const deps = {
       decide: async (id: string, decisao: 'aprovada' | 'recusada', versao: string) => {
         chamadas.push({ id, decisao, versao })
-        const r = respostas.shift() ?? 'ok'
+        const r = respostas.shift() ?? 'feita'
         if (r instanceof Error) throw r
         return r
       },
+      responde: (id: string, r: ResultadoDecisaoNotch) => respondidas.push([id, r]),
       recarrega: async () => {
         recargas++
       },
       abre: (id: string | null) => abertos.push(id),
       registra: (t: string) => registros.push(t),
     }
-    return { deps, chamadas, registros, abertos, recargas: () => recargas }
+    return { deps, chamadas, respondidas, registros, abertos, recargas: () => recargas }
   }
 
   test('permitir e recusar vão ao servidor com a versão que a pessoa viu', async () => {
-    const t = monta(['ok', 'ok'])
-    expect(await levaAcaoDoNotch({ tipo: 'permitir', id: 'ok_1', versao: 'v1' }, t.deps)).toBe('ok')
-    expect(await levaAcaoDoNotch({ tipo: 'recusar', id: 'ok_2', versao: 'v9' }, t.deps)).toBe('ok')
+    const t = monta(['feita', 'feita'])
+    expect(await levaAcaoDoNotch({ tipo: 'permitir', id: 'ok_1', versao: 'v1' }, t.deps)).toBe('feita')
+    expect(await levaAcaoDoNotch({ tipo: 'recusar', id: 'ok_2', versao: 'v9' }, t.deps)).toBe('feita')
     expect(t.chamadas).toEqual([
       { id: 'ok_1', decisao: 'aprovada', versao: 'v1' },
       { id: 'ok_2', decisao: 'recusada', versao: 'v9' },
     ])
-    expect(t.recargas()).toBe(0)
+    expect(t.respondidas).toEqual([
+      ['ok_1', 'feita'],
+      ['ok_2', 'feita'],
+    ])
+    // decidido: a lista nova tira o pedido do notch
+    expect(t.recargas()).toBe(2)
+    expect(t.abertos).toEqual([])
   })
 
-  test('409 (pedido mudou ou já decidido): recarrega os pedidos e não tenta de novo', async () => {
+  test('409 (pedido mudou ou já decidido): o notch diz e recarrega, sem tentar de novo', async () => {
     const t = monta(['mudou'])
     expect(await levaAcaoDoNotch({ tipo: 'permitir', id: 'ok_1', versao: 'v1' }, t.deps)).toBe('mudou')
     expect(t.chamadas).toHaveLength(1)
+    expect(t.respondidas).toEqual([['ok_1', 'mudou']])
     expect(t.recargas()).toBe(1)
+    expect(t.abertos).toEqual([])
     expect(t.registros).toEqual(['Notch: o pedido mudou ou já foi decidido; recarregando'])
   })
 
-  test('falha de rede também recarrega, sem quebrar', async () => {
+  test('servidor recusa (sessão, permissão): o notch diz, o app abre no pedido', async () => {
+    const t = monta(['erro'])
+    expect(await levaAcaoDoNotch({ tipo: 'permitir', id: 'ok_1', versao: 'v1' }, t.deps)).toBe('erro')
+    expect(t.respondidas).toEqual([['ok_1', 'erro']])
+    expect(t.abertos).toEqual(['ok_1'])
+  })
+
+  test('falha de rede também libera o notch e abre o app, sem quebrar', async () => {
     const t = monta([new Error('offline')])
     expect(await levaAcaoDoNotch({ tipo: 'recusar', id: 'ok_1', versao: 'v1' }, t.deps)).toBe('erro')
+    expect(t.respondidas).toEqual([['ok_1', 'erro']])
+    expect(t.abertos).toEqual(['ok_1'])
     expect(t.recargas()).toBe(1)
+  })
+
+  test('recarga que falha não trava nada', async () => {
+    const t = monta(['feita'])
+    t.deps.recarrega = async () => {
+      throw new Error('offline')
+    }
+    expect(await levaAcaoDoNotch({ tipo: 'permitir', id: 'ok_1', versao: 'v1' }, t.deps)).toBe('feita')
+    expect(t.registros).toEqual(['Notch: não deu para recarregar os pedidos'])
   })
 
   test('abrir só abre o app, sem decidir nada', async () => {

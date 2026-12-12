@@ -33,6 +33,7 @@ import {
   type Aprovacao,
   type Aviso,
   agentesVisiveis,
+  aprovaSoNoApp,
   CATALOGO_APPS,
   type CargoTime,
   type CategoriaAcao,
@@ -52,6 +53,7 @@ import {
   destinoDoPedido,
   type Evento,
   EXPRESSOES_BROTO,
+  type Execucao,
   escopoDe,
   filtraPassos,
   GRUPOS_FERRAMENTAS,
@@ -112,6 +114,7 @@ import {
   passoTotp,
   pessoaDoPedido,
 } from './auth'
+import { aprovacaoPara, avisoVisivel, execucaoPara, MUDA_VISAO, type VisaoDoAviso } from './avisoVisivel'
 import type { Cifra } from './cifra'
 import { criaEnviador } from './email'
 import { recusaEnderecoLocal } from './enderecoLocal'
@@ -127,6 +130,7 @@ import { rotasGithubApp } from './githubApp'
 import { BloqueioTotp, ipDoPedido, Limitador, limitaPorIp, recusaComEspera } from './limite'
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
 import { catalogoDaPessoa, respondeMcp } from './mcp'
+import { notasDaVersao } from './notasVersao'
 import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
 import {
   caminhoSeguro,
@@ -960,6 +964,18 @@ export function criaApp(d: Dependencias) {
     return c.json({ ok: true })
   })
 
+  // "O que há de novo": as notas curtas da versão em uso e se esta pessoa já as viu (#480)
+  app.get('/api/conta/notas-versao', (c) => {
+    const p = eu(c)
+    return c.json({ versao: VERSAO, notas: notasDaVersao(VERSAO), visto: db.notaVista(p.id, VERSAO) })
+  })
+
+  app.post('/api/conta/notas-versao/visto', (c) => {
+    const p = eu(c)
+    db.marcaNotaVista(p.id, VERSAO)
+    return c.json({ ok: true })
+  })
+
   app.post('/api/conta/tokens', async (c) => {
     const p = eu(c)
     const b = await corpo(c, z.object({ nome: z.string().trim().min(1).max(80) }))
@@ -1095,7 +1111,10 @@ export function criaApp(d: Dependencias) {
   app.get('/api/conta', (c) => {
     const p = pessoaDoPedido(c, db)
     if (!p) return c.json({ pessoa: null, primeiroAcesso: db.contaPessoas() === 0 })
-    return c.json({ pessoa: p, workspaces: db.workspacesDe(p.id) })
+    const workspaces = db.workspacesDe(p.id)
+    // #460: só quem é dono recebe o aviso de servidor sem HTTPS (http e endereço que não é local)
+    const semHttps = urlInsegura(cfg.PUBLIC_URL) && workspaces.some((w) => w.cargo === 'dono')
+    return c.json({ pessoa: p, workspaces, ...(semHttps ? { semHttps: true } : {}) })
   })
 
   // ---- gatilho de rotina por webhook: público, protegido pelo segredo do endereço
@@ -1189,6 +1208,39 @@ export function criaApp(d: Dependencias) {
     }
   }
   const contexto = (c: Context<{ Variables: Vars }>) => contextoDe(c.get('workspace'), c.get('pessoa').id)
+
+  /**
+   * Para cortar execuções e pedidos de conversas alheias (#662): participa da conversa? decide os
+   * pedidos do agente? A mesma regra no /eventos e nas rotas.
+   */
+  const leitorDe = (ws: Workspace, pessoaId: Id, perms: Set<Permissao>) => {
+    const conversas = new Map<Id, boolean | null>()
+    const participa = (id: Id) => {
+      if (!conversas.has(id)) {
+        const conv = db.conversa(id)
+        conversas.set(
+          id,
+          !conv || conv.workspaceId !== ws.id
+            ? null
+            : db.participantes(id).some((x) => x.tipo === 'pessoa' && x.id === pessoaId),
+        )
+      }
+      return conversas.get(id) ?? null
+    }
+    const setores = db.setores(ws.id)
+    const decide = (agenteId: Id) => {
+      const a = db.agente(agenteId)
+      return a ? podeAprovar(pessoaId, a, setores, perms) : perms.has('agentes.aprovar')
+    }
+    return {
+      participa,
+      decide,
+      execucao: (e: Execucao) => execucaoPara(e, participa),
+      aprovacao: (ap: Aprovacao) => aprovacaoPara(ap, participa, decide),
+    }
+  }
+  const leitor = (c: Context<{ Variables: Vars }>) =>
+    leitorDe(c.get('workspace'), c.get('pessoa').id, permissoes(c))
 
   /** Os pedidos de ok que esta pessoa decide (responsável, setor ou permissão). */
   const pedidosDe = (ws: Workspace, pessoaId: Id) => {
@@ -1363,6 +1415,7 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const p = c.get('pessoa')
     const v = visao(c)
+    const l = leitor(c)
     return c.json({
       workspace: { ...ws, ajustes: { ...ws.ajustes, sso: ssoPublico(ws.ajustes.sso, permissoes(c)) } },
       cargo: c.get('cargo'),
@@ -1374,7 +1427,10 @@ export function criaApp(d: Dependencias) {
       meuUso: usoDaPessoa(ws, p.id),
       agentes: v.agentes,
       conversas: db.conversasDe(ws.id, p.id),
-      aprovacoes: db.aprovacoes(ws.id, 'pendente').filter((a) => v.ve(a.agenteId)),
+      aprovacoes: db
+        .aprovacoes(ws.id, 'pendente')
+        .filter((a) => v.ve(a.agenteId))
+        .map(l.aprovacao),
       propostas: db.propostas(ws.id, 'aberta').filter((x) => v.ve(x.agenteId)),
       habilidades: doEscopo(c, db.habilidades(ws.id), (h) => h.agenteId),
       conexoes: db.conexoes(ws.id),
@@ -1766,10 +1822,15 @@ export function criaApp(d: Dependencias) {
   w.get('/inicio', (c) => {
     const ws = c.get('workspace')
     const inicioDoDia = new Date().setHours(0, 0, 0, 0)
+    const l = leitor(c)
     return c.json({
       aprovacoes: pedidosDe(ws, c.get('pessoa').id),
-      ativas: db.execucoes(ws.id, { estados: ['rodando', 'na_fila', 'esperando'] }),
-      entregas: db.entregas(ws.id, 6),
+      ativas: doEscopo(
+        c,
+        db.execucoes(ws.id, { estados: ['rodando', 'na_fila', 'esperando'] }),
+        (e) => e.agenteId,
+      ).map(l.execucao),
+      entregas: doEscopo(c, db.entregas(ws.id, 6), (e) => e.agenteId),
       rotinas: db
         .rotinas(ws.id)
         .filter(
@@ -1817,7 +1878,10 @@ export function criaApp(d: Dependencias) {
       pessoas: db.membros(ws.id),
       aprovacoes: pedidosDe(ws, p.id),
       mensagens: db.mensagensComMencao(ws.id, desde).filter((m) => minhas.has(m.conversaId)),
-      execucoes: db.execucoes(ws.id, { estados: ['falhou'], limite: 30 }),
+      // falhas de conversa alheia não entram (#662)
+      execucoes: db
+        .execucoes(ws.id, { estados: ['falhou'], limite: 30 })
+        .filter((e) => !e.conversaId || minhas.has(e.conversaId)),
       entregas: db.entregas(ws.id, 40),
       tarefas: db.tarefas(ws.id),
       paginas: db.paginas(ws.id),
@@ -1997,7 +2061,7 @@ export function criaApp(d: Dependencias) {
     const semana = Date.now() - 7 * 86_400_000
     return c.json({
       agente: a,
-      execucoes: db.execucoes(ws.id, { agenteId: a.id, limite: 20 }),
+      execucoes: db.execucoes(ws.id, { agenteId: a.id, limite: 20 }).map(leitor(c).execucao),
       rotinas: db.rotinas(ws.id).filter((r) => r.agenteId === a.id),
       uso: db.uso(ws.id, semana).find((u) => u.agenteId === a.id) ?? { execucoes: 0, entrada: 0, saida: 0 },
     })
@@ -2627,13 +2691,17 @@ export function criaApp(d: Dependencias) {
   w.get('/execucoes', (c) => {
     const estados = c.req.query('estados')?.split(',').filter(Boolean) as never
     const lista = db.execucoes(c.get('workspace').id, { ...(estados ? { estados } : {}), limite: 100 })
-    return c.json(doEscopo(c, lista, (e) => e.agenteId))
+    return c.json(doEscopo(c, lista, (e) => e.agenteId).map(leitor(c).execucao))
   })
 
   /** Por que uma execução rodou e o que ela fez: eventos da caixa, passos, efeitos e pedidos. */
   w.get('/execucoes/:id/detalhe', (c) => {
     const e = doWs(db.execucao(c.req.param('id')), c.get('workspace'))
     if (!visao(c).ve(e.agenteId)) throw new ErroPedido(404, 'Não encontrado.')
+    // o detalhe é o trabalho inteiro: de conversa alheia, só quem decide os pedidos do agente (#662)
+    const l = leitor(c)
+    if (e.conversaId && l.participa(e.conversaId) !== true && !l.decide(e.agenteId))
+      throw new ErroPedido(404, 'Não encontrado.')
     return c.json({
       execucao: e,
       eventos: db.eventosDaExecucao(e.id),
@@ -2760,7 +2828,13 @@ export function criaApp(d: Dependencias) {
   w.get('/aprovacoes', (c) => {
     const estado = c.req.query('estado') as Aprovacao['estado'] | undefined
     const v = visao(c)
-    return c.json(db.aprovacoes(c.get('workspace').id, estado).filter((a) => v.ve(a.agenteId)))
+    const l = leitor(c)
+    return c.json(
+      db
+        .aprovacoes(c.get('workspace').id, estado)
+        .filter((a) => v.ve(a.agenteId) || l.decide(a.agenteId))
+        .map(l.aprovacao),
+    )
   })
 
   w.post('/aprovacoes/:id', async (c) => {
@@ -2778,7 +2852,7 @@ export function criaApp(d: Dependencias) {
         valor: z.string().min(1).max(20_000).optional(),
         usuario: z.string().trim().max(200).optional(),
         // onde a pessoa decidiu (o cartão mostra "Você aprovou no celular")
-        onde: z.enum(['conversa', 'caixa', 'celular']).optional(),
+        onde: z.enum(['conversa', 'caixa', 'celular', 'notch']).optional(),
         // como aprovou: segurar o botão (ms), tecla, dois passos ou toque; ação que não volta pede segurar
         metodo: z.enum(['toque', 'segurar', 'segurar_teclado', 'dois_passos']).optional(),
         segurouMs: z.number().int().min(0).max(600_000).optional(),
@@ -2786,6 +2860,9 @@ export function criaApp(d: Dependencias) {
         versao: z.string().trim().min(1).max(64).optional(),
       }),
     )
+    // o notch só aprova o que é baixo e volta; o resto se aprova no app (#655)
+    if (b.onde === 'notch' && b.decisao === 'aprovada' && aprovaSoNoApp(ap))
+      throw new ErroPedido(403, 'Esse pedido só se aprova no app.')
     if (b.versao && ap.estado === 'pendente' && b.versao !== ap.versao) {
       motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, { metodo: b.metodo, versao: b.versao })
       throw new ErroPedido(409, 'Esse pedido mudou. Abra de novo para decidir.')
@@ -3018,7 +3095,8 @@ export function criaApp(d: Dependencias) {
   w.get('/rotinas/:id/execucoes', (c) => {
     const ws = c.get('workspace')
     const r = doWs(db.rotina(c.req.param('id')), ws)
-    return c.json(db.execucoes(ws.id, { rotinaId: r.id, limite: 30 }))
+    if (!visao(c).ve(r.agenteId)) throw new ErroPedido(404, 'Não encontrado.')
+    return c.json(db.execucoes(ws.id, { rotinaId: r.id, limite: 30 }).map(leitor(c).execucao))
   })
 
   w.post('/rotinas/:id/rodar', (c) => {
@@ -3170,6 +3248,7 @@ export function criaApp(d: Dependencias) {
 
   w.get('/agentes/:id/memorias', (c) => {
     const a = doWs(db.agente(c.req.param('id')), c.get('workspace'))
+    if (!visao(c).ve(a.id)) throw new ErroPedido(404, 'Não encontrado.')
     return c.json(db.memorias(a.id))
   })
 
@@ -3881,6 +3960,7 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const m = doWs(db.maquina(c.req.param('id')), ws)
     const a = doWs(db.agente(c.req.param('agente')), ws)
+    if (!visao(c).ve(a.id)) throw new ErroPedido(404, 'Não encontrado.')
     if (!maquinas.ligada(m.id)) throw new ErroPedido(409, 'A máquina está desligada.')
     const t = await maquinas.tela(m.id, a.id).catch((e) => {
       throw new ErroPedido(409, (e as Error).message)
@@ -3893,7 +3973,9 @@ export function criaApp(d: Dependencias) {
   w.get('/maquinas/:id/tela/:agente', (c) => {
     const ws = c.get('workspace')
     const m = doWs(db.maquina(c.req.param('id')), ws)
-    return c.json(maquinas.estadoTela(m.id, c.req.param('agente')))
+    const a = doWs(db.agente(c.req.param('agente')), ws)
+    if (!visao(c).ve(a.id)) throw new ErroPedido(404, 'Não encontrado.')
+    return c.json(maquinas.estadoTela(m.id, a.id))
   })
 
   /** Quem está usando a tela do agente. O título da conversa só vai para quem participa dela. */
@@ -3902,6 +3984,7 @@ export function criaApp(d: Dependencias) {
     const eu = c.get('pessoa')
     const m = doWs(db.maquina(c.req.param('id')), ws)
     const a = doWs(db.agente(c.req.param('agente')), ws)
+    if (!visao(c).ve(a.id)) throw new ErroPedido(404, 'Não encontrado.')
     const JANELA = 120_000
     const vazio = { agora: Date.now(), janelaMs: JANELA, atual: null, ultimo: null, recentes: [] }
     if (!maquinas.ligada(m.id)) return c.json(vazio)
@@ -5079,11 +5162,52 @@ export function criaApp(d: Dependencias) {
 
   w.get('/eventos', (c) => {
     const ws = c.get('workspace')
+    const eu = c.get('pessoa').id
+    // a mesma regra das rotas (#593): a visão é refeita quando algo que a muda passa, ou a cada 30 s
+    let vista: { v: VisaoDoAviso; em: number } | null = null
+    const visaoAgora = () => {
+      if (!vista || Date.now() - vista.em > 30_000) {
+        const v = visao(c)
+        vista = {
+          em: Date.now(),
+          v: {
+            pessoaId: eu,
+            tudo: v.escopo === 'tudo',
+            ve: v.ve,
+            setores: new Set(v.setores.map((x) => x.id)),
+            auditoria: permissoes(c).has('auditoria.ver'),
+            decide: leitor(c).decide,
+          },
+        }
+      }
+      return vista.v
+    }
+    const participa = (id: Id) => {
+      const conv = db.conversa(id)
+      if (!conv || conv.workspaceId !== ws.id) return null
+      return db.participantes(id).some((x) => x.tipo === 'pessoa' && x.id === eu)
+    }
     return streamSSE(c, async (s) => {
       const fila: Aviso[] = []
       let acorda: (() => void) | null = null
+      // quem saiu do time para de receber na hora, e a conexão fecha
+      let fora = false
       const para = central.ouve(ws.id, (a) => {
-        fila.push(a)
+        if (fora) return
+        if (!db.membro(ws.id, eu)) {
+          fora = true
+          acorda?.()
+          return
+        }
+        if (MUDA_VISAO.has(a.tipo)) vista = null
+        let filtrado: Aviso | null = null
+        try {
+          filtrado = avisoVisivel(a, visaoAgora(), participa)
+        } catch {
+          // na dúvida, não entrega
+        }
+        if (!filtrado) return
+        fila.push(filtrado)
         acorda?.()
       })
       s.onAbort(() => {
@@ -5091,7 +5215,7 @@ export function criaApp(d: Dependencias) {
         acorda?.()
       })
       await s.writeSSE({ event: 'pronto', data: '{}' })
-      while (!s.aborted) {
+      while (!s.aborted && !fora) {
         if (!fila.length) {
           await Promise.race([
             new Promise<void>((r) => {
@@ -5100,6 +5224,7 @@ export function criaApp(d: Dependencias) {
             Bun.sleep(25_000),
           ])
           acorda = null
+          if (fora) break
           if (!fila.length) {
             await s.writeSSE({ event: 'ping', data: '{}' })
             continue
@@ -5108,6 +5233,7 @@ export function criaApp(d: Dependencias) {
         const a = fila.shift() as Aviso
         await s.writeSSE({ event: 'aviso', data: JSON.stringify(a) })
       }
+      para()
     })
   })
 

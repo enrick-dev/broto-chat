@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { Aviso, Execucao } from '@broto/tipos'
+import type { Aviso, Execucao, Passo } from '@broto/tipos'
 import { criarEventos } from './eventosBroto'
 
 function monta(aberta: string | null = null) {
@@ -37,7 +37,7 @@ const exec = (o: Partial<Execucao>): Aviso =>
     } as Execucao,
   }) as Aviso
 
-const passos = (n: number, falhou = false) =>
+const passos = (n: number, falhou = false): Passo[] =>
   Array.from({ length: n }, (_, i) => ({
     texto: `p${i}`,
     estado: falhou && i === 0 ? 'falhou' : 'feito',
