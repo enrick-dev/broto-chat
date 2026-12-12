@@ -1,7 +1,8 @@
-// Ajudante do notch do Mac (ADR 0039, passo 1: só a ponte, sem tela ainda).
+// Ajudante do notch do Mac (ADR 0039, passo 2: ponte e painel; o Broto entra no passo 3).
 // Lê do stdin um JSON por linha, responde no stdout. Sai quando o app manda encerrar ou fecha o
 // stdin. Não abre rede, não lê arquivo, não guarda nada.
 
+import AppKit
 import Foundation
 import NotchPonte
 
@@ -19,9 +20,28 @@ func manda(_ linha: String) {
   }
 }
 
+let app = NSApplication.shared
+// sem ícone no Dock e sem menu: o ajudante nunca vira o app da frente
+app.setActivationPolicy(.accessory)
+let painel = Painel()
+
 manda(ajudante.inicio())
-while let linha = readLine(strippingNewline: true) {
-  for resposta in ajudante.recebe(linha) { manda(resposta) }
-  if ajudante.encerrado { break }
+
+// O stdin bloqueia: lê numa thread à parte e aplica no main, onde vive o AppKit.
+Thread.detachNewThread {
+  while let linha = readLine(strippingNewline: true) {
+    var fim = false
+    DispatchQueue.main.sync {
+      for resposta in ajudante.recebe(linha) { manda(resposta) }
+      fim = ajudante.encerrado
+    }
+    if fim { break }
+  }
+  DispatchQueue.main.async {
+    painel.desliga()
+    exit(0)
+  }
 }
-exit(0)
+
+DispatchQueue.main.async { painel.liga() }
+app.run()

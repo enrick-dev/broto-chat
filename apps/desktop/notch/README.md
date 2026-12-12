@@ -3,7 +3,24 @@
 O broto no notch do Mac (ADR 0039). Um programa pequeno em Swift que o app liga e desliga; ele
 só desenha o notch. Não fala com o servidor, não guarda sessão nem segredo, não abre rede.
 
-Passo 1 de 6: por enquanto só a ponte, sem tela. O notch fica desligado no app até o passo 5.
+Passo 2 de 6: a ponte e o painel, ainda sem o Broto (passo 3). O notch fica desligado no app até
+o passo 5.
+
+## Painel
+
+- `NSPanel` sem borda e sem roubar o foco, no nível da barra de menu + 3, em todas as mesas e
+  sem `.fullScreenAuxiliary`: some quando um app está em tela cheia e volta ao sair.
+- Tamanho fixo (o estado aberto mais folga), transparente; a forma preta cresce dentro dele.
+- O clique atravessa o painel. Só a forma pega o clique, com o ponteiro em cima (6 pt de folga
+  no notch; nenhuma na pílula, para não roubar o clique da barra do app logo abaixo).
+- O ponteiro é lido por Timer: 60 vezes por segundo perto da forma, 20 na faixa em volta, 8
+  longe. Para com a tela apagada ou bloqueada.
+- Posição refeita, sem animação, sempre que as telas mudam. Com notch: encaixa no notch real
+  (`safeAreaInsets` e faixas auxiliares). Sem notch ou em monitor externo: pílula na barra de
+  menu, até 24 pt de altura.
+- Tela: a preferida pelo UUID do monitor, se ligada; senão a com notch; senão a da barra de menu.
+
+A conta da posição fica em `Sources/NotchPonte/Geometria.swift`, sem AppKit, com testes.
 
 ## Ponte
 
@@ -26,6 +43,6 @@ versão.
 
 ```sh
 swift build          # .build/debug/broto-notch
-swift test           # protocolo e estado do ajudante
+swift test           # protocolo, estado do ajudante e geometria do painel
 bun test apps/desktop/src/notch.test.ts   # da raiz: a ponte, e com o binário se ele existir
 ```
