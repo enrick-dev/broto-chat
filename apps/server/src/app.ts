@@ -34,6 +34,7 @@ import {
   type Aviso,
   agentesVisiveis,
   aprovaSoNoApp,
+  argsSemSegredo,
   CATALOGO_APPS,
   type CargoTime,
   type CategoriaAcao,
@@ -91,6 +92,7 @@ import {
   somaUsoPorPessoa,
   TIPOS_DE_PASSO,
   TODAS_PERMISSOES,
+  urlSemSegredo,
   VERSAO_PRECOS,
   type Workspace,
 } from '@broto/tipos'
@@ -4307,6 +4309,37 @@ export function criaApp(d: Dependencias) {
       )
   }
 
+  /** Endereço de app por HTTP: só https://, ou localhost para testes e servidores locais. */
+  const exigeHttps = (url: string) => {
+    try {
+      const u = new URL(url)
+      if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname))
+        throw new Error('https')
+    } catch {
+      throw new ErroPedido(400, 'O endereço precisa ser https:// (ou localhost).')
+    }
+  }
+
+  /**
+   * Os segredos de uma conexão valem para o destino em que foram colados. Por HTTP o destino é a
+   * origem do endereço; num comando local, o comando e os argumentos. Se o destino muda, o token
+   * antigo não pode seguir para ele (#678).
+   */
+  const mudaDestino = (conexao: Conexao, url: string | undefined, args: string[] | undefined) => {
+    if (conexao.transporte === 'http') {
+      if (!url) return false
+      try {
+        return new URL(url).origin !== new URL(conexao.url).origin
+      } catch {
+        return true
+      }
+    }
+    return (
+      (url !== undefined && url !== conexao.url) ||
+      (args !== undefined && JSON.stringify(args) !== JSON.stringify(conexao.args))
+    )
+  }
+
   /** Liga a conexão: OAuth devolve o endereço de entrada; o resto testa e lista as ferramentas. */
   const liga = async (conexao: Conexao) => {
     if (conexao.autenticacao === 'oauth') {
@@ -4348,15 +4381,7 @@ export function criaApp(d: Dependencias) {
     const transporte = b.transporte ?? modelo?.transporte ?? 'http'
     const url = b.url ?? modelo?.url
     if (!url) throw new ErroPedido(400, 'Informe o endereço do servidor ou o comando.')
-    if (transporte === 'http') {
-      try {
-        const u = new URL(url)
-        if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname))
-          throw new Error('https')
-      } catch {
-        throw new ErroPedido(400, 'O endereço precisa ser https:// (ou localhost).')
-      }
-    }
+    if (transporte === 'http') exigeHttps(url)
     const autenticacao = b.autenticacao ?? modelo?.autenticacao ?? 'nenhuma'
     if (autenticacao === 'token' && !b.token) throw new ErroPedido(400, 'Cole o token deste app.')
     const nome = b.nome ?? modelo?.nome ?? 'App'
@@ -4410,19 +4435,46 @@ export function criaApp(d: Dependencias) {
         clienteSegredo: z.string().trim().min(1).max(500).optional(),
       }),
     )
+    if (b.url && conexao.transporte === 'http') exigeHttps(b.url)
+    const destinoNovo = mudaDestino(conexao, b.url, b.args)
+    if (destinoNovo) {
+      // nada do que foi colado para o destino antigo segue para o novo
+      for (const nome of [segredosDaConexao.token, segredosDaConexao.oauth, segredosDaConexao.cliente])
+        db.apagaSegredo(conexao.workspaceId, nome(conexao.id))
+    }
     await guardaCredenciais(conexao, b)
     await apps.fecha(conexao.id)
+    // em oauth, um token colado não substitui a entrada: a conexão pede para entrar de novo
+    const semCredencial =
+      destinoNovo && conexao.autenticacao !== 'nenhuma' && !(b.token && conexao.autenticacao === 'token')
     let nova = db.atualizaConexao(conexao.id, {
       ...(b.nome ? { nome: b.nome } : {}),
       ...(b.url ? { url: b.url } : {}),
       ...(b.args ? { args: b.args } : {}),
-      ...(b.ligada === false ? { estado: 'desligada' as const } : {}),
+      ...(b.ligada === false
+        ? { estado: 'desligada' as const }
+        : semCredencial
+          ? {
+              estado: 'precisa-entrar' as const,
+              erro: 'O endereço mudou. Conecte de novo para este destino.',
+              ...(conexao.autenticacao === 'oauth' ? { oauthEstado: null } : {}),
+            }
+          : {}),
     })
-    if (nova && (b.ligada === true || ((b.token || b.url || b.args) && nova.autenticacao !== 'oauth')))
+    if (
+      nova &&
+      !semCredencial &&
+      (b.ligada === true || ((b.token || b.url || b.args) && nova.autenticacao !== 'oauth'))
+    )
       nova = await apps.testa(nova)
+    const mudouUrl = b.url !== undefined && b.url !== conexao.url
+    const mudouArgs = b.args !== undefined && JSON.stringify(b.args) !== JSON.stringify(conexao.args)
     const muda = {
       ...(b.nome && b.nome !== conexao.nome ? { nome: b.nome } : {}),
       ...(b.ligada !== undefined ? { ligada: b.ligada } : {}),
+      ...(mudouUrl && b.url ? { url: urlSemSegredo(b.url) } : {}),
+      ...(mudouArgs && b.args ? { args: argsSemSegredo(b.args) } : {}),
+      ...(destinoNovo ? { credenciais: b.token ? 'trocadas' : 'apagadas' } : {}),
     }
     if (Object.keys(muda).length)
       registraMudancaDaTela(c, {
@@ -4433,6 +4485,8 @@ export function criaApp(d: Dependencias) {
         antes: {
           ...('nome' in muda ? { nome: conexao.nome } : {}),
           ...('ligada' in muda ? { ligada: conexao.estado !== 'desligada' } : {}),
+          ...(mudouUrl ? { url: urlSemSegredo(conexao.url) } : {}),
+          ...(mudouArgs ? { args: argsSemSegredo(conexao.args) } : {}),
         },
         depois: muda,
       })
