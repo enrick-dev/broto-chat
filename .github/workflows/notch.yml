@@ -8,12 +8,16 @@ on:
       - apps/desktop/notch/**
       - apps/desktop/src/notch*.ts
       - packages/tipos/src/notch.ts
+      - apps/desktop/scripts/assinaturaMac*.ts
+      - apps/desktop/recursos/entitlements.mac.plist
       - .github/workflows/notch.yml
   pull_request:
     paths:
       - apps/desktop/notch/**
       - apps/desktop/src/notch*.ts
       - packages/tipos/src/notch.ts
+      - apps/desktop/scripts/assinaturaMac*.ts
+      - apps/desktop/recursos/entitlements.mac.plist
       - .github/workflows/notch.yml
 
 permissions:
@@ -37,6 +41,12 @@ jobs:
       - name: testes do protocolo e do ajudante
         working-directory: apps/desktop/notch
         run: swift test
+      # o mesmo binário universal que o lançamento põe no app (ADR 0039, passo 6)
+      - name: binário universal (arm64 e x86_64)
+        working-directory: apps/desktop/notch
+        run: |
+          swift build -c release --arch arm64 --arch x86_64
+          lipo -archs "$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/broto-notch" | tee /dev/stderr | grep -q 'x86_64 arm64'
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -44,3 +54,11 @@ jobs:
       # com o binário compilado acima, os testes da ponte falam com o ajudante de verdade
       - name: ponte com o ajudante compilado
         run: bun test apps/desktop/src/notch.test.ts
+      # a ordem de dentro para fora, e um codesign de verdade no ajudante com o hardened runtime
+      - name: assinatura de dentro para fora
+        run: |
+          bun test apps/desktop/scripts/assinaturaMac.test.ts
+          B="$(cd apps/desktop/notch && swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/broto-notch"
+          codesign --force --options runtime --sign - "$B"
+          codesign --verify --strict "$B"
+          codesign -dv "$B" 2>&1 | grep -q 'runtime'
