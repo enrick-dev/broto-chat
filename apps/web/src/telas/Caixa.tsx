@@ -1,6 +1,6 @@
 import type { Execucao, ItemCaixa } from '@broto/tipos'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, ErroApi } from '../api'
 import { vai } from '../rota'
 import { muda, useEstado } from '../store'
 import { BotaoAprovar, type ComoAprovou } from '../ui/BotaoAprovar'
@@ -437,10 +437,22 @@ function Aprovar({ id }: { id: string }) {
   const ws = useEstado((e) => e.ws) as string
   const ap = useEstado((e) => e.painel?.aprovacoes.find((a) => a.id === id))
   const [ocupado, setOcupado] = useState(false)
+  const [erro, setErro] = useState('')
   const decide = async (d: 'aprovada' | 'recusada', como?: ComoAprovou) => {
     setOcupado(true)
-    await api.decide(ws, id, d, false, como).catch(() => {})
-    setOcupado(false)
+    setErro('')
+    try {
+      await api.decide(ws, id, d, false, como, ap?.versao)
+    } catch (e) {
+      // 409: o pedido mudou ou já foi decidido; o servidor diz o que fazer (#560)
+      setErro(
+        e instanceof ErroApi && e.status === 409
+          ? e.message
+          : 'Não deu para registrar sua decisão. Tente de novo.',
+      )
+    } finally {
+      setOcupado(false)
+    }
   }
   if (ap?.ferramenta === 'cofre_pedir') return <FormSegredo aprovacao={ap} compacto />
   return (
@@ -454,6 +466,11 @@ function Aprovar({ id }: { id: string }) {
       <Botao pequeno tipo="fantasma" disabled={ocupado} onClick={() => decide('recusada')}>
         Recusar
       </Botao>
+      {erro && (
+        <span className="erro-texto pequeno" role="alert">
+          {erro}
+        </span>
+      )}
     </span>
   )
 }

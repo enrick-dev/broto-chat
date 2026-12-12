@@ -334,7 +334,15 @@ export const api = {
     decisao: 'aprovada' | 'recusada',
     sempre = false,
     como?: { metodo: 'toque' | 'segurar' | 'segurar_teclado'; segurouMs?: number },
-  ) => pede<Aprovacao>('POST', w(ws, `/aprovacoes/${id}`), { decisao, sempre, ...(como ?? {}) }),
+    /** versão do pedido que a pessoa viu: se ele mudou, o servidor recusa com 409 (#533, #560) */
+    versao?: string,
+  ) =>
+    pede<Aprovacao>('POST', w(ws, `/aprovacoes/${id}`), {
+      decisao,
+      sempre,
+      ...(como ?? {}),
+      ...(versao ? { versao } : {}),
+    }),
   /** responde a um cofre_pedir: o valor vai direto para o cofre e o agente continua */
   guardaSegredo: (ws: string, id: string, valor: string, usuario?: string) =>
     pede<Aprovacao>('POST', w(ws, `/aprovacoes/${id}`), {
