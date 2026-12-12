@@ -127,10 +127,25 @@ export function codigoTotp(segredo: string, t = Date.now()) {
   return String(n % 1_000_000).padStart(6, '0')
 }
 
+/**
+ * O passo (janela de 30 s) em que o código vale, ou null. Aceita o passo anterior, o atual e o
+ * seguinte (relógios um pouco fora). Só aceita passo depois de `ultimo`: código já usado não
+ * entra de novo (RFC 6238, seção 5.2).
+ */
+export function passoTotp(segredo: string, codigo: string, t = Date.now(), ultimo: number | null = null) {
+  const c = codigo.replace(/\s/g, '')
+  if (!/^\d{6}$/.test(c)) return null
+  const agora = Math.floor(t / 30_000)
+  for (const passo of [agora - 1, agora, agora + 1]) {
+    if (ultimo !== null && passo <= ultimo) continue
+    if (codigoTotp(segredo, passo * 30_000) === c) return passo
+  }
+  return null
+}
+
 /** Aceita o código atual e o do passo anterior e seguinte (relógios um pouco fora). */
 export function confereTotp(segredo: string, codigo: string, t = Date.now()) {
-  const c = codigo.replace(/\s/g, '')
-  return [-30_000, 0, 30_000].some((d) => codigoTotp(segredo, t + d) === c)
+  return passoTotp(segredo, codigo, t) !== null
 }
 
 export function linkTotp(segredo: string, email: string) {

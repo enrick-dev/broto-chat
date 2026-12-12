@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { config } from '@broto/config'
 import { Banco } from '@broto/db'
 import { criaApp } from './app'
-import { codigoTotp, confereTotp, novoSegredoTotp } from './auth'
+import { codigoTotp, confereTotp, novoSegredoTotp, passoTotp } from './auth'
 import { criaCifra } from './cifra'
 
 const dir = mkdtempSync(join(tmpdir(), 'broto-conta-'))
@@ -63,6 +63,17 @@ describe('conta, convites e preferências', () => {
     expect(confereTotp(s, codigoTotp(s, t - 120_000), t)).toBe(false)
   })
 
+  test('TOTP recusa passo já usado e código fora do formato', () => {
+    const s = novoSegredoTotp()
+    const t = 1_700_000_000_000
+    const agora = Math.floor(t / 30_000)
+    expect(passoTotp(s, codigoTotp(s, t), t)).toBe(agora)
+    expect(passoTotp(s, codigoTotp(s, t), t, agora)).toBeNull()
+    expect(passoTotp(s, codigoTotp(s, t + 30_000), t, agora)).toBe(agora + 1)
+    expect(passoTotp(s, codigoTotp(s, t - 30_000), t, agora)).toBeNull()
+    expect(passoTotp(s, 'abcdef', t)).toBeNull()
+  })
+
   test('TOTP bate com o vetor da RFC 6238 (SHA-1)', () => {
     // segredo "12345678901234567890" em base32
     const s = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
@@ -102,16 +113,17 @@ describe('conta, convites e preferências', () => {
     ).toBe(401)
   })
 
-  test('dois fatores: liga, pede o código ao entrar, desliga com a senha', async () => {
+  test('dois fatores: liga, pede o código ao entrar, desliga com senha e código', async () => {
     const i = await dona('POST', '/api/conta/dois-fatores/iniciar')
     expect(i.dados.link).toContain('otpauth://totp/')
     expect(
       (await dona('POST', '/api/conta/dois-fatores/ligar', { segredo: i.dados.segredo, codigo: '000000' }))
         .status,
     ).toBe(400)
+    // cada passo vale uma vez: liga com o anterior, entra com o atual, desliga com o seguinte
     const ok = await dona('POST', '/api/conta/dois-fatores/ligar', {
       segredo: i.dados.segredo,
-      codigo: codigoTotp(i.dados.segredo),
+      codigo: codigoTotp(i.dados.segredo, Date.now() - 30_000),
     })
     expect(ok.dados.doisFatores).toBe(true)
     const outro = navegador()
@@ -124,8 +136,28 @@ describe('conta, convites e preferências', () => {
       codigo: codigoTotp(i.dados.segredo),
     })
     expect(com.status).toBe(200)
+    // o mesmo código não entra de novo (RFC 6238, 5.2)
+    const repetido = await navegador()('POST', '/api/conta/entrar', {
+      email: 'rita@ex.com',
+      senha: '12345678',
+      codigo: codigoTotp(i.dados.segredo),
+    })
+    expect(repetido.status).toBe(401)
+    expect(repetido.dados.precisaCodigo).toBe(true)
     expect((await dona('POST', '/api/conta/dois-fatores/desligar', { senha: 'errada00' })).status).toBe(403)
-    const off = await dona('POST', '/api/conta/dois-fatores/desligar', { senha: '12345678' })
+    // só a senha não desliga
+    const soSenha = await dona('POST', '/api/conta/dois-fatores/desligar', { senha: '12345678' })
+    expect(soSenha.status).toBe(401)
+    expect(soSenha.dados.precisaCodigo).toBe(true)
+    expect(
+      (await dona('POST', '/api/conta/dois-fatores/desligar', { senha: '12345678', codigo: '000000' }))
+        .status,
+    ).toBe(401)
+    const off = await dona('POST', '/api/conta/dois-fatores/desligar', {
+      senha: '12345678',
+      codigo: codigoTotp(i.dados.segredo, Date.now() + 30_000),
+    })
+    expect(off.status).toBe(200)
     expect(off.dados.doisFatores).toBe(false)
   })
 
@@ -139,6 +171,21 @@ describe('conta, convites e preferências', () => {
     )
     expect((await outro('GET', '/api/conta')).dados.pessoa).toBeNull()
     expect((await dona('GET', '/api/conta')).dados.pessoa).not.toBeNull()
+  })
+
+  test('trocar a senha mantém tokens e diz quantos; apaga quando a pessoa pede', async () => {
+    await dona('POST', '/api/conta/tokens', { nome: 'script' })
+    const fica = await dona('POST', '/api/conta/senha', { atual: 'novasenha1', nova: 'novasenha2' })
+    expect(fica.status).toBe(200)
+    expect(fica.dados.tokensMantidos).toBeGreaterThan(0)
+    expect(fica.dados.tokensApagados).toBe(0)
+    const sai = await dona('POST', '/api/conta/senha', {
+      atual: 'novasenha2',
+      nova: 'novasenha1',
+      apagarTokens: true,
+    })
+    expect(sai.dados.tokensApagados).toBeGreaterThan(0)
+    expect(sai.dados.tokensMantidos).toBe(0)
   })
 
   test('convite: link público, cadastro entra no time, papel e saída', async () => {

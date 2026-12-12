@@ -99,7 +99,6 @@ import { emJsonLines, enviaAuditoria, eventoExportado, periodoDaAuditoria } from
 import {
   abreSessao,
   confereSenha,
-  confereTotp,
   fechaSessao,
   hashDaSessao,
   hashDoToken,
@@ -107,6 +106,7 @@ import {
   linkTotp,
   novoSegredoTotp,
   novoTokenPessoal,
+  passoTotp,
   pessoaDoPedido,
 } from './auth'
 import type { Cifra } from './cifra'
@@ -842,7 +842,9 @@ export function criaApp(d: Dependencias) {
       if (!b.codigo)
         return c.json({ erro: 'Digite o código do seu app autenticador.', precisaCodigo: true }, 401)
       const segredo = await cifra.decifra(p.totp).catch(() => '')
-      if (!confereTotp(segredo, b.codigo)) {
+      const passo = passoTotp(segredo, b.codigo, Date.now(), p.totpUltimoPasso)
+      // código já usado (ou outro pedido gastou antes) conta como errado
+      if (passo === null || !db.gastaPassoTotp(p.id, passo)) {
         totp.falhou(chaveEmail)
         porIp.falhou(chaveIp)
         return c.json({ erro: 'Esse código não confere. Use o mais recente.', precisaCodigo: true }, 401)
@@ -883,6 +885,43 @@ export function criaApp(d: Dependencias) {
     return c.json(db.atualizaPessoa(p.id, b))
   })
 
+  /**
+   * Confere a senha (e o código, quando pedido) de quem já está dentro, com o mesmo limite de
+   * tentativas do login: uma sessão roubada não testa senhas sem espera (#577).
+   */
+  const confereDeNovo = async (
+    c: Context,
+    p: { id: string; email: string },
+    senha: string,
+    erro: string,
+    codigo?: string,
+  ) => {
+    const chaveIp = ipDe(c)
+    const chaveEmail = p.email.trim().toLowerCase()
+    const espera = Math.max(porIp.espera(chaveIp), porConta.espera(chaveEmail), totp.espera(chaveEmail))
+    if (espera) return recusaComEspera(c, espera)
+    const cred = db.credenciais(p.id)
+    if (!cred || !(await confereSenha(senha, cred.senhaHash))) {
+      porIp.falhou(chaveIp)
+      porConta.falhou(chaveEmail)
+      throw new ErroPedido(403, erro)
+    }
+    if (codigo !== undefined && cred.totp) {
+      if (!codigo)
+        return c.json({ erro: 'Digite o código do seu app autenticador.', precisaCodigo: true }, 401)
+      const segredo = await cifra.decifra(cred.totp).catch(() => '')
+      const passo = passoTotp(segredo, codigo, Date.now(), cred.totpUltimoPasso)
+      if (passo === null || !db.gastaPassoTotp(p.id, passo)) {
+        totp.falhou(chaveEmail)
+        porIp.falhou(chaveIp)
+        return c.json({ erro: 'Esse código não confere. Use o mais recente.', precisaCodigo: true }, 401)
+      }
+      totp.acertou(chaveEmail)
+    }
+    porConta.acertou(chaveEmail)
+    return null
+  }
+
   app.post('/api/conta/senha', async (c) => {
     const p = eu(c)
     const b = await corpo(
@@ -890,15 +929,18 @@ export function criaApp(d: Dependencias) {
       z.object({
         atual: z.string(),
         nova: z.string().min(8, 'a senha precisa de pelo menos 8 caracteres').max(200),
+        apagarTokens: z.boolean().optional(),
       }),
     )
-    const cred = db.credenciais(p.id)
-    if (!cred || !(await confereSenha(b.atual, cred.senhaHash)))
-      throw new ErroPedido(403, 'A senha atual não confere.')
+    const recusa = await confereDeNovo(c, p, b.atual, 'A senha atual não confere.')
+    if (recusa) return recusa
     db.atualizaPessoa(p.id, { senhaHash: await hashSenha(b.nova) })
     // quem tinha a senha antiga em outro navegador sai
     db.fechaOutrasSessoes(p.id, hashDaSessao(c))
-    return c.json({ ok: true })
+    // tokens pessoais ficam (scripts seguem rodando), a não ser que a pessoa peça; a tela avisa
+    // quantos ficaram (#577)
+    const tokensApagados = b.apagarTokens ? db.apagaTokens(p.id) : 0
+    return c.json({ ok: true, tokensApagados, tokensMantidos: db.contaTokens(p.id) })
   })
 
   app.get('/api/conta/sessoes', (c) => {
@@ -931,17 +973,20 @@ export function criaApp(d: Dependencias) {
   app.post('/api/conta/dois-fatores/ligar', async (c) => {
     const p = eu(c)
     const b = await corpo(c, z.object({ segredo: z.string().min(16).max(64), codigo: z.string() }))
-    if (!confereTotp(b.segredo, b.codigo))
-      throw new ErroPedido(400, 'Esse código não confere. Tente o próximo.')
-    return c.json(db.atualizaPessoa(p.id, { totp: await cifra.cifra(b.segredo) }))
+    const passo = passoTotp(b.segredo, b.codigo)
+    if (passo === null) throw new ErroPedido(400, 'Esse código não confere. Tente o próximo.')
+    db.atualizaPessoa(p.id, { totp: await cifra.cifra(b.segredo) })
+    // o código que ligou não serve para entrar logo depois
+    db.gastaPassoTotp(p.id, passo)
+    return c.json(db.pessoa(p.id))
   })
 
+  // desligar pede a senha e o código atual: sessão roubada mais a senha não bastam (#577)
   app.post('/api/conta/dois-fatores/desligar', async (c) => {
     const p = eu(c)
-    const b = await corpo(c, z.object({ senha: z.string() }))
-    const cred = db.credenciais(p.id)
-    if (!cred || !(await confereSenha(b.senha, cred.senhaHash)))
-      throw new ErroPedido(403, 'A senha não confere.')
+    const b = await corpo(c, z.object({ senha: z.string(), codigo: z.string().max(20).optional() }))
+    const recusa = await confereDeNovo(c, p, b.senha, 'A senha não confere.', b.codigo ?? '')
+    if (recusa) return recusa
     return c.json(db.atualizaPessoa(p.id, { totp: null }))
   })
 
