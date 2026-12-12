@@ -76,7 +76,27 @@ export function avisoVisivel(a: Aviso, v: VisaoDoAviso, participa: Participa): A
     case 'tela_uso':
       return ou(v.ve(a.agenteId))
     case 'setor':
-      return ou(v.tudo || !!a.removido || v.setores.has(a.setor.id))
+      // setor apagado: todos tiram da lista, só com o id
+      if (a.removido) {
+        const x = a.setor
+        return {
+          tipo: 'setor',
+          removido: true,
+          setor: {
+            id: x.id,
+            workspaceId: x.workspaceId,
+            nome: '',
+            cor: '',
+            responsavelId: null,
+            substitutoId: null,
+            supervisorId: null,
+            autonomia: {} as typeof x.autonomia,
+            ordem: 0,
+            criadoEm: x.criadoEm,
+          },
+        }
+      }
+      return ou(v.tudo || v.setores.has(a.setor.id))
     case 'proposta':
       return ou(v.ve(a.proposta.agenteId))
     case 'mudanca': {
@@ -98,8 +118,9 @@ export function avisoVisivel(a: Aviso, v: VisaoDoAviso, participa: Participa): A
     case 'workspace':
       return a
     default: {
-      const nunca: never = a
-      return nunca
+      // tipo fora da lista (um cast, dado antigo): não entrega
+      const _nunca: never = a
+      return null
     }
   }
 }

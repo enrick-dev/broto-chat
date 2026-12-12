@@ -4950,7 +4950,15 @@ export function criaApp(d: Dependencias) {
     return streamSSE(c, async (s) => {
       const fila: Aviso[] = []
       let acorda: (() => void) | null = null
+      // quem saiu do time para de receber na hora, e a conexão fecha
+      let fora = false
       const para = central.ouve(ws.id, (a) => {
+        if (fora) return
+        if (!db.membro(ws.id, eu)) {
+          fora = true
+          acorda?.()
+          return
+        }
         if (MUDA_VISAO.has(a.tipo)) vista = null
         let filtrado: Aviso | null = null
         try {
@@ -4967,7 +4975,7 @@ export function criaApp(d: Dependencias) {
         acorda?.()
       })
       await s.writeSSE({ event: 'pronto', data: '{}' })
-      while (!s.aborted) {
+      while (!s.aborted && !fora) {
         if (!fila.length) {
           await Promise.race([
             new Promise<void>((r) => {
@@ -4976,6 +4984,7 @@ export function criaApp(d: Dependencias) {
             Bun.sleep(25_000),
           ])
           acorda = null
+          if (fora) break
           if (!fila.length) {
             await s.writeSSE({ event: 'ping', data: '{}' })
             continue
@@ -4984,6 +4993,7 @@ export function criaApp(d: Dependencias) {
         const a = fila.shift() as Aviso
         await s.writeSSE({ event: 'aviso', data: JSON.stringify(a) })
       }
+      para()
     })
   })
 

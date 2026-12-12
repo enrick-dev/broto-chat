@@ -66,19 +66,23 @@ const navegador = () => {
 }
 
 describe('/eventos só entrega o que a pessoa vê (#593)', () => {
+  const ana = navegador()
+  const bia = navegador()
+  let ws = ''
+  let biaId = ''
+
   test('a mensagem de uma DM entre A e um agente não chega ao SSE de B', async () => {
-    const ana = navegador()
-    const bia = navegador()
-    const ws = (
-      await ana('POST', '/api/conta/cadastro', { nome: 'Ana', email: 'ana@acme.com', senha: '12345678' })
-    ).dados.workspaces[0].id
+    ws = (await ana('POST', '/api/conta/cadastro', { nome: 'Ana', email: 'ana@acme.com', senha: '12345678' }))
+      .dados.workspaces[0].id
     const cv = await ana('POST', `/api/w/${ws}/convites`, { email: 'bia@acme.com' })
-    await bia('POST', '/api/conta/cadastro', {
-      nome: 'Bia',
-      email: 'bia@acme.com',
-      senha: '12345678',
-      convite: cv.dados.link.split('/convite/')[1],
-    })
+    biaId = (
+      await bia('POST', '/api/conta/cadastro', {
+        nome: 'Bia',
+        email: 'bia@acme.com',
+        senha: '12345678',
+        convite: cv.dados.link.split('/convite/')[1],
+      })
+    ).dados.pessoa.id
     const estado = (await ana('GET', `/api/w/${ws}`)).dados
     const dm = estado.conversas.find((c: Json) => c.tipo !== 'canal')
     expect(dm).toBeTruthy()
@@ -104,6 +108,24 @@ describe('/eventos só entrega o que a pessoa vê (#593)', () => {
     expect(daBia).toContain('geral-dois')
     expect(daBia).not.toContain('SEGREDO-DA-DM')
     expect(daBia).not.toContain(dm.id)
+  })
+
+  test('quem sai do time para de receber, mesmo com o SSE aberto', async () => {
+    const sseBia = await bia.ouve(ws)
+    const sseAna = await ana.ouve(ws)
+    await sseBia.le('pronto')
+    await sseAna.le('pronto')
+
+    expect((await ana('DELETE', `/api/w/${ws}/membros/${biaId}`)).status).toBeLessThan(300)
+    const novo = await ana('POST', `/api/w/${ws}/cofre`, { tipo: 'chave', nome: 'CHAVE_DEPOIS', valor: 'x' })
+    expect(novo.status).toBe(201)
+
+    const daAna = await sseAna.le('CHAVE_DEPOIS')
+    const daBia = await sseBia.le('CHAVE_DEPOIS', 1500)
+    await sseAna.fecha()
+    await sseBia.fecha()
+    expect(daAna).toContain('CHAVE_DEPOIS')
+    expect(daBia).not.toContain('CHAVE_DEPOIS')
   })
 })
 
