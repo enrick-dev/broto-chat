@@ -4492,6 +4492,49 @@ button.painel-linha {
   padding: 10px 0 4px;
 }
 
+.novo-como-comeca {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  text-align: left;
+}
+.novo-como-comeca h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+.novo-como-comeca h4 {
+  margin: 0 0 4px;
+  font-size: 0.78rem;
+  color: var(--texto-suave, inherit);
+}
+.novo-como-comeca ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.85rem;
+}
+.novo-como-comeca p {
+  margin: 0;
+}
+.novo-como-comeca p.discreto {
+  margin-top: 4px;
+}
+.novo-como-listas {
+  margin-bottom: 8px;
+}
+.novo-como-listas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+@media (max-width: 64rem) {
+  .novo-como-listas {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ações que só aparecem ao passar o mouse (no toque, sempre); o que está ligado fica à vista */
 .acao-ao-passar {
   opacity: 0;

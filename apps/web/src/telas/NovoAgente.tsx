@@ -1,4 +1,12 @@
-import { type Agente, CORES_BROTO, EXPRESSOES_BROTO, type Provedor, sugereNomes } from '@broto/tipos'
+import {
+  type Agente,
+  CORES_BROTO,
+  EXPRESSOES_BROTO,
+  nomeModo,
+  type Provedor,
+  politicaWorkspaceDe,
+  sugereNomes,
+} from '@broto/tipos'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { api, type Provedores } from '../api'
 import { vai } from '../rota'
@@ -8,6 +16,7 @@ import { Escolha } from '../ui/Escolha'
 import { opcoesSetores } from '../ui/Gente'
 import { Icone } from '../ui/Icone'
 import { nomeDoModelo } from '../ui/Modelo'
+import { comoComeca } from './comoComeca'
 import { MODELOS } from './modelos'
 
 /** Pelo nome, o papel: "pesquisa" vira um agente de pesquisa, como no Grok Bot. */
@@ -130,6 +139,12 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
         ? prov.ollama.modelos
         : ['llama3.2']
       : (painel?.provedores.find((x) => x.id === p)?.modelos ?? [])
+
+  const como = comoComeca(
+    painel?.grupos ?? [],
+    importado?.acessos ?? MODELOS.find((x) => x.id === modelo)?.acessos,
+  )
+  const modoNome = nomeModo(politicaWorkspaceDe(painel?.workspace.ajustes.autonomia).modo).toLowerCase()
 
   const cria = async (e: FormEvent) => {
     e.preventDefault()
@@ -406,6 +421,33 @@ export function NovoAgente({ modeloInicial }: { modeloInicial?: string | undefin
               </div>
             )}
           </div>
+          <section className="novo-como-comeca" aria-labelledby="novo-como-titulo">
+            <h3 id="novo-como-titulo">{nome.trim() || 'O agente'} chega como alguém novo no time</h3>
+            {importado && <p className="discreto pequeno">Acessos vêm do arquivo.</p>}
+            <div className="novo-como-listas">
+              <div>
+                <h4>Já pode</h4>
+                <ul>
+                  {como.jaPode.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <h4>Ainda não</h4>
+                <ul>
+                  {como.aindaNao.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+                <p className="discreto pequeno">Liberados um de cada vez.</p>
+              </div>
+            </div>
+            <p className="pequeno">Pede seu ok antes do que tem risco. Modo {modoNome}.</p>
+            <p className="discreto pequeno">
+              Nunca faz mais do que você pode fazer. Dá para mudar tudo depois em Acessos.
+            </p>
+          </section>
           {importado && (
             <p className="dica-pista">
               <Icone nome="download" tamanho={13} /> Importado: instruções, cérebro e acessos vêm do arquivo.
