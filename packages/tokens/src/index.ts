@@ -11,7 +11,7 @@ export const escuro = {
   bolha: '#262626',
   linha: '#2d2d2d',
   texto: '#f5f5f5',
-  textoSuave: '#9b9b9b',
+  textoSuave: '#a8a8a8',
   textoFraco: '#919191',
   principal: '#f2f2f2',
   sobrePrincipal: '#141414',
