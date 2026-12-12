@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('brotoApp', {
     escolheOutraPasta: pede('outra-pasta'),
     procuraAtualizacao: pede('procura-atualizacao'),
     atualizaAgora: pede('atualiza'),
+    tentaAtualizacaoDeNovo: pede('tenta-de-novo'),
     reinicia: pede('reinicia'),
     ligaMaquina: pede('liga-maquina'),
     esqueceMaquina: pede('esquece-maquina'),

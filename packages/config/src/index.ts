@@ -78,6 +78,19 @@ export const esquema = z.object({
     .default('false')
     .transform((v) => v === 'true'),
   /**
+   * hosts (ou host:porta) da rede interna que as conexões MCP por HTTP podem alcançar (#527),
+   * separados por vírgula. Ex.: "localhost:8765,10.0.0.7". Com HOST em loopback, localhost já vale.
+   */
+  CONEXOES_REDE_INTERNA: z
+    .string()
+    .default('')
+    .transform((v) =>
+      v
+        .split(',')
+        .map((h) => h.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  /**
    * "Entrar neste computador" sem senha (#356): desligado por padrão. Só funciona com HOST em
    * loopback, APP_TOKEN definido e pedido vindo do próprio computador, sem proxy.
    */

@@ -75,6 +75,18 @@ for (const [tema, cores] of [
       ),
     ).toEqual([])
   })
+  test(`borda de campo passa 3:1 em todos os fundos do tema ${tema}`, () => {
+    expect(
+      falhas(
+        cores,
+        fundos.map((f) => ['linhaCampo', f] as const),
+        3,
+      ),
+    ).toEqual([])
+  })
+  test(`no tema ${tema}, a linha dos divisores continua mais leve que a borda de campo`, () => {
+    expect(contraste(cores.linha, cores.fundo)).toBeLessThan(contraste(cores.linhaCampo, cores.fundo))
+  })
   test(`texto fraco continua mais apagado que o suave no tema ${tema}`, () => {
     expect(contraste(cores.textoFraco, cores.fundo)).toBeLessThan(contraste(cores.textoSuave, cores.fundo))
   })

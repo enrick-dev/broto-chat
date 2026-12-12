@@ -53,6 +53,7 @@ import {
   deSkillMd,
   descreveErro,
   destinoDoPedido,
+  type Entrega,
   type Evento,
   EXPRESSOES_BROTO,
   type Execucao,
@@ -107,7 +108,6 @@ import { emJsonLines, enviaAuditoria, eventoExportado, periodoDaAuditoria } from
 import {
   abreSessao,
   confereSenha,
-  confereTotp,
   fechaSessao,
   hashDaSessao,
   hashDoToken,
@@ -115,11 +115,19 @@ import {
   linkTotp,
   novoSegredoTotp,
   novoTokenPessoal,
+  passoTotp,
   pessoaDoPedido,
 } from './auth'
-import { aprovacaoPara, avisoVisivel, execucaoPara, MUDA_VISAO, type VisaoDoAviso } from './avisoVisivel'
+import {
+  aprovacaoPara,
+  avisoVisivel,
+  entregaVisivel,
+  execucaoPara,
+  MUDA_VISAO,
+  type VisaoDoAviso,
+} from './avisoVisivel'
 import type { Cifra } from './cifra'
-import { criaEnviador } from './email'
+import { criaEnviador, type Enviador } from './email'
 import { recusaEnderecoLocal } from './enderecoLocal'
 import {
   Bilhetes,
@@ -181,6 +189,8 @@ export interface Dependencias {
   buscaLocal?: typeof fetch
   /** troca o fetch do GitHub App (testes) */
   buscaGithub?: typeof fetch
+  /** troca o envio de e-mail (testes) */
+  enviador?: Enviador
 }
 
 const hashDe = (x: string) => createHash('sha256').update(x).digest()
@@ -412,6 +422,14 @@ export function criaApp(d: Dependencias) {
       publicUrl: cfg.PUBLIC_URL,
       stdio: conexoesStdio(cfg),
       avisa: (ws, a) => central.avisa(ws, a),
+      // MCP por HTTP não alcança a rede interna (#527): só o que o dono do servidor liberou e,
+      // com o servidor só nesta máquina, o próprio localhost (servidor MCP local)
+      rede: {
+        excecoes: [
+          ...cfg.CONEXOES_REDE_INTERNA,
+          ...(['127.0.0.1', '::1', 'localhost'].includes(cfg.HOST) ? ['localhost', '127.0.0.1', '::1'] : []),
+        ],
+      },
       cofre: {
         le: async (ws, n) => {
           const v = db.segredo(ws, n)
@@ -492,7 +510,7 @@ export function criaApp(d: Dependencias) {
       comandos: { segundos: cfg.COMANDO_TIMEOUT_S, maxSaidaKb: cfg.COMANDO_MAX_SAIDA_KB },
       enderecoPonte: () => cfg.ENDERECO_INTERNO ?? `http://localhost:${cfg.PORT}`,
     })
-  const enviador = criaEnviador(cfg.SMTP_URL, cfg.SMTP_DE)
+  const enviador = d.enviador ?? criaEnviador(cfg.SMTP_URL, cfg.SMTP_DE)
   ganchosGestao.convidou = (cv, ws, quem) => {
     if (!enviador) return
     const nome = (quem && db.pessoa(quem)?.nome) || 'Alguém'
@@ -551,6 +569,13 @@ export function criaApp(d: Dependencias) {
       assunto = `${ag?.nome ?? 'Um agente'} não conseguiu: ${a.execucao.titulo}`
       texto = `${a.execucao.erro ?? 'Algo deu errado.'}\n\n${cfg.PUBLIC_URL}/w/${wsId}`
     } else if (a.tipo === 'entrega') {
+      // arquivo que saiu de uma conversa: só para quem está nela (#675)
+      const conversaId = a.entrega.execucaoId ? (db.execucao(a.entrega.execucaoId)?.conversaId ?? null) : null
+      if (conversaId)
+        para = db
+          .participantes(conversaId)
+          .filter((x) => x.tipo === 'pessoa')
+          .map((x) => x.id)
       tipo = 'entregas'
       assunto = `Pronto: ${a.entrega.titulo}`
       texto = `${a.entrega.formato.toUpperCase()} pronto na Biblioteca:\n${cfg.PUBLIC_URL}/w/${wsId}/biblioteca`
@@ -570,9 +595,36 @@ export function criaApp(d: Dependencias) {
     for (const m of db.quemQuerAviso(wsId, tipo)) {
       if (so && m.id !== so) continue
       if (para && !para.includes(m.id)) continue
+      // a mesma regra das rotas e do /eventos (#698); na dúvida, não manda
+      let pode = false
+      try {
+        pode = emailVisivel(ws, m.id, a)
+      } catch {}
+      if (!pode) continue
       if (emSilencio(db.preferencias(wsId, m.id), ws.ajustes.fuso)) continue
       enviador({ para: m.email, assunto, texto }).catch((e) => log.error('e-mail', { erro: descreveErro(e) }))
     }
+  }
+  /**
+   * O e-mail deste aviso pode ir para esta pessoa (#698)? Falha só para quem vê o agente e, se a
+   * execução é de uma conversa, participa dela ou decide os pedidos do agente; entrega pela regra
+   * da Biblioteca. Pedido de ok e menção já têm destino certo.
+   */
+  const emailVisivel = (ws: Workspace, pessoaId: Id, a: Aviso) => {
+    if (a.tipo === 'execucao') {
+      if (!visaoDe(ws, pessoaId).ve(a.execucao.agenteId)) return false
+      return leitorDe(ws, pessoaId, permissoesDe(contextoDe(ws, pessoaId))).trabalho(a.execucao)
+    }
+    if (a.tipo === 'entrega') {
+      const l = leitorDe(ws, pessoaId, permissoesDe(contextoDe(ws, pessoaId)))
+      return entregaVisivel(
+        a.entrega,
+        { ve: visaoDe(ws, pessoaId).ve, decide: l.decide },
+        l.participa,
+        conversaDaExecucao,
+      )
+    }
+    return true
   }
   const avisa = (ws: Id, a: Aviso) => {
     central.avisa(ws, a)
@@ -854,7 +906,9 @@ export function criaApp(d: Dependencias) {
       if (!b.codigo)
         return c.json({ erro: 'Digite o código do seu app autenticador.', precisaCodigo: true }, 401)
       const segredo = await cifra.decifra(p.totp).catch(() => '')
-      if (!confereTotp(segredo, b.codigo)) {
+      const passo = passoTotp(segredo, b.codigo, Date.now(), p.totpUltimoPasso)
+      // código já usado (ou outro pedido gastou antes) conta como errado
+      if (passo === null || !db.gastaPassoTotp(p.id, passo)) {
         totp.falhou(chaveEmail)
         porIp.falhou(chaveIp)
         return c.json({ erro: 'Esse código não confere. Use o mais recente.', precisaCodigo: true }, 401)
@@ -895,6 +949,43 @@ export function criaApp(d: Dependencias) {
     return c.json(db.atualizaPessoa(p.id, b))
   })
 
+  /**
+   * Confere a senha (e o código, quando pedido) de quem já está dentro, com o mesmo limite de
+   * tentativas do login: uma sessão roubada não testa senhas sem espera (#577).
+   */
+  const confereDeNovo = async (
+    c: Context,
+    p: { id: string; email: string },
+    senha: string,
+    erro: string,
+    codigo?: string,
+  ) => {
+    const chaveIp = ipDe(c)
+    const chaveEmail = p.email.trim().toLowerCase()
+    const espera = Math.max(porIp.espera(chaveIp), porConta.espera(chaveEmail), totp.espera(chaveEmail))
+    if (espera) return recusaComEspera(c, espera)
+    const cred = db.credenciais(p.id)
+    if (!cred || !(await confereSenha(senha, cred.senhaHash))) {
+      porIp.falhou(chaveIp)
+      porConta.falhou(chaveEmail)
+      throw new ErroPedido(403, erro)
+    }
+    if (codigo !== undefined && cred.totp) {
+      if (!codigo)
+        return c.json({ erro: 'Digite o código do seu app autenticador.', precisaCodigo: true }, 401)
+      const segredo = await cifra.decifra(cred.totp).catch(() => '')
+      const passo = passoTotp(segredo, codigo, Date.now(), cred.totpUltimoPasso)
+      if (passo === null || !db.gastaPassoTotp(p.id, passo)) {
+        totp.falhou(chaveEmail)
+        porIp.falhou(chaveIp)
+        return c.json({ erro: 'Esse código não confere. Use o mais recente.', precisaCodigo: true }, 401)
+      }
+      totp.acertou(chaveEmail)
+    }
+    porConta.acertou(chaveEmail)
+    return null
+  }
+
   app.post('/api/conta/senha', async (c) => {
     const p = eu(c)
     const b = await corpo(
@@ -902,15 +993,20 @@ export function criaApp(d: Dependencias) {
       z.object({
         atual: z.string(),
         nova: z.string().min(8, 'a senha precisa de pelo menos 8 caracteres').max(200),
+        apagarTokens: z.boolean().optional(),
+        codigo: z.string().max(20).optional(),
       }),
     )
-    const cred = db.credenciais(p.id)
-    if (!cred || !(await confereSenha(b.atual, cred.senhaHash)))
-      throw new ErroPedido(403, 'A senha atual não confere.')
+    // com 2FA ligado, trocar a senha também pede o código: sessão mais senha não bastam (#577)
+    const recusa = await confereDeNovo(c, p, b.atual, 'A senha atual não confere.', b.codigo ?? '')
+    if (recusa) return recusa
     db.atualizaPessoa(p.id, { senhaHash: await hashSenha(b.nova) })
     // quem tinha a senha antiga em outro navegador sai
     db.fechaOutrasSessoes(p.id, hashDaSessao(c))
-    return c.json({ ok: true })
+    // tokens pessoais ficam (scripts seguem rodando), a não ser que a pessoa peça; a tela avisa
+    // quantos ficaram (#577)
+    const tokensApagados = b.apagarTokens ? db.apagaTokens(p.id) : 0
+    return c.json({ ok: true, tokensApagados, tokensMantidos: db.contaTokens(p.id) })
   })
 
   app.get('/api/conta/sessoes', (c) => {
@@ -955,17 +1051,31 @@ export function criaApp(d: Dependencias) {
   app.post('/api/conta/dois-fatores/ligar', async (c) => {
     const p = eu(c)
     const b = await corpo(c, z.object({ segredo: z.string().min(16).max(64), codigo: z.string() }))
-    if (!confereTotp(b.segredo, b.codigo))
+    // com 2FA já ligado, trocar o autenticador só depois de desligar (que pede senha e código):
+    // sem isso a sessão sozinha trocaria o segredo e desfaria o resto (#577)
+    if (db.credenciais(p.id)?.totp)
+      throw new ErroPedido(409, 'O 2FA já está ligado. Desligue antes de trocar o autenticador.')
+    const chave = p.email.trim().toLowerCase()
+    const espera = totp.espera(chave)
+    if (espera) return recusaComEspera(c, espera)
+    const passo = passoTotp(b.segredo, b.codigo)
+    if (passo === null) {
+      totp.falhou(chave)
       throw new ErroPedido(400, 'Esse código não confere. Tente o próximo.')
-    return c.json(db.atualizaPessoa(p.id, { totp: await cifra.cifra(b.segredo) }))
+    }
+    totp.acertou(chave)
+    db.atualizaPessoa(p.id, { totp: await cifra.cifra(b.segredo) })
+    // o código que ligou não serve para entrar logo depois
+    db.gastaPassoTotp(p.id, passo)
+    return c.json(db.pessoa(p.id))
   })
 
+  // desligar pede a senha e o código atual: sessão roubada mais a senha não bastam (#577)
   app.post('/api/conta/dois-fatores/desligar', async (c) => {
     const p = eu(c)
-    const b = await corpo(c, z.object({ senha: z.string() }))
-    const cred = db.credenciais(p.id)
-    if (!cred || !(await confereSenha(b.senha, cred.senhaHash)))
-      throw new ErroPedido(403, 'A senha não confere.')
+    const b = await corpo(c, z.object({ senha: z.string(), codigo: z.string().max(20).optional() }))
+    const recusa = await confereDeNovo(c, p, b.senha, 'A senha não confere.', b.codigo ?? '')
+    if (recusa) return recusa
     return c.json(db.atualizaPessoa(p.id, { totp: null }))
   })
 
@@ -1182,11 +1292,20 @@ export function criaApp(d: Dependencias) {
       participa,
       decide,
       execucao: (e: Execucao) => execucaoPara(e, participa),
+      /** Pode parar ou ver o trabalho inteiro? De conversa alheia, só quem decide os pedidos (#662, #675). */
+      trabalho: (e: Execucao) => !e.conversaId || participa(e.conversaId) === true || decide(e.agenteId),
       aprovacao: (ap: Aprovacao) => aprovacaoPara(ap, participa, decide),
     }
   }
   const leitor = (c: Context<{ Variables: Vars }>) =>
     leitorDe(c.get('workspace'), c.get('pessoa').id, permissoes(c))
+  const conversaDaExecucao = (id: Id) => db.execucao(id)?.conversaId ?? null
+  /** Entregas que esta pessoa vê: agente no escopo e, se vieram de uma conversa, a conversa dela (#675). */
+  const entregasPara = (c: Context<{ Variables: Vars }>) => {
+    const v = visao(c)
+    const l = leitor(c)
+    return (e: Entrega) => entregaVisivel(e, { ve: v.ve, decide: l.decide }, l.participa, conversaDaExecucao)
+  }
 
   /** Os pedidos de ok que esta pessoa decide (responsável, setor ou permissão). */
   const pedidosDe = (ws: Workspace, pessoaId: Id) => {
@@ -1243,20 +1362,18 @@ export function criaApp(d: Dependencias) {
   const permissoes = (c: Context<{ Variables: Vars }>) => permissoesDe(contexto(c))
 
   /** O que esta pessoa vê: escopo, setores e agentes (os da conversa dela sempre entram). */
-  const visao = (c: Context<{ Variables: Vars }>) => {
-    const ws = c.get('workspace')
-    const p = c.get('pessoa')
-    const m = db.membro(ws.id, p.id)
+  const visaoDe = (ws: Workspace, pessoaId: Id) => {
+    const m = db.membro(ws.id, pessoaId)
     const q = {
-      pessoaId: p.id,
+      pessoaId,
       escopo: m?.escopo ?? null,
       setores: m?.setores ?? [],
-      permissoes: permissoes(c),
+      permissoes: permissoesDe(contextoDe(ws, pessoaId)),
     }
     const escopo = escopoDe(q, ws.ajustes.visibilidade)
     const setores = db.setores(ws.id)
     if (escopo === 'tudo') return { escopo, setores, agentes: db.agentes(ws.id), ve: (_id: Id) => true }
-    const nasConversas = db.agentesDasConversasDe(ws.id, p.id)
+    const nasConversas = db.agentesDasConversasDe(ws.id, pessoaId)
     const agentes = agentesVisiveis(q, ws.ajustes.visibilidade, db.agentes(ws.id), setores, {
       principalId: ws.ajustes.principalId,
       nasConversas,
@@ -1269,6 +1386,7 @@ export function criaApp(d: Dependencias) {
       ve: (id: Id) => ids.has(id),
     }
   }
+  const visao = (c: Context<{ Variables: Vars }>) => visaoDe(c.get('workspace'), c.get('pessoa').id)
   /**
    * Corta uma lista pelo escopo da pessoa: fica o que é de um agente que ela vê, ou de nenhum
    * agente (uma tarefa só de pessoas, uma habilidade do time todo).
@@ -1776,7 +1894,7 @@ export function criaApp(d: Dependencias) {
         db.execucoes(ws.id, { estados: ['rodando', 'na_fila', 'esperando'] }),
         (e) => e.agenteId,
       ).map(l.execucao),
-      entregas: doEscopo(c, db.entregas(ws.id, 6), (e) => e.agenteId),
+      entregas: db.entregas(ws.id, 100).filter(entregasPara(c)).slice(0, 6),
       rotinas: db
         .rotinas(ws.id)
         .filter(
@@ -1812,7 +1930,10 @@ export function criaApp(d: Dependencias) {
       agora: Date.now(),
     })
 
-  const caixaDe = (ws: Workspace, p: { id: string; nome: string }) => {
+  /** Caixa da pessoa do pedido: entregas, revisões e wiki só do que ela vê (#677). */
+  const caixaDe = (c: Context<{ Variables: Vars }>) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
     const estado = db.estadoCaixa(ws.id, p.id)
     const desde = Date.now() - 14 * 86_400_000
     const conversas = db.conversasDe(ws.id, p.id)
@@ -1824,13 +1945,17 @@ export function criaApp(d: Dependencias) {
       pessoas: db.membros(ws.id),
       aprovacoes: pedidosDe(ws, p.id),
       mensagens: db.mensagensComMencao(ws.id, desde).filter((m) => minhas.has(m.conversaId)),
-      // falhas de conversa alheia não entram (#662)
-      execucoes: db
-        .execucoes(ws.id, { estados: ['falhou'], limite: 30 })
-        .filter((e) => !e.conversaId || minhas.has(e.conversaId)),
-      entregas: db.entregas(ws.id, 40),
-      tarefas: db.tarefas(ws.id),
-      paginas: db.paginas(ws.id),
+      // falhas de conversa alheia não entram (#662); sem conversa (rotina, tarefa), só de agente do escopo (#677)
+      execucoes: doEscopo(
+        c,
+        db
+          .execucoes(ws.id, { estados: ['falhou'], limite: 30 })
+          .filter((e) => !e.conversaId || minhas.has(e.conversaId)),
+        (e) => e.agenteId,
+      ),
+      entregas: doEscopo(c, db.entregas(ws.id, 40), (e) => e.agenteId),
+      tarefas: doEscopo(c, db.tarefas(ws.id), (t) => t.agenteId),
+      paginas: notasDoEscopo(c, db.paginas(ws.id)),
       propostas: propostasDe(ws, p.id),
       avisosServidor: permissoesDe(contextoDe(ws, p.id)).has('workspace.ajustes')
         ? saudeDe(ws)
@@ -1852,13 +1977,13 @@ export function criaApp(d: Dependencias) {
     return c.json(saudeDe(c.get('workspace')))
   })
 
-  w.get('/caixa', (c) => c.json(caixaDe(c.get('workspace'), c.get('pessoa'))))
+  w.get('/caixa', (c) => c.json(caixaDe(c)))
 
   w.post('/caixa/vista', (c) => {
     const ws = c.get('workspace')
     const p = c.get('pessoa')
     db.mudaCaixa(ws.id, p.id, { vistaEm: Date.now() })
-    return c.json(caixaDe(ws, p))
+    return c.json(caixaDe(c))
   })
 
   w.post('/caixa/arquiva', async (c) => {
@@ -1867,7 +1992,7 @@ export function criaApp(d: Dependencias) {
     const b = await corpo(c, z.object({ chaves: z.array(z.string().max(200)).max(200) }))
     const atual = db.estadoCaixa(ws.id, p.id).arquivadas
     db.mudaCaixa(ws.id, p.id, { arquivadas: [...new Set([...atual, ...b.chaves])] })
-    return c.json(caixaDe(ws, p))
+    return c.json(caixaDe(c))
   })
 
   // ---- resumo de volta (#293): só leitura da Caixa; guarda visita e dispensa por dispositivo
@@ -1876,7 +2001,9 @@ export function criaApp(d: Dependencias) {
   const mascaraEmails = (t: string) =>
     t.replace(/([^\s@<>()]{1})[^\s@<>()]*@([^\s@<>()]+)/g, (_m, a: string, d: string) => `${a}***@${d}`)
 
-  const resumoDe = (ws: Workspace, p: { id: string; nome: string }, dispositivo: string) => {
+  const resumoDe = (c: Context<{ Variables: Vars }>, dispositivo: string) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
     const v = db.visita(ws.id, p.id, dispositivo)
     const agora = Date.now()
     const vazio = {
@@ -1888,7 +2015,7 @@ export function criaApp(d: Dependencias) {
     // primeira vez neste dispositivo: não há "fora" para resumir
     if (!v || v.ultimaVisita === 0 || agora - v.ultimaVisita < 30 * 60_000) return vazio
     const desde = Math.max(v.ultimaVisita, v.dispensadoEm)
-    const itens = caixaDe(ws, p).itens.filter((i) => i.em > desde)
+    const itens = caixaDe(c).itens.filter((i) => i.em > desde)
     const corta = (i: (typeof itens)[number]) => ({
       chave: i.chave,
       tipo: i.tipo,
@@ -1908,7 +2035,7 @@ export function criaApp(d: Dependencias) {
   w.get('/resumo', (c) => {
     const d = dispositivoDe.safeParse(c.req.query('dispositivo'))
     if (!d.success) throw new ErroPedido(400, 'Dispositivo inválido.')
-    return c.json(resumoDe(c.get('workspace'), c.get('pessoa'), d.data))
+    return c.json(resumoDe(c, d.data))
   })
 
   w.post('/resumo/visita', async (c) => {
@@ -2645,9 +2772,7 @@ export function criaApp(d: Dependencias) {
     const e = doWs(db.execucao(c.req.param('id')), c.get('workspace'))
     if (!visao(c).ve(e.agenteId)) throw new ErroPedido(404, 'Não encontrado.')
     // o detalhe é o trabalho inteiro: de conversa alheia, só quem decide os pedidos do agente (#662)
-    const l = leitor(c)
-    if (e.conversaId && l.participa(e.conversaId) !== true && !l.decide(e.agenteId))
-      throw new ErroPedido(404, 'Não encontrado.')
+    if (!leitor(c).trabalho(e)) throw new ErroPedido(404, 'Não encontrado.')
     return c.json({
       execucao: e,
       eventos: db.eventosDaExecucao(e.id),
@@ -2659,6 +2784,8 @@ export function criaApp(d: Dependencias) {
 
   w.post('/execucoes/:id/parar', (c) => {
     const e = doWs(db.execucao(c.req.param('id')), c.get('workspace'))
+    // a mesma regra do detalhe (#675): fora do escopo ou de conversa alheia, como se não existisse
+    if (!visao(c).ve(e.agenteId) || !leitor(c).trabalho(e)) throw new ErroPedido(404, 'Não encontrado.')
     return c.json(motor.para(e.id))
   })
 
@@ -2940,7 +3067,9 @@ export function criaApp(d: Dependencias) {
   /** Arquiva de uma vez as tarefas feitas. */
   w.post('/tarefas/arquivar-feitas', (c) => {
     const ws = c.get('workspace')
-    for (const t of db.tarefas(ws.id).filter((x) => x.estado === 'feita' && !x.arquivada)) {
+    // só as do escopo da pessoa, como a lista de tarefas (#700)
+    const feitas = db.tarefas(ws.id).filter((x) => x.estado === 'feita' && !x.arquivada)
+    for (const t of doEscopo(c, feitas, (x) => x.agenteId)) {
       const x = db.atualizaTarefa(t.id, { arquivada: true })
       if (x) avisa(ws.id, { tipo: 'tarefa', tarefa: x })
     }
@@ -4269,11 +4398,18 @@ export function criaApp(d: Dependencias) {
 
   // ---- entregas
 
-  w.get('/entregas', (c) => c.json(doEscopo(c, db.entregas(c.get('workspace').id, 100), (e) => e.agenteId)))
+  w.get('/entregas', (c) => c.json(db.entregas(c.get('workspace').id, 100).filter(entregasPara(c))))
+
+  /** A entrega do pedido, ou 404 para quem não a vê (#675). */
+  const entregaDoPedido = (c: Context<{ Variables: Vars }>) => {
+    const e = doWs(db.entrega(c.req.param('id') ?? ''), c.get('workspace'))
+    if (!entregasPara(c)(e)) throw new ErroPedido(404, 'Não encontrado.')
+    return e
+  }
 
   w.post('/entregas/:id/fixar', async (c) => {
     const ws = c.get('workspace')
-    const e = doWs(db.entrega(c.req.param('id')), ws)
+    const e = entregaDoPedido(c)
     const b = await corpo(c, z.object({ fixada: z.boolean() }))
     const nova = db.fixaEntrega(e.id, b.fixada)
     if (nova) avisa(ws.id, { tipo: 'entrega', entrega: nova })
@@ -4281,7 +4417,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.get('/entregas/:id/arquivo', async (c) => {
-    const e = doWs(db.entrega(c.req.param('id')), c.get('workspace'))
+    const e = entregaDoPedido(c)
     const alvo = dentro(pastaDoAgente(cfg.DATA_DIR, e.agenteId), e.caminho)
     const conteudo = await readFile(alvo).catch(() => null)
     if (!conteudo) throw new ErroPedido(404, 'O arquivo não está mais no computador do agente.')
@@ -5220,7 +5356,7 @@ export function criaApp(d: Dependencias) {
         if (MUDA_VISAO.has(a.tipo)) vista = null
         let filtrado: Aviso | null = null
         try {
-          filtrado = avisoVisivel(a, visaoAgora(), participa)
+          filtrado = avisoVisivel(a, visaoAgora(), participa, conversaDaExecucao)
         } catch {
           // na dúvida, não entrega
         }
@@ -5319,7 +5455,7 @@ export function criaApp(d: Dependencias) {
       }
   }
 
-  return { app, motor, central, apps, maquinas, religaMaquinas, githubApp }
+  return { app, motor, central, apps, maquinas, religaMaquinas, githubApp, avisa }
 }
 
 function tipoDe(caminho: string) {

@@ -122,6 +122,21 @@ export function busca<T extends Item>(consulta: string, catalogo: T[], max = 5):
     .map((p) => p.f)
 }
 
+/**
+ * O que o passo da busca guarda (#648): a consulta, cortada no mesmo teto da busca, e o nome e o
+ * app de cada ferramenta liberada. A descrição vem do servidor do app e nunca entra aqui.
+ */
+export function registroDaBusca(
+  consulta: string,
+  achadas: Pick<Item, 'nome' | 'grupo'>[],
+  appDe: (grupo: string) => string,
+): { consulta: string; liberadas: { nome: string; app: string }[] } {
+  return {
+    consulta: consulta.slice(0, MAX_CONSULTA),
+    liberadas: achadas.map((f) => ({ nome: f.nome, app: appDe(f.grupo) })),
+  }
+}
+
 /** Texto do resultado: para provedores sem adiamento nativo, o modelo lê o que achou. */
 export function textoDaBusca(achadas: Item[]): string {
   if (!achadas.length)

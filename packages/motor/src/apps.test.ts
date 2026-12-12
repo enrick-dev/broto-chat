@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Banco } from '@broto/db'
-import { type Aviso, chaveApp } from '@broto/tipos'
+import { type Aviso, chaveApp, kitDaExecucao } from '@broto/tipos'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
@@ -233,7 +233,54 @@ describe('apps (MCP)', () => {
     expect(envelopada).toBe(true)
     expect(vistas.flat()).not.toContain('issues__apagar')
     expect(vistas[0]).not.toContain('issues__buscar')
+    // o passo guarda a consulta e o que foi liberado, só nome e app (#648)
+    const passos = db.execucao(e.id)?.passos ?? []
+    const daBusca = passos.find((p) => p.busca)
+    expect(daBusca?.busca).toEqual({
+      consulta: 'apagar buscar issue',
+      liberadas: [{ nome: 'issues__buscar', app: 'Issues' }],
+    })
+    expect(JSON.stringify(passos)).not.toContain('Busca issues pelo texto')
+    const ex = db.execucao(e.id)
+    expect(ex && kitDaExecucao(ex)).toEqual({ carregadas: expect.any(Number), sobDemanda: 1 })
+    expect(passos.filter((p) => p.kit)).toHaveLength(1)
     await apps.encerra()
+  })
+
+  test('busca sem nada achado: o passo guarda a lista vazia; sem adiamento, sem passo de kit', async () => {
+    let n = 0
+    const roteiro: Provedor = {
+      async responde() {
+        n++
+        if (n > 1) return { texto: 'fim', chamadas: [], uso: { entrada: 1, saida: 1 } }
+        return {
+          texto: '',
+          chamadas: [{ id: 'b1', nome: 'buscar_ferramentas', argumentos: { consulta: 'zzz qqq' } }],
+          uso: { entrada: 1, saida: 1 },
+        }
+      },
+    }
+    const { db, apps, motor, conexao, agente, pede } = prepara(roteiro, { limiteFerramentas: 1 })
+    db.atualizaAgente(agente.id, { acessos: { [chaveApp(conexao.id)]: 'escrever' } })
+    await apps.testa(conexao)
+    const e = pede('ache algo')
+    await motor.ocioso()
+    const passos = db.execucao(e.id)?.passos ?? []
+    expect(passos.find((p) => p.busca)?.busca).toEqual({ consulta: 'zzz qqq', liberadas: [] })
+    expect(kitDaExecucao({ passos })?.sobDemanda).toBe(2)
+
+    // limite alto: nada adiado, nenhum passo de kit
+    const outro = prepara({
+      responde: async () => ({ texto: 'ok', chamadas: [], uso: { entrada: 1, saida: 1 } }),
+    })
+    outro.db.atualizaAgente(outro.agente.id, { acessos: { [chaveApp(outro.conexao.id)]: 'escrever' } })
+    await outro.apps.testa(outro.conexao)
+    const e2 = outro.pede('oi')
+    await outro.motor.ocioso()
+    const ex2 = outro.db.execucao(e2.id)
+    expect(ex2 && kitDaExecucao(ex2)).toBeNull()
+    await apps.encerra()
+    await outro.apps.encerra()
   })
 
   test('conecta a um servidor local por stdio de verdade', async () => {
@@ -294,5 +341,93 @@ describe('apps (MCP)', () => {
     expect(r.erro).toBe(STDIO_DESLIGADO)
     expect(abriu).toBe(false)
     await apps.encerra()
+  })
+
+  describe('MCP por HTTP não alcança a rede interna (#527)', () => {
+    function semTransporte(rede: ConstructorParameters<typeof Apps>[0]['rede'], url: string) {
+      const db = new Banco()
+      const p = db.criaPessoa('a@b.c', 'Ana', 'x')
+      const w = db.criaWorkspace('Time', p.id)
+      const apps = new Apps({
+        db,
+        avisa: () => {},
+        publicUrl: 'http://localhost:3000',
+        cofre: { le: async () => undefined, grava: async () => {} },
+        rede,
+      })
+      const c = db.criaConexao({
+        workspaceId: w.id,
+        app: 'mcp',
+        nome: 'Remoto',
+        slug: 'remoto',
+        transporte: 'http',
+        url,
+        args: [],
+        autenticacao: 'nenhuma',
+      })
+      return { apps, c }
+    }
+
+    test('endereço de loopback, metadados da nuvem ou DNS que resolve para rede interna: recusa sem buscar', async () => {
+      const casos: Array<[string, string[]]> = [
+        ['http://127.0.0.1:3000/mcp', []],
+        ['http://169.254.169.254/mcp', []],
+        ['https://mcp.exemplo.com/mcp', ['10.0.0.5']],
+        ['https://mcp.exemplo.com/mcp', ['93.184.216.34', '::1']],
+      ]
+      for (const [url, ips] of casos) {
+        const buscados: string[] = []
+        const { apps, c } = semTransporte(
+          {
+            resolver: async () => ips,
+            fetch: async (u) => {
+              buscados.push(u)
+              return new Response('nada', { status: 500 })
+            },
+          },
+          url,
+        )
+        const r = await apps.testa(c)
+        expect(r.estado).toBe('erro')
+        expect(r.erro ?? '').toContain('rede interna')
+        expect(buscados).toEqual([])
+        await apps.encerra()
+      }
+    })
+
+    test('redirecionamento para a rede interna é recusado no salto', async () => {
+      const buscados: string[] = []
+      const { apps, c } = semTransporte(
+        {
+          resolver: async (h) => (h === 'mcp.exemplo.com' ? ['93.184.216.34'] : ['127.0.0.1']),
+          fetch: async (u) => {
+            buscados.push(u)
+            return new Response(null, { status: 307, headers: { location: 'http://interno.exemplo/mcp' } })
+          },
+        },
+        'https://mcp.exemplo.com/mcp',
+      )
+      const r = await apps.testa(c)
+      expect(r.estado).toBe('erro')
+      expect(buscados).toEqual(['https://mcp.exemplo.com/mcp'])
+      await apps.encerra()
+    })
+
+    test('exceção explícita libera o servidor MCP local', async () => {
+      const buscados: string[] = []
+      const { apps, c } = semTransporte(
+        {
+          excecoes: ['127.0.0.1:8765'],
+          fetch: async (u) => {
+            buscados.push(u)
+            return new Response('fora do ar', { status: 503 })
+          },
+        },
+        'http://127.0.0.1:8765/mcp',
+      )
+      await apps.testa(c)
+      expect(buscados[0]).toBe('http://127.0.0.1:8765/mcp')
+      await apps.encerra()
+    })
   })
 })
