@@ -10,9 +10,10 @@ import { criaCifra } from './cifra'
 const dir = mkdtempSync(join(tmpdir(), 'broto-aprov-neg-'))
 const cfg = config({ DATA_DIR: dir, OLLAMA_URL: 'http://127.0.0.1:1' })
 let app: ReturnType<typeof criaApp>
+const banco = new Banco()
 
 beforeAll(async () => {
-  app = criaApp({ config: cfg, db: new Banco(), cifra: await criaCifra('y'.repeat(32)) })
+  app = criaApp({ config: cfg, db: banco, cifra: await criaCifra('y'.repeat(32)) })
 })
 afterAll(() => {
   app.motor.encerra()
@@ -153,6 +154,33 @@ describe('aprovações: casos de negação', () => {
     })
     expect(certa.status).toBe(200)
     expect(certa.dados.estado).toBe('recusada')
+  })
+
+  test('decisão vinda do notch fica com onde notch na aprovação e no rastro (#655)', async () => {
+    const ap = await geraPedido('@Seiva rode `echo do-notch`')
+    const r = await dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, {
+      decisao: 'recusada',
+      versao: ap.versao,
+      onde: 'notch',
+      metodo: 'toque',
+    })
+    expect(r.status).toBe(200)
+    expect(r.dados.estado).toBe('recusada')
+    expect(r.dados.decididaOnde).toBe('notch')
+    const ev = banco
+      .eventos(ws, 200)
+      .find((e) => e.tipo === 'aprovacao.recusada' && (e.dados as { aprovacaoId?: string })?.aprovacaoId === ap.id)
+    expect(ev?.dados).toMatchObject({ onde: 'notch', metodo: 'toque' })
+  })
+
+  test('lugar desconhecido é 400 e o pedido segue pendente', async () => {
+    const ap = await geraPedido('@Seiva rode `echo lugar-errado`')
+    const r = await dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'aprovada', onde: 'relogio' })
+    expect(r.status).toBe(400)
+    const ainda = (await dona('GET', `/api/w/${ws}/aprovacoes?estado=pendente`)).dados.find(
+      (a: { id: string }) => a.id === ap.id,
+    )
+    expect(ainda?.estado).toBe('pendente')
   })
 
   test('pedido de cofre: aprovar sem valor é 400 e o pedido segue pendente', async () => {

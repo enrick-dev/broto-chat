@@ -2720,7 +2720,7 @@ export function criaApp(d: Dependencias) {
         valor: z.string().min(1).max(20_000).optional(),
         usuario: z.string().trim().max(200).optional(),
         // onde a pessoa decidiu (o cartão mostra "Você aprovou no celular")
-        onde: z.enum(['conversa', 'caixa', 'celular']).optional(),
+        onde: z.enum(['conversa', 'caixa', 'celular', 'notch']).optional(),
         // como aprovou: segurar o botão (ms), tecla, dois passos ou toque; ação que não volta pede segurar
         metodo: z.enum(['toque', 'segurar', 'segurar_teclado', 'dois_passos']).optional(),
         segurouMs: z.number().int().min(0).max(600_000).optional(),
