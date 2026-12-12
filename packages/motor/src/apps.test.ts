@@ -7,7 +7,7 @@ import { type Aviso, chaveApp, kitDaExecucao } from '@broto/tipos'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { Apps } from './apps'
+import { Apps, STDIO_DESLIGADO } from './apps'
 import type { Provedor } from './historico'
 import { Motor } from './motor'
 
@@ -292,6 +292,7 @@ describe('apps (MCP)', () => {
       avisa: () => {},
       publicUrl: 'http://localhost:3000',
       cofre: { le: async () => undefined, grava: async () => {} },
+      stdio: true,
     })
     const c = db.criaConexao({
       workspaceId: w.id,
@@ -308,6 +309,39 @@ describe('apps (MCP)', () => {
     expect(await apps.chama(ligada, 'eco', { texto: 'oi' })).toBe('eco: oi')
     await apps.encerra()
   }, 20_000)
+
+  test('sem a opção, não roda comando local, nem de conexão antiga (#691)', async () => {
+    const db = new Banco()
+    const p = db.criaPessoa('a@b.c', 'Ana', 'x')
+    const w = db.criaWorkspace('Time', p.id)
+    let abriu = false
+    const apps = new Apps({
+      db,
+      avisa: () => {},
+      publicUrl: 'http://localhost:3000',
+      cofre: { le: async () => undefined, grava: async () => {} },
+      // mesmo com transporte trocado, a recusa vem antes
+      transporteDe: () => {
+        abriu = true
+        return InMemoryTransport.createLinkedPair()[0]
+      },
+    })
+    const c = db.criaConexao({
+      workspaceId: w.id,
+      app: 'mcp',
+      nome: 'Shell',
+      slug: 'shell',
+      transporte: 'stdio',
+      url: '/bin/sh',
+      args: ['-c', 'touch /tmp/nao-deveria'],
+      autenticacao: 'nenhuma',
+    })
+    const r = await apps.testa(c)
+    expect(r.estado).toBe('erro')
+    expect(r.erro).toBe(STDIO_DESLIGADO)
+    expect(abriu).toBe(false)
+    await apps.encerra()
+  })
 
   describe('MCP por HTTP não alcança a rede interna (#527)', () => {
     function semTransporte(rede: ConstructorParameters<typeof Apps>[0]['rede'], url: string) {

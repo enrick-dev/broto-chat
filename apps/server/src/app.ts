@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { type Config, cadastroAberto, VERSAO, VERSAO_MINIMA_APP } from '@broto/config'
+import { type Config, cadastroAberto, conexoesStdio, VERSAO, VERSAO_MINIMA_APP } from '@broto/config'
 import type { Banco } from '@broto/db'
 import {
   Apps,
@@ -21,6 +21,7 @@ import {
   pastaDoAgente,
   permissaoParaDesfazer,
   proxima,
+  STDIO_DESLIGADO,
   segredosDaConexao,
   slugLivre,
   testaCapacidade,
@@ -419,6 +420,7 @@ export function criaApp(d: Dependencias) {
     new Apps({
       db,
       publicUrl: cfg.PUBLIC_URL,
+      stdio: conexoesStdio(cfg),
       avisa: (ws, a) => central.avisa(ws, a),
       // MCP por HTTP não alcança a rede interna (#527): só o que o dono do servidor liberou e,
       // com o servidor só nesta máquina, o próprio localhost (servidor MCP local)
@@ -4431,6 +4433,12 @@ export function criaApp(d: Dependencias) {
 
   w.get('/conexoes', (c) => c.json(db.conexoes(c.get('workspace').id)))
 
+  /** Catálogo que este servidor aceita: sem comando local, os apps stdio ficam de fora (#691). */
+  w.get('/catalogo-apps', (c) => {
+    const stdio = conexoesStdio(cfg)
+    return c.json({ stdio, apps: CATALOGO_APPS.filter((x) => stdio || x.transporte !== 'stdio') })
+  })
+
   const guardaCredenciais = async (
     conexao: Conexao,
     b: { token?: string | undefined; clienteId?: string | undefined; clienteSegredo?: string | undefined },
@@ -4481,6 +4489,11 @@ export function criaApp(d: Dependencias) {
     )
   }
 
+  /** Comando local roda no processo do servidor: só quando o servidor deixa (#691, ADR 0044). */
+  const exigeStdio = () => {
+    if (!conexoesStdio(cfg)) throw new ErroPedido(400, STDIO_DESLIGADO)
+  }
+
   /** Liga a conexão: OAuth devolve o endereço de entrada; o resto testa e lista as ferramentas. */
   const liga = async (conexao: Conexao) => {
     if (conexao.autenticacao === 'oauth') {
@@ -4522,6 +4535,7 @@ export function criaApp(d: Dependencias) {
     const transporte = b.transporte ?? modelo?.transporte ?? 'http'
     const url = b.url ?? modelo?.url
     if (!url) throw new ErroPedido(400, 'Informe o endereço do servidor ou o comando.')
+    if (transporte === 'stdio') exigeStdio()
     if (transporte === 'http') exigeHttps(url)
     const autenticacao = b.autenticacao ?? modelo?.autenticacao ?? 'nenhuma'
     if (autenticacao === 'token' && !b.token) throw new ErroPedido(400, 'Cole o token deste app.')
@@ -4554,7 +4568,14 @@ export function criaApp(d: Dependencias) {
       atorTipo: 'pessoa',
       atorId: c.get('pessoa').id,
       resumo: `Adicionou a conexão ${nome}`,
-      dados: { conexaoId: conexao.id, app: b.app },
+      // o destino fica na trilha (o comando, numa stdio), sem segredo
+      dados: {
+        conexaoId: conexao.id,
+        app: b.app,
+        transporte,
+        url: urlSemSegredo(conexao.url),
+        args: argsSemSegredo(conexao.args),
+      },
     })
     avisa(ws.id, { tipo: 'conexao', conexao })
     return c.json(await liga(conexao), 201)
@@ -4577,6 +4598,7 @@ export function criaApp(d: Dependencias) {
       }),
     )
     if (b.url && conexao.transporte === 'http') exigeHttps(b.url)
+    if (conexao.transporte === 'stdio' && (b.url !== undefined || b.args !== undefined)) exigeStdio()
     const destinoNovo = mudaDestino(conexao, b.url, b.args)
     if (destinoNovo) {
       // nada do que foi colado para o destino antigo segue para o novo
