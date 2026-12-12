@@ -53,6 +53,54 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun audit --audit-level=high
 
+  # Migrações sobem da versão 1 até a última com dados de exemplo, voltam pela cópia e sobem de novo.
+  migracoes:
+    name: migrações ida e volta
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - run: bun test packages/db/src/migracoes.test.ts
+
+  # Quem pode importar quem entre apps e pacotes (regra no AGENTS.md).
+  fronteiras:
+    name: fronteiras entre pacotes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun scripts/fronteiras.ts
+
+  # Licença de cada dependência instalada precisa ser compatível com a AGPL-3.0.
+  licencas:
+    name: licenças das dependências
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/licencas.ts
+
   # Varredura de segredos nos arquivos versionados (chave privada, token, chave de IA).
   segredos:
     name: varredura de segredos

@@ -1,6 +1,6 @@
 import type { EstadoTarefa, Execucao, Tarefa } from '@broto/tipos'
+import { descreve, proxima, valida } from '@broto/tipos/cron'
 import { type FormEvent, useEffect, useState } from 'react'
-import { descreve, proxima, valida } from '../../../../packages/motor/src/cron'
 import { api, type RotinaD } from '../api'
 import { vai } from '../rota'
 import { ouveAvisos, useEstado } from '../store'

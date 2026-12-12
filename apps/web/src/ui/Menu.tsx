@@ -12,6 +12,44 @@ export function indiceMenu(tecla: string, atual: number, total: number): number 
   return null
 }
 
+const TECLAS: Record<string, string> = { '⌘': 'Meta', '⇧': 'Shift', '⌥': 'Alt', '⌃': 'Control' }
+const TECLAS_PC: Record<string, string> = { '⌘': 'Control', '⇧': 'Shift', '⌥': 'Alt', '⌃': 'Control' }
+const NOMES_PC: Record<string, string> = { '⌘': 'Ctrl', '⇧': 'Shift', '⌥': 'Alt', '⌃': 'Ctrl' }
+/** ordem dos modificadores: a do Mac (⌃⌥⇧⌘) e a do Windows e Linux (Ctrl+Alt+Shift) */
+const ORDEM_MAC = ['⌃', '⌥', '⇧', '⌘']
+const ORDEM_PC = ['⌘', '⌃', '⌥', '⇧']
+
+/** O app roda em Mac, Windows e Linux; os atalhos ouvem ⌘ no Mac e Ctrl nos outros. */
+export function ehMac(): boolean {
+  if (typeof navigator === 'undefined') return true
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } }
+  return /mac/i.test(nav.userAgentData?.platform || nav.platform || nav.userAgent || '')
+}
+
+function teclas(atalho: string, ordem: string[]): string[] {
+  const t = [...atalho.replace(/\s+/g, '')]
+  const mods = ordem.filter((m) => t.includes(m))
+  const resto = t.filter((c) => !(c in TECLAS)).map((c) => c.toUpperCase())
+  return [...new Set(mods), ...resto]
+}
+
+/** "⇧⌘N" como a pessoa lê: "⇧⌘N" no Mac, "Ctrl+Shift+N" no Windows e no Linux. */
+export function rotuloAtalho(atalho: string, mac = ehMac()): string {
+  if (mac) return teclas(atalho, ORDEM_MAC).join('')
+  const nomes = teclas(atalho, ORDEM_PC).map((c) => NOMES_PC[c] ?? c)
+  return [...new Set(nomes)].join('+')
+}
+
+/** "⇧⌘N" no formato de aria-keyshortcuts: "Shift+Meta+N" no Mac, "Control+Shift+N" nos outros. */
+export function ariaAtalho(atalho: string, mac = ehMac()): string {
+  if (mac)
+    return teclas(atalho, ORDEM_MAC)
+      .map((c) => TECLAS[c] ?? c)
+      .join('+')
+  const nomes = teclas(atalho, ORDEM_PC).map((c) => TECLAS_PC[c] ?? c)
+  return [...new Set(nomes)].join('+')
+}
+
 export interface ItemMenu {
   rotulo: string
   icone?: string
@@ -19,6 +57,8 @@ export interface ItemMenu {
   desativado?: boolean
   /** linha antes deste item */
   separa?: boolean
+  /** tecla que faz o mesmo fora do menu (ex.: ⇧⌘N), só para mostrar */
+  atalho?: string
   faz: () => void
 }
 
@@ -114,6 +154,7 @@ export function Menu({
               <button
                 type="button"
                 role="menuitem"
+                aria-keyshortcuts={i.atalho ? ariaAtalho(i.atalho) : undefined}
                 className={`menu-item ${i.perigo ? 'perigo' : ''}`}
                 disabled={i.desativado}
                 onClick={(e) => {
@@ -124,6 +165,7 @@ export function Menu({
               >
                 {i.icone && <Icone nome={i.icone} tamanho={15} />}
                 {i.rotulo}
+                {i.atalho && <kbd className="menu-kbd">{rotuloAtalho(i.atalho)}</kbd>}
               </button>
             </div>
           ))}

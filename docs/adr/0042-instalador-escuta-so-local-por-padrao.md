@@ -1,4 +1,4 @@
-# 0039. Instalador escuta só em 127.0.0.1 por padrão
+# 0042. Instalador escuta só em 127.0.0.1 por padrão
 
 - Status: proposto
 - Data: 2026-12-11

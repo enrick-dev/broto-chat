@@ -80,7 +80,7 @@ export interface PedidoDelegacao {
 }
 
 /** O que uma ferramenta devolve: texto, ou texto e uma foto da tela. */
-export type Saida = string | { texto: string; imagem?: string; aguarda?: Id }
+export type Saida = string | { texto: string; imagem?: string; aguarda?: Id; referencias?: string[] }
 
 export interface Ferramenta extends DefinicaoFerramenta {
   grupo: string

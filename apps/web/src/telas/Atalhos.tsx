@@ -4,8 +4,8 @@ import { BotaoIcone } from '../ui/base'
 const LISTA: [string, string][] = [
   ['⌘ K', 'Buscar ou pedir a qualquer agente'],
   ['⌘ /', 'Mostrar estes atalhos'],
-  ['⌘ ⇧ A', 'Ver todos os agentes'],
-  ['⌘ ⇧ N', 'Criar um agente'],
+  ['⇧ ⌘ A', 'Ver todos os agentes'],
+  ['⇧ ⌘ N', 'Criar um agente'],
   ['⌘ F', 'Buscar na conversa aberta'],
   ['⌘ B', 'Recolher a lista de conversas'],
   ['⌘ .', 'Abrir ou fechar o painel do agente'],

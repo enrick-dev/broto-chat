@@ -38,8 +38,11 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0030](0030-limite-de-tentativas-e-cadastro-fechado.md) | Limite de tentativas e cadastro fechado |
 | [0031](0031-gravar-tarefa-e-habilidade-proposta.md) | Gravar uma tarefa e propor uma habilidade: só local, passos sem imagem, filtro de segredos |
 | [0032](0032-cartao-nativo-na-conversa.md) | Cartão nativo na Conversa: catálogo fechado, esquema no servidor e ação idempotente |
-| [0038](0038-cerebro-como-produto-separado.md) | Cérebro como produto separado e conectores de dados nele (proposto, adiado) |
 | [0033](0033-memoria-com-busca-por-similaridade-local.md) | Memória com busca por similaridade local |
 | [0035](0035-entrar-neste-computador-sem-senha.md) | Entrar neste computador, sem senha: loopback, bilhete do app, 2FA pulado e uma pessoa só |
 | [0036](0036-broto-reage-por-temperamento-e-agendador.md) | O Broto reage por temperamento, com agendador único e prioridade |
 | [0037](0037-github-app-do-servidor-fluxo-manifest.md) | GitHub App do servidor: fluxo manifest, permissões mínimas, segredos no cofre e URL pública |
+| [0038](0038-cerebro-como-produto-separado.md) | Cérebro como produto separado e conectores de dados nele (proposto, adiado) |
+| [0039](0039-notch-do-mac-ajudante-swift.md) | Notch do Mac: ajudante nativo em Swift e job macos no lançamento |
+| [0041](0041-ferramentas-de-conectores-sob-demanda.md) | Ferramentas de conectores sob demanda: busca nossa, defer_loading no Anthropic e acesso igual |
+| [0042](0042-instalador-escuta-so-local-por-padrao.md) | Instalador escuta só em 127.0.0.1 por padrão, --inseguro e túnel SSH |

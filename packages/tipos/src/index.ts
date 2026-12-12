@@ -488,6 +488,11 @@ export type Risco = 'baixo' | 'medio' | 'alto'
 
 export interface Aprovacao {
   id: Id
+  /**
+   * versão do pedido, calculada pelo servidor sobre o que vai rodar e o que a pessoa vê; a
+   * decisão leva id e versão, e versão velha é ignorada (#533)
+   */
+  versao?: string
   workspaceId: Id
   execucaoId: Id
   agenteId: Id
@@ -1259,9 +1264,11 @@ export * from './cartao'
 export * from './cerebro'
 export * from './computador'
 export * from './equipe'
+export * from './escopoConversa'
 export * from './gestao'
 export * from './gravacao'
 export * from './logSeguro'
 export * from './maquina'
+export * from './notch'
 export * from './skill'
 export * from './visibilidade'

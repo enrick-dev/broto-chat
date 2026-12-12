@@ -9,3 +9,7 @@ coverage/
 .broto/
 apps/web/dist-demo/
 build/
+
+# ajudante do notch (Swift)
+.build/
+.swiftpm/
