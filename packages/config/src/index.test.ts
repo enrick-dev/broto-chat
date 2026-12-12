@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { config, enderecoLocal } from './index'
+import { conexoesStdio, config, enderecoLocal, soEsteComputador } from './index'
 
 test('usa os padrões quando nada é informado', () => {
   const c = config({})
@@ -55,5 +55,41 @@ describe('enderecoLocal', () => {
       'http://172.32.0.1',
     ])
       expect(enderecoLocal(u)).toBe(false)
+  })
+})
+
+describe('conexões por comando local (#691)', () => {
+  const com = (env: Record<string, string>) => conexoesStdio(config(env))
+
+  test('servidor exposto, sem opção: desligadas', () => {
+    expect(com({})).toBe(false)
+    expect(com({ HOST: '0.0.0.0', PUBLIC_URL: 'http://localhost:3000' })).toBe(false)
+    expect(com({ HOST: '192.168.0.10', PUBLIC_URL: 'http://192.168.0.10:3000' })).toBe(false)
+  })
+
+  test('loopback com endereço público de fora (túnel): desligadas', () => {
+    expect(com({ HOST: '127.0.0.1', PUBLIC_URL: 'https://mac.exemplo.ts.net' })).toBe(false)
+    expect(com({ HOST: '127.0.0.1', PUBLIC_URL: 'http://192.168.0.10:3000' })).toBe(false)
+  })
+
+  test('app de computador (loopback e endereço local): ligadas', () => {
+    expect(com({ HOST: '127.0.0.1', PUBLIC_URL: 'http://127.0.0.1:4310' })).toBe(true)
+    expect(com({ HOST: 'localhost', PUBLIC_URL: 'http://localhost:3000' })).toBe(true)
+    expect(com({ HOST: '::1', PUBLIC_URL: 'http://[::1]:3000' })).toBe(true)
+  })
+
+  test('a opção explícita vale nos dois sentidos', () => {
+    expect(com({ CONEXOES_STDIO: 'ligado' })).toBe(true)
+    expect(com({ CONEXOES_STDIO: 'desligado', HOST: '127.0.0.1' })).toBe(false)
+    expect(() => config({ CONEXOES_STDIO: 'sim' })).toThrow(/CONEXOES_STDIO/)
+  })
+
+  test('loopback é só este computador', () => {
+    expect(soEsteComputador('127.0.0.1')).toBe(true)
+    expect(soEsteComputador('127.1.2.3')).toBe(true)
+    expect(soEsteComputador('[::1]')).toBe(true)
+    expect(soEsteComputador('127.0.0.1.exemplo.com')).toBe(false)
+    expect(soEsteComputador('10.0.0.1')).toBe(false)
+    expect(soEsteComputador('0.0.0.0')).toBe(false)
   })
 })

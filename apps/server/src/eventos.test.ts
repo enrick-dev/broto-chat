@@ -274,17 +274,25 @@ describe('avisoVisivel', () => {
     decide: () => false,
   }
   const participa = (id: string) => (id === 'c-minha' ? true : id === 'c-apagada' ? null : false)
+  const semExecucao = () => null
   const msg = (conversaId: string) =>
     ({ tipo: 'mensagem', conversaId, mensagem: { conversaId } }) as unknown as Aviso
   const com = (tipo: string, chave: string, x: object) => ({ tipo, [chave]: x }) as unknown as Aviso
 
   test('mensagem e conversa só para quem participa', () => {
-    expect(avisoVisivel(msg('c-minha'), restrita, participa)).not.toBeNull()
-    expect(avisoVisivel(msg('c-outra'), restrita, participa)).toBeNull()
+    expect(avisoVisivel(msg('c-minha'), restrita, participa, semExecucao)).not.toBeNull()
+    expect(avisoVisivel(msg('c-outra'), restrita, participa, semExecucao)).toBeNull()
     expect(
-      avisoVisivel(com('conversa', 'conversa', { id: 'c-outra', nome: 'x' }), restrita, participa),
+      avisoVisivel(
+        com('conversa', 'conversa', { id: 'c-outra', nome: 'x' }),
+        restrita,
+        participa,
+        semExecucao,
+      ),
     ).toBeNull()
-    expect(avisoVisivel(com('conversa', 'conversa', { id: 'c-minha' }), restrita, participa)).not.toBeNull()
+    expect(
+      avisoVisivel(com('conversa', 'conversa', { id: 'c-minha' }), restrita, participa, semExecucao),
+    ).not.toBeNull()
   })
 
   test('canal apagado vai a todos, sem nome nem descrição', () => {
@@ -293,22 +301,27 @@ describe('avisoVisivel', () => {
       removida: true,
       conversa: { id: 'c-apagada', nome: 'segredo', descricao: 'd' },
     }
-    const r = avisoVisivel(a as unknown as Aviso, restrita, participa) as Json
+    const r = avisoVisivel(a as unknown as Aviso, restrita, participa, semExecucao) as Json
     expect(r.conversa.id).toBe('c-apagada')
     expect(JSON.stringify(r)).not.toContain('segredo')
     // removida de uma conversa que ainda existe e a pessoa não participa: nada
     expect(
-      avisoVisivel({ ...a, conversa: { id: 'c-outra' } } as unknown as Aviso, restrita, participa),
+      avisoVisivel(
+        { ...a, conversa: { id: 'c-outra' } } as unknown as Aviso,
+        restrita,
+        participa,
+        semExecucao,
+      ),
     ).toBeNull()
   })
 
   test('escopo da conversa só para quem participa', () => {
     const esc = (conversaId: string) => ({ tipo: 'escopo', conversaId, agenteId: 'ag-meu' }) as Aviso
-    expect(avisoVisivel(esc('c-minha'), restrita, participa)).not.toBeNull()
-    expect(avisoVisivel(esc('c-outra'), restrita, participa)).toBeNull()
-    expect(avisoVisivel(esc('c-apagada'), restrita, participa)).toBeNull()
+    expect(avisoVisivel(esc('c-minha'), restrita, participa, semExecucao)).not.toBeNull()
+    expect(avisoVisivel(esc('c-outra'), restrita, participa, semExecucao)).toBeNull()
+    expect(avisoVisivel(esc('c-apagada'), restrita, participa, semExecucao)).toBeNull()
     const deOutroAgente = { tipo: 'escopo', conversaId: 'c-minha', agenteId: 'ag-outro' } as Aviso
-    expect(avisoVisivel(deOutroAgente, restrita, participa)).toBeNull()
+    expect(avisoVisivel(deOutroAgente, restrita, participa, semExecucao)).toBeNull()
   })
 
   test('o resto segue o escopo de agentes, como as rotas', () => {
@@ -331,7 +344,7 @@ describe('avisoVisivel', () => {
       [{ tipo: 'membros' }, true],
     ]
     for (const [a, ok] of casos)
-      expect([a.tipo, avisoVisivel(a, restrita, participa) !== null]).toEqual([a.tipo, ok])
+      expect([a.tipo, avisoVisivel(a, restrita, participa, semExecucao) !== null]).toEqual([a.tipo, ok])
   })
 
   test('execução e pedido de conversa alheia saem reservados; quem decide vê o pedido (#662)', () => {
@@ -347,7 +360,7 @@ describe('avisoVisivel', () => {
       erro: 'X-SEGREDO',
       estado: 'rodando',
     }
-    const r = avisoVisivel(com('execucao', 'execucao', ex), restrita, participa) as Json
+    const r = avisoVisivel(com('execucao', 'execucao', ex), restrita, participa, semExecucao) as Json
     expect(r.execucao).toMatchObject({ id: 'e1', agenteId: 'ag-meu', estado: 'rodando', reservada: true })
     expect(JSON.stringify(r)).not.toContain('SEGREDO')
     expect(JSON.stringify(r)).not.toContain('c-outra')
@@ -355,12 +368,14 @@ describe('avisoVisivel', () => {
       com('execucao', 'execucao', { ...ex, conversaId: 'c-minha' }),
       restrita,
       participa,
+      semExecucao,
     ) as Json
     expect(minha.execucao.pedido).toBe('X-SEGREDO')
     const semConversa = avisoVisivel(
       com('execucao', 'execucao', { ...ex, conversaId: null }),
       restrita,
       participa,
+      semExecucao,
     ) as Json
     expect(semConversa.execucao.reservada).toBeUndefined()
 
@@ -376,22 +391,30 @@ describe('avisoVisivel', () => {
       motivo: 'X-SEGREDO',
       estado: 'pendente',
     }
-    const ra = avisoVisivel(com('aprovacao', 'aprovacao', ap), restrita, participa) as Json
+    const ra = avisoVisivel(com('aprovacao', 'aprovacao', ap), restrita, participa, semExecucao) as Json
     expect(ra.aprovacao).toMatchObject({ id: 'a1', agenteId: 'ag-meu', estado: 'pendente', reservada: true })
     expect(JSON.stringify(ra)).not.toContain('SEGREDO')
     const decide: VisaoDoAviso = { ...restrita, decide: (id) => id === 'ag-outro' || id === 'ag-meu' }
     expect(
-      (avisoVisivel(com('aprovacao', 'aprovacao', ap), decide, participa) as Json).aprovacao.resumo,
+      (avisoVisivel(com('aprovacao', 'aprovacao', ap), decide, participa, semExecucao) as Json).aprovacao
+        .resumo,
     ).toBe('X-SEGREDO')
     // quem decide recebe o pedido mesmo de agente fora do escopo dele
     expect(
-      avisoVisivel(com('aprovacao', 'aprovacao', { ...ap, agenteId: 'ag-outro' }), decide, participa),
+      avisoVisivel(
+        com('aprovacao', 'aprovacao', { ...ap, agenteId: 'ag-outro' }),
+        decide,
+        participa,
+        semExecucao,
+      ),
     ).not.toBeNull()
   })
 
   test('escopo tudo vê os agentes, mas não as conversas dos outros', () => {
     const tudo: VisaoDoAviso = { ...restrita, tudo: true, ve: () => true, auditoria: true }
-    expect(avisoVisivel(com('memoria', 'memoria', { agenteId: 'ag-outro' }), tudo, participa)).not.toBeNull()
-    expect(avisoVisivel(msg('c-outra'), tudo, participa)).toBeNull()
+    expect(
+      avisoVisivel(com('memoria', 'memoria', { agenteId: 'ag-outro' }), tudo, participa, semExecucao),
+    ).not.toBeNull()
+    expect(avisoVisivel(msg('c-outra'), tudo, participa, semExecucao)).toBeNull()
   })
 })

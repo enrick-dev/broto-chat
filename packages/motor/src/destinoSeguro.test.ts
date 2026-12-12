@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { buscaSegura, conferirDestino, enderecoPrivado, type Resolver } from './destinoSeguro'
+import {
+  buscaSegura,
+  conferirDestino,
+  enderecoPrivado,
+  fetchFixado,
+  pedidoFixado,
+  type Resolver,
+} from './destinoSeguro'
 import { type Contexto, FERRAMENTAS } from './ferramentas'
 
 const dns =
@@ -228,6 +235,70 @@ describe('buscaSegura', () => {
       ),
     ).rejects.toThrow('site fora da lista')
     expect(vistos).toEqual(['http://publico.exemplo/a', 'http://outro.exemplo/b'])
+  })
+})
+
+describe('IP fixado contra DNS rebinding', () => {
+  test('http: a URL leva o IP conferido e o Host leva o nome', () => {
+    const p = pedidoFixado('http://publico.exemplo:8080/a?b=1', { headers: { 'x-a': '1' } }, '93.184.216.34')
+    expect(p.url).toBe('http://93.184.216.34:8080/a?b=1')
+    const h = new Headers(p.init.headers)
+    expect(h.get('host')).toBe('publico.exemplo:8080')
+    expect(h.get('x-a')).toBe('1')
+    expect((p.init as { tls?: unknown }).tls).toBeUndefined()
+  })
+
+  test('https: certificado conferido contra o nome; IPv6 entre colchetes', () => {
+    const p = pedidoFixado('https://publico.exemplo/x', {}, '2606:2800:220:1::1')
+    expect(p.url).toBe('https://[2606:2800:220:1::1]/x')
+    expect((p.init as { tls?: { servername: string } }).tls?.servername).toBe('publico.exemplo')
+    expect(new Headers(p.init.headers).get('host')).toBe('publico.exemplo')
+  })
+
+  test('sem IP (exceção) ou com IP na URL o pedido segue como veio', () => {
+    const init = { method: 'POST' }
+    expect(pedidoFixado('http://localhost:11434/', init)).toEqual({ url: 'http://localhost:11434/', init })
+    expect(pedidoFixado('http://93.184.216.34/', init, '93.184.216.34')).toEqual({
+      url: 'http://93.184.216.34/',
+      init,
+    })
+  })
+
+  test('buscaSegura entrega ao fetch os IPs da conferência de cada salto', async () => {
+    const vistos: string[][] = []
+    const mapa: Record<string, string[]> = {
+      'publico.exemplo': ['93.184.216.34'],
+      'outro.exemplo': ['93.184.216.35', '2606:2800:220:1::35'],
+    }
+    await buscaSegura(
+      'http://publico.exemplo/a',
+      {},
+      {
+        resolver: async (h) => mapa[h] ?? [],
+        fetch: async (u, _i, ips) => {
+          vistos.push(ips)
+          return u.includes('publico')
+            ? new Response(null, { status: 302, headers: { location: 'http://outro.exemplo/b' } })
+            : new Response('ok')
+        },
+      },
+    )
+    expect(vistos).toEqual([['93.184.216.34'], ['93.184.216.35', '2606:2800:220:1::35']])
+  })
+
+  test('fetchFixado conecta no IP dado sem resolver o nome de novo', async () => {
+    const servidor = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: (q) => new Response(`host=${q.headers.get('host')}`),
+    })
+    try {
+      // .invalid nunca resolve: se o fetch consultasse o DNS, falharia
+      const r = await fetchFixado(`http://nome.invalid:${servidor.port}/x`, {}, ['127.0.0.1'])
+      expect(await r.text()).toBe(`host=nome.invalid:${servidor.port}`)
+    } finally {
+      servidor.stop(true)
+    }
   })
 })
 

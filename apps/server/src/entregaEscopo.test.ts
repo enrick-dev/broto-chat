@@ -103,6 +103,7 @@ describe('entregas e parar execução respeitam escopo e conversa (#675)', () =>
     const listasBia = JSON.stringify([
       (await bia('GET', `/api/w/${ws}/entregas`)).dados,
       (await bia('GET', `/api/w/${ws}/inicio`)).dados.entregas,
+      (await bia('GET', `/api/w/${ws}/caixa`)).dados,
     ])
     expect(listasBia).not.toContain('RELATORIO-DA-ANA')
     expect(listasBia).toContain('ENTREGA-DE-ROTINA')
@@ -126,6 +127,20 @@ describe('entregas e parar execução respeitam escopo e conversa (#675)', () =>
     const doc = entrega(ws, agenteId, e.id, 'DA-BIA')
     expect((await ana('GET', `/api/w/${ws}/entregas/${doc.id}/arquivo`)).status).toBe(200)
     expect((await bia('GET', `/api/w/${ws}/entregas/${doc.id}/arquivo`)).status).toBe(200)
+  })
+
+  test('execução apagada: a entrega fica só para quem decide os pedidos', async () => {
+    // entrega não tem chave estrangeira para a execução; sem ela, não dá para saber a conversa
+    const doc = entrega(ws, agenteId, 'execucao-que-sumiu', 'SEM-EXECUCAO')
+    expect((await bia('GET', `/api/w/${ws}/entregas/${doc.id}/arquivo`)).status).toBe(404)
+    expect((await bia('POST', `/api/w/${ws}/entregas/${doc.id}/fixar`, { fixada: true })).status).toBe(404)
+    const listasBia = JSON.stringify([
+      (await bia('GET', `/api/w/${ws}/entregas`)).dados,
+      (await bia('GET', `/api/w/${ws}/caixa`)).dados,
+    ])
+    expect(listasBia).not.toContain('SEM-EXECUCAO')
+    // a Ana é dona do agente e decide os pedidos dele
+    expect((await ana('GET', `/api/w/${ws}/entregas/${doc.id}/arquivo`)).status).toBe(200)
   })
 
   test('parar execução da DM alheia dá 404; quem participa para', async () => {
@@ -165,8 +180,22 @@ describe('entregaVisivel e o aviso de entrega no /eventos (#675)', () => {
     decide: () => false,
   }
   const participa = (id: string) => id === 'conv-minha'
-  const conversaDe = (id: string) => ({ 'ex-minha': 'conv-minha', 'ex-alheia': 'conv-alheia' })[id] ?? null
+  const execucoes: Record<string, string | null> = {
+    'ex-minha': 'conv-minha',
+    'ex-alheia': 'conv-alheia',
+    'ex-rotina': null,
+  }
+  // undefined: a execução foi apagada
+  const conversaDe = (id: string) => (id in execucoes ? execucoes[id] : undefined)
   const ent = (agenteId: string, execucaoId: string | null) => ({ agenteId, execucaoId })
+
+  test('execução apagada: só quem decide', () => {
+    expect(entregaVisivel(ent('ag-meu', 'ex-apagada'), v, participa, conversaDe)).toBe(false)
+    expect(
+      entregaVisivel(ent('ag-meu', 'ex-apagada'), { ...v, decide: () => true }, participa, conversaDe),
+    ).toBe(true)
+    expect(entregaVisivel(ent('ag-meu', 'ex-rotina'), v, participa, conversaDe)).toBe(true)
+  })
 
   test('regra', () => {
     expect(entregaVisivel(ent('ag-meu', 'ex-minha'), v, participa, conversaDe)).toBe(true)
