@@ -144,17 +144,24 @@ function abreInicio(erro = '') {
   })
 }
 
-function abreJanela() {
+/**
+ * Abre a janela do app. Vindo da tela de início, nasce no mesmo lugar e tamanho
+ * dela e a de início só some depois que a nova aparece: sem piscar nem "reabrir".
+ */
+function abreJanela(daInicio?: BrowserWindow | null) {
   if (!config().modo) return abreInicio()
   if (janela) {
     if (janela.isMinimized()) janela.restore()
     janela.show()
     janela.focus()
+    if (daInicio && !daInicio.isDestroyed()) daInicio.destroy()
     return
   }
+  const herdada =
+    daInicio && !daInicio.isDestroyed() ? { ...daInicio.getBounds() } : null
+  const larga = herdada ? { ...herdada, x: herdada.x, y: herdada.y } : { width: 1320, height: 860 }
   janela = new BrowserWindow({
-    width: 1320,
-    height: 860,
+    ...larga,
     minWidth: 760,
     minHeight: 520,
     title: NOME,
@@ -170,7 +177,11 @@ function abreJanela() {
       spellcheck: true,
     },
   })
-  janela.once('ready-to-show', () => janela?.show())
+  janela.once('ready-to-show', () => {
+    if (daInicio && !daInicio.isDestroyed() && daInicio.isMaximized()) janela?.maximize()
+    janela?.show()
+    if (daInicio && !daInicio.isDestroyed()) daInicio.destroy()
+  })
   if (origem()) janela.loadURL(origem())
   else janela.loadFile(join(recursos, 'inicio', 'carregando.html'))
   janela.webContents.setWindowOpenHandler(({ url }) => {
@@ -452,8 +463,7 @@ ipcMain.handle('broto:inicio:local', async () => {
     progresso('servidor')
     await liga()
     progresso('pronto')
-    abreJanela()
-    inicio?.destroy()
+    abreJanela(inicio)
     return { ok: true }
   } catch (e) {
     salva({ modo: null })
@@ -473,8 +483,7 @@ async function entraEm(modo: 'servidor' | 'nuvem', bruto: string) {
     }
   salva({ modo, endereco: e })
   await liga().catch(() => {})
-  abreJanela()
-  inicio?.destroy()
+  abreJanela(inicio)
   return { ok: true }
 }
 
