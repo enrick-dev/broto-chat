@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useEstado } from '../store'
 import { aprovo, cuidaDe } from '../telas/equipe/comum'
 import { BotaoAprovar, type ComoAprovou } from './BotaoAprovar'
-import { Broto, COR_HEX, reage } from './Broto'
+import { acorda, Broto, COR_HEX, reage } from './Broto'
 import { hora, iniciais } from './base'
 import { CartaoAprovacao, lembraPendente } from './CartaoAprovacao'
 import { CartaoDelegacao } from './Delegacao'
@@ -535,6 +535,9 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
 }
 
 /** O campo de mensagem: uma pílula com + à esquerda e enviar (ou parar) à direita. */
+/** O Broto leva uns 600 ms para sair do sono (o `morph` do estado dormindo no broto-pet). */
+const ABRE_OLHOS_MS = 600
+
 export function CampoMensagem({
   para,
   envia,
@@ -562,11 +565,16 @@ export function CampoMensagem({
   // o Broto do agente acompanha o campo (#420); o texto só é lido aqui, nada vai para log
   const agenteId = agente?.id
   const expressao = agente?.expressao
+  const dormindo = useRef(false)
+  dormindo.current = agente?.estado === 'dormindo'
   const digitacao = useMemo(
     () =>
       criarDigitacao({
         reage: (r) => {
-          if (agenteId) reage(agenteId, r)
+          if (!agenteId) return
+          // dormindo: a 1ª tecla abre os olhos e o acompanhar vem depois que eles abrem (#554)
+          if (dormindo.current && acorda(agenteId)) setTimeout(() => reage(agenteId, r), ABRE_OLHOS_MS)
+          else reage(agenteId, r)
         },
       }),
     [agenteId],
@@ -614,11 +622,12 @@ export function CampoMensagem({
     if (!t || enviando) return
     setEnviando(true)
     setErro('')
+    // o gesto do envio sai antes da resposta e vence os eventos do servidor dele (#554)
+    digitacao.para()
+    if (agenteId) reage(agenteId, reacaoDoEnvio(t, expressao), { daPessoa: true })
     try {
       await envia(t)
       setTexto('')
-      digitacao.para()
-      if (agenteId) reage(agenteId, reacaoDoEnvio(t, expressao))
     } catch (e) {
       setErro((e as Error).message)
     } finally {
