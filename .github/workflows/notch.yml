@@ -16,6 +16,9 @@ on:
       - packages/tipos/src/notch.ts
       - .github/workflows/notch.yml
 
+permissions:
+  contents: read
+
 concurrency:
   group: notch-${{ github.ref }}
   cancel-in-progress: true
