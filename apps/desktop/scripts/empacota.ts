@@ -78,7 +78,12 @@ if (process.argv.includes('--servidor')) {
 }
 
 rmSync(join(build, 'app'), { recursive: true, force: true })
-rmSync(join(build, 'pacote'), { recursive: true, force: true })
+// só a pasta deste sistema e arquitetura: o lançamento empacota arm64 e x64 em seguida, e o
+// notarizaMac.ts precisa dos dois apps depois (ADR 0043)
+rmSync(join(build, 'pacote', `${pkg.productName}-${SO[plataforma]}-${arch}`), {
+  recursive: true,
+  force: true,
+})
 mkdirSync(join(build, 'app', 'dist'), { recursive: true })
 
 passo('interface')

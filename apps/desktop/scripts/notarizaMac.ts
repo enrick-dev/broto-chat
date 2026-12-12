@@ -26,19 +26,30 @@ export interface AppDoMac {
   zip: string
 }
 
-/** Os apps de Mac do build e o zip de cada um, com o mesmo nome que o empacota.ts usa. */
+/** As arquiteturas que o lançamento publica para o Mac: todas têm que ser notarizadas. */
+export const ARCHS_MAC = ['arm64', 'x64'] as const
+
+/**
+ * Os apps de Mac do build e o zip de cada um, com o mesmo nome que o empacota.ts usa. Falha se
+ * faltar o app ou o zip de alguma arquitetura, ou se houver um zip de Mac sem o app dele: um zip
+ * assinado e não notarizado nunca pode ir para o lançamento.
+ */
 export function appsDoMac(build: string, versao: string): AppDoMac[] {
-  const pacote = join(build, 'pacote')
-  if (!existsSync(pacote)) return []
-  return readdirSync(pacote)
-    .map((pasta) => /^broto\.chat-darwin-(arm64|x64)$/.exec(pasta))
-    .filter((m): m is RegExpExecArray => m !== null)
-    .map((m) => ({
-      arch: m[1] as string,
-      app: join(pacote, m[0], 'broto.chat.app'),
-      zip: join(build, `broto.chat-${versao}-mac-${m[1]}.zip`),
-    }))
-    .sort((a, b) => a.arch.localeCompare(b.arch))
+  const apps = ARCHS_MAC.map((arch) => ({
+    arch,
+    app: join(build, 'pacote', `broto.chat-darwin-${arch}`, 'broto.chat.app'),
+    zip: join(build, `broto.chat-${versao}-mac-${arch}.zip`),
+  }))
+  const faltam = apps.filter((a) => !existsSync(a.app) || !existsSync(a.zip)).map((a) => a.arch)
+  if (faltam.length > 0)
+    throw new Error(`falta o app ou o zip de Mac ${faltam.join(' e ')}: rode o empacota.ts das duas`)
+  const esperados = new Set(apps.map((a) => a.zip))
+  const sobrando = (existsSync(build) ? readdirSync(build) : [])
+    .filter((nome) => /^broto\.chat-.*-mac-.*\.zip$/.test(nome))
+    .map((nome) => join(build, nome))
+    .filter((zip) => !esperados.has(zip))
+  if (sobrando.length > 0) throw new Error(`zip de Mac sem app para notarizar: ${sobrando.join(', ')}`)
+  return apps
 }
 
 /** Lê a resposta do `notarytool submit --output-format json`. */
@@ -56,10 +67,8 @@ export function resultadoDaNotarizacao(json: string): { id: string; aceito: bool
 
 async function notariza({ arch, app, zip }: AppDoMac, chave: string[]) {
   console.log(`\n· ${arch}: enviando para a notarização da Apple`)
-  if (!existsSync(app)) throw new Error(`falta o app ${app}`)
   if (!existsSync(join(app, 'Contents', 'Resources', AJUDANTE_NOTCH)))
     throw new Error(`o app ${arch} saiu sem o ajudante do notch`)
-  if (!existsSync(zip)) throw new Error(`falta o zip ${zip}`)
 
   const saida = await $`xcrun notarytool submit ${zip} ${chave} --wait --timeout 1h --output-format json`
     .nothrow()
@@ -90,6 +99,5 @@ if (import.meta.main) {
   const raiz = join(import.meta.dir, '..')
   const versao = (await Bun.file(join(raiz, 'package.json')).json()).version as string
   const apps = appsDoMac(join(raiz, 'build'), versao)
-  if (apps.length === 0) throw new Error('nenhum app de Mac em build/pacote: rode o empacota.ts antes')
   for (const a of apps) await notariza(a, chave)
 }

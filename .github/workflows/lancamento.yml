@@ -142,6 +142,10 @@ jobs:
         env:
           ATIVA: ${{ steps.apple.outputs.ativa }}
         run: |
+          # arm64 e x64: o empacota.ts não pode ter apagado o primeiro ao gerar o segundo
+          test -d broto.chat-darwin-arm64/broto.chat.app
+          test -d broto.chat-darwin-x64/broto.chat.app
+          test "$(ls -d broto.chat-darwin-*/broto.chat.app | wc -l | tr -d ' ')" = 2
           for app in broto.chat-darwin-*/broto.chat.app; do
             notch="$app/Contents/Resources/broto-notch"
             lipo -archs "$notch" | grep -q 'x86_64 arm64'

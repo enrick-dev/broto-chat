@@ -128,8 +128,14 @@ contexto.
 O código já está pronto e desligado: sem os segredos, o job `mac` segue ad-hoc como hoje. Para
 ligar, depois da conta:
 
-1. No GitHub, criar o ambiente `lancamento-mac` (só tags `v*`, aprovação do Enrick) com os cinco
-   segredos da tabela e a variável `MAC_TEAM_ID`.
+1. No GitHub, criar o ambiente `lancamento-mac` com os cinco segredos da tabela e a variável
+   `MAC_TEAM_ID`. Três regras seguram a segurança:
+   - os segredos existem só no ambiente, nunca como segredos do repositório (lá, qualquer branch
+     com o workflow alterado os leria);
+   - o ambiente aceita só tags `v*` e tem o Enrick como revisor obrigatório (um
+     `workflow_dispatch` disparado numa tag também entra nele);
+   - um ruleset para as tags `v*` limita quem pode criá-las.
+   No teste de fumaça seguinte, a página do job `mac` não pode mostrar ambiente nenhum.
 2. Pôr o mesmo Team ID em `TEAM_ID_BROTO` (`apps/desktop/src/assinaturaApp.ts`) e lançar uma
    versão ainda ad-hoc com ele: é ela que aceita a primeira versão com Developer ID.
 3. Lançar a versão seguinte: o job importa o certificado, assina com

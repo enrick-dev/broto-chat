@@ -37,8 +37,16 @@ export async function teamIdDe(app: string, exec: Executor = executa): Promise<s
   return id && id !== 'not set' && /^[A-Z0-9]{10}$/.test(id) ? id : null
 }
 
+/**
+ * Cadeia da Apple, certificado intermediário de Developer ID (1.2.840.113635.100.6.2.6), folha
+ * "Developer ID Application" (1.2.840.113635.100.6.1.13) e o nosso Team ID. Outro certificado do
+ * mesmo time (de desenvolvimento, por exemplo) não passa.
+ */
 export const requisitoDoTime = (teamId: string) =>
-  `=anchor apple generic and certificate leaf[subject.OU] = "${teamId}"`
+  '=anchor apple generic' +
+  ' and certificate 1[field.1.2.840.113635.100.6.2.6] exists' +
+  ' and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' +
+  ` and certificate leaf[subject.OU] = "${teamId}"`
 
 export class AssinaturaRecusada extends Error {}
 
