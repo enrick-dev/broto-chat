@@ -1059,6 +1059,20 @@ export class Banco {
     this.sql.run(`VACUUM INTO '${destino.replaceAll("'", "''")}'`)
   }
 
+  /** A pessoa já viu as notas desta versão? */
+  notaVista(pessoaId: Id, versao: string): boolean {
+    return !!this.um('SELECT 1 AS x FROM notas_vistas WHERE pessoa_id = ? AND versao = ?', pessoaId, versao)
+  }
+
+  marcaNotaVista(pessoaId: Id, versao: string, em = Date.now()) {
+    this.roda(
+      'INSERT INTO notas_vistas (pessoa_id, versao, visto_em) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+      pessoaId,
+      versao,
+      em,
+    )
+  }
+
   /** Quantas execuções estão trabalhando agora, em todos os workspaces. */
   trabalhando(): number {
     return n(this.um("SELECT count(*) AS n FROM execucoes WHERE estado IN ('rodando', 'na_fila')")?.n)

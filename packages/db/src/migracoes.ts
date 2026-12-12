@@ -652,4 +652,13 @@ export const MIGRACOES: string[] = [
     PRIMARY KEY (workspace_id, pessoa_id, dispositivo)
   );
   `,
+  // notas de versão vistas por pessoa (#480)
+  `
+  CREATE TABLE notas_vistas (
+    pessoa_id TEXT NOT NULL REFERENCES pessoas(id) ON DELETE CASCADE,
+    versao TEXT NOT NULL,
+    visto_em INTEGER NOT NULL,
+    PRIMARY KEY (pessoa_id, versao)
+  );
+  `,
 ]
