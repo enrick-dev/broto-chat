@@ -97,6 +97,46 @@ final class GeometriaTests: XCTestCase {
     XCTAssertEqual(posicao(em: t).notch?.width, Medidas.larguraNotchPadrao)
   }
 
+  func testVaoDeLarguraZeroNaoViraATelaInteira() {
+    // as duas áreas auxiliares somam a tela inteira: vão de 0 pt
+    let t = DadosTela(
+      id: nil, quadro: macComNotch.quadro, visivel: macComNotch.visivel, topoSeguro: 32,
+      auxEsquerda: CGRect(x: 0, y: 950, width: 756, height: 32),
+      auxDireita: CGRect(x: 756, y: 950, width: 756, height: 32))
+    XCTAssertNil(t.vaoMedido)
+    let p = posicao(em: t)
+    XCTAssertEqual(p.notch?.width, Medidas.larguraNotchPadrao)
+    XCTAssertEqual(p.ilha.width, Medidas.larguraNotchPadrao + 2 * Medidas.abaRecolhida)
+    XCTAssertEqual(p.painel.width, Medidas.larguraAberta)
+  }
+
+  func testNotchPertoDaBordaNaoPoePainelParaFora() {
+    // notch medido encostado na esquerda: o painel de 600 pt não pode começar antes da tela
+    let t = DadosTela(
+      id: nil, quadro: CGRect(x: 0, y: 0, width: 1000, height: 600),
+      visivel: CGRect(x: 0, y: 0, width: 1000, height: 570), topoSeguro: 30,
+      auxEsquerda: CGRect(x: 0, y: 570, width: 50, height: 30),
+      auxDireita: CGRect(x: 250, y: 570, width: 750, height: 30))
+    let p = posicao(em: t)
+    XCTAssertEqual(p.notch, CGRect(x: 50, y: 570, width: 200, height: 30))
+    XCTAssertTrue(t.quadro.contains(p.painel))
+    XCTAssertTrue(t.quadro.contains(p.ilha))
+    XCTAssertEqual(p.painel.minX, 0)
+    XCTAssertTrue(p.painel.contains(p.notch!))
+  }
+
+  func testTelaEstreitaComNotchNaoPoePainelNemIlhaParaFora() {
+    let t = DadosTela(
+      id: nil, quadro: CGRect(x: 0, y: 0, width: 300, height: 140),
+      visivel: CGRect(x: 0, y: 0, width: 300, height: 110), topoSeguro: 30, auxEsquerda: nil,
+      auxDireita: nil)
+    let p = posicao(em: t)
+    XCTAssertTrue(t.quadro.contains(p.painel))
+    XCTAssertTrue(t.quadro.contains(p.ilha))
+    XCTAssertEqual(p.painel.width, 300)
+    XCTAssertEqual(p.painel.height, 140)
+  }
+
   func testPainelAbertoNaMedidaDaSpec() {
     let p = posicao(em: macComNotch)
     XCTAssertEqual(p.painel.size, CGSize(width: 600, height: 160))
