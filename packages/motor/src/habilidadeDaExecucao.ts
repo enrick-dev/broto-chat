@@ -3,6 +3,8 @@
  * segue os passos em vez de pensar de novo. Usa o mesmo formato e o mesmo filtro de segredos da
  * gravação: argumentos nunca entram, só o nome da ferramenta e o título do passo, filtrado. Passo
  * de risco alto, que pediu aprovação, do cofre ou de comando vira sensível e pede cartão ao rodar.
+ * Título de passo que repete texto digitado perde o texto; e-mail vira marcador; todo título fica
+ * numa linha e cortado, porque a instrução é seguida pelo agente na próxima rodada.
  * Função pura: quem grava (servidor, como habilidade `proposta`) é o banco.
  */
 import { type Execucao, filtraPassos, OCULTO, type PassoGravado, type Risco } from '@broto/tipos'
@@ -35,6 +37,39 @@ const FORA = new Set([
 const GRUPOS_SENSIVEIS = new Set(['cofre', 'comandos'])
 const NOMES_SENSIVEIS = /^(cofre_|rodar_comando$)/
 export const MAX_PASSOS_HABILIDADE = 50
+/** Título de passo vai para a instrução que o agente segue: curto e numa linha só. */
+export const MAX_TITULO_PASSO = 80
+/** Argumentos de texto livre: o que a pessoa ou o agente digitou nunca vira título. */
+const ARGS_DE_TEXTO = ['texto', 'conteudo', 'corpo', 'mensagem', 'segredo', 'senha', 'valor']
+export const TITULO_SEM_TEXTO = 'Digitar um texto (o texto não é guardado)'
+const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu
+
+/** Troca todo endereço de e-mail por um marcador. */
+export function mascaraEmail(s: string): string {
+  return s.replace(EMAIL, '[e-mail]')
+}
+
+/** Uma linha só, sem caracteres de controle, sem e-mail, cortada no limite. */
+export function limpaTitulo(s: string, max = MAX_TITULO_PASSO): string {
+  const t = mascaraEmail(
+    s
+      .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  )
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t
+}
+
+/** Título que repete um argumento de texto livre (digitar, preencher) perde o texto. */
+function semTextoDigitado(titulo: string, args: Record<string, unknown>): string {
+  for (const k of ARGS_DE_TEXTO) {
+    const v = args[k]
+    if (typeof v !== 'string' || !v.trim()) continue
+    const amostra = v.trim().slice(0, 12)
+    if (titulo.includes(amostra)) return TITULO_SEM_TEXTO
+  }
+  return titulo
+}
 
 export class ErroHabilidade extends Error {}
 
@@ -67,16 +102,22 @@ export function habilidadeDaExecucao(
       // ferramenta que sumiu (app desligado): fica o nome, sem título nenhum
       let titulo = ''
       let risco: Risco = 'alto'
+      // segredo no título original marca o passo, mesmo que o texto saia do título
+      let segredo = false
       if (f) {
         try {
-          titulo = f.titulo(c.argumentos)
+          const original = f.titulo(c.argumentos)
+          segredo = Boolean(filtraPassos([{ tipo: 'digitar', alvo: c.nome, valor: original }])[0]?.sensivel)
+          titulo = limpaTitulo(semTextoDigitado(original, c.argumentos))
           risco = f.risco(c.argumentos)
         } catch {
+          titulo = ''
           risco = 'alto'
         }
       }
       const sensivel =
         !f ||
+        segredo ||
         risco === 'alto' ||
         aprovadas.has(c.id) ||
         GRUPOS_SENSIVEIS.has(f.grupo) ||
@@ -95,9 +136,11 @@ export function habilidadeDaExecucao(
     // passo sensível nunca leva o título (pode citar destino, valor ou conta)
     return { ...p, valor: sensivel ? OCULTO : p.valor, sensivel }
   })
-  const [titulo] = filtraPassos([{ tipo: 'digitar', alvo: 'titulo', valor: e.titulo || e.pedido }])
+  const [titulo] = filtraPassos([
+    { tipo: 'digitar', alvo: 'titulo', valor: limpaTitulo(e.titulo || e.pedido, 120) },
+  ])
   return {
-    titulo: (titulo?.valor ?? OCULTO).slice(0, 120) || 'Habilidade sem título',
+    titulo: limpaTitulo(titulo?.valor ?? OCULTO, 120) || 'Habilidade sem título',
     instrucao: instrucaoDaExecucao(passos),
     passos,
     origem: { execucaoId: e.id, tokensEntrada: e.tokensEntrada, tokensSaida: e.tokensSaida },
