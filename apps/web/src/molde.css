@@ -693,6 +693,127 @@ body {
 .linha-tempo.estreita {
   padding: 14px 12px;
 }
+
+/* não perder o lugar na Conversa (#670) */
+.lugar-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.lugar-area > .linha-tempo {
+  position: relative;
+}
+.linha-tempo:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: -2px;
+}
+.linha-novas {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.linha-novas::before,
+.linha-novas::after {
+  content: "";
+  height: 1px;
+  background: var(--acento);
+  flex: 1;
+}
+.linha-novas::before {
+  flex: 0 0 8px;
+}
+.linha-novas span {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--acento);
+  color: var(--sobre-acento);
+}
+.ir-fim {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 32px;
+  height: 32px;
+  max-width: 360px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--linha);
+  background: var(--superficie);
+  color: var(--texto);
+  font-size: 13px;
+  white-space: nowrap;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--moldura) 40%, transparent);
+  cursor: pointer;
+  transform: translateX(-50%);
+  animation: ir-fim-entra 150ms ease-out;
+}
+.ir-fim.pilula {
+  width: auto;
+  padding: 0 12px 0 8px;
+}
+.ir-fim:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+.ir-fim-conta {
+  flex: none;
+  padding: 0 8px;
+  border-radius: 999px;
+  line-height: 20px;
+  font-weight: 600;
+  background: var(--acento);
+  color: var(--sobre-acento);
+}
+.ir-fim-quem {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--texto-suave);
+}
+.ir-fim.marcada {
+  background: var(--acento);
+  border-color: var(--acento);
+  color: var(--sobre-acento);
+}
+.ir-fim.marcada .ir-fim-conta {
+  background: var(--sobre-acento);
+  color: var(--acento);
+}
+.ir-fim.marcada .ir-fim-quem {
+  color: var(--sobre-acento);
+}
+.ir-fim.fim-resposta {
+  height: 28px;
+  font-size: 12px;
+}
+.ir-fim.fim-resposta .ir-fim-conta {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-weight: 500;
+}
+@keyframes ir-fim-entra {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ir-fim {
+    animation: none;
+  }
+}
 .separador-data {
   display: flex;
   justify-content: center;
