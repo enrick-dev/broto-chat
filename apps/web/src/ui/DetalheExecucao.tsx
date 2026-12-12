@@ -1,10 +1,11 @@
-import type { Delegacao, Efeito, EventoEntrada, Execucao } from '@broto/tipos'
-import { useEffect, useState } from 'react'
+import type { Delegacao, Efeito, EventoEntrada, Execucao, Passo } from '@broto/tipos'
+import { useEffect, useId, useState } from 'react'
 import { api } from '../api'
 import { useEstado } from '../store'
 import { Etiqueta, hora, quando } from './base'
 import { Icone } from './Icone'
 import { Modal } from './Modal'
+import { DICA_RODAPE, etiquetasEmOrdem, ferramentasDoRodape, MAX_ETIQUETAS, textoDaBusca } from './tracoBusca'
 
 export interface DetalheDaExecucao {
   execucao: Execucao
@@ -47,6 +48,9 @@ export function DetalheExecucao({ id, fecha }: { id: string; fecha: () => void }
   }, [ws, id])
   const nome = (agenteId: string) => agentes.find((a) => a.id === agenteId)?.nome ?? 'outro agente'
   const e = d?.execucao
+  // o passo do kit (carregadas x sob demanda) vai para o rodapé, não para a lista (#654)
+  const passos = e?.passos.filter((p) => !p.kit) ?? []
+  const ferramentas = e ? ferramentasDoRodape(e.passos) : null
   return (
     <Modal
       titulo={e?.titulo || 'Execução'}
@@ -87,19 +91,23 @@ export function DetalheExecucao({ id, fecha }: { id: string; fecha: () => void }
 
           <section>
             <h3>O que fez</h3>
-            {e.passos.length ? (
+            {passos.length ? (
               <ol className="traco-lista">
-                {e.passos.map((p, i) => (
-                  <li key={`${p.em}-${i}`}>
-                    <Icone
-                      nome={p.estado === 'feito' ? 'feito' : p.estado === 'falhou' ? 'falhou' : 'relogio'}
-                      tamanho={14}
-                      className={p.estado === 'falhou' ? 'papel-texto-erro' : ''}
-                    />
-                    <span className="traco-texto">{p.texto}</span>
-                    <span className="discreto pequeno">{hora(p.em)}</span>
-                  </li>
-                ))}
+                {passos.map((p, i) =>
+                  p.busca && p.estado === 'feito' ? (
+                    <PassoBusca key={`${p.em}-${i}`} passo={p} busca={p.busca} />
+                  ) : (
+                    <li key={`${p.em}-${i}`}>
+                      <Icone
+                        nome={p.estado === 'feito' ? 'feito' : p.estado === 'falhou' ? 'falhou' : 'relogio'}
+                        tamanho={14}
+                        className={p.estado === 'falhou' ? 'papel-texto-erro' : ''}
+                      />
+                      <span className="traco-texto">{p.texto}</span>
+                      <span className="discreto pequeno">{hora(p.em)}</span>
+                    </li>
+                  ),
+                )}
               </ol>
             ) : (
               <p className="discreto">Respondeu sem usar ferramentas.</p>
@@ -145,6 +153,12 @@ export function DetalheExecucao({ id, fecha }: { id: string; fecha: () => void }
           <section className="traco-rodape">
             <span className="discreto pequeno">
               {(e.tokensEntrada + e.tokensSaida).toLocaleString('pt-BR')} tokens
+              {ferramentas && (
+                <>
+                  {' · '}
+                  <span title={DICA_RODAPE}>{ferramentas}</span>
+                </>
+              )}
               {e.tentativas
                 ? ` · ${e.tentativas} ${e.tentativas === 1 ? 'nova tentativa' : 'novas tentativas'}`
                 : ''}
@@ -154,5 +168,57 @@ export function DetalheExecucao({ id, fecha }: { id: string; fecha: () => void }
         </div>
       )}
     </Modal>
+  )
+}
+
+/**
+ * Passo da busca de ferramentas já feita (#647): o que procurou, o que liberou e as ferramentas
+ * em etiquetas (até 6, o resto num "+N" que abre a lista ali mesmo). Só nome e app.
+ */
+export function PassoBusca({ passo, busca }: { passo: Passo; busca: NonNullable<Passo['busca']> }) {
+  const [todas, setTodas] = useState(false)
+  const idLista = useId()
+  const { texto, resultado, vazio, variosApps } = textoDaBusca(busca)
+  const ordem = etiquetasEmOrdem(busca.liberadas)
+  const mostradas = todas ? ordem : ordem.slice(0, MAX_ETIQUETAS)
+  const resto = ordem.length - mostradas.length
+  return (
+    <li>
+      <Icone nome={vazio ? 'busca' : 'feito'} tamanho={14} className={vazio ? 'discreto' : ''} />
+      <div className="traco-busca">
+        <span className="traco-texto">
+          {texto} · <span className={vazio ? 'discreto' : ''}>{resultado}</span>
+        </span>
+        {!vazio && (
+          <ul className="traco-etiquetas" id={idLista} aria-label="Ferramentas liberadas">
+            {mostradas.map((f) => (
+              <li key={`${f.app}-${f.nome}`} className="traco-etiqueta">
+                <code>{f.nome}</code>
+                {variosApps && (
+                  <>
+                    {' '}
+                    <span>{f.app}</span>
+                  </>
+                )}
+              </li>
+            ))}
+            {resto > 0 && (
+              <li>
+                <button
+                  type="button"
+                  className="traco-mais"
+                  aria-controls={idLista}
+                  aria-label={`Mostrar mais ${resto} ${resto === 1 ? 'ferramenta' : 'ferramentas'}`}
+                  onClick={() => setTodas(true)}
+                >
+                  +{resto}
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
+      </div>
+      <span className="discreto pequeno">{hora(passo.em)}</span>
+    </li>
   )
 }
