@@ -549,13 +549,18 @@ async function estado(): Promise<EstadoComputador> {
       .map(({ token: _, ...m }) => ({ ...m, conectada: conectorLigado({ ...m, token: '' }) })),
     emUso: emUso(),
     ferramentas: ferramentasConhecidas(),
-    pastas: {
-      dados: c.modo === 'local' ? dados : null,
-      registros,
-      copias: pastaDasCopias(),
-      agentes: join(app.getPath('userData'), 'computador', 'agentes'),
-    },
+    pastas: pastasDoApp(c.modo === 'local'),
     atividade: atividadeRecente(),
+  }
+}
+
+// Pastas que a tela mostra e que o canal "abre" aceita: uma lista só, para não divergirem (#548).
+function pastasDoApp(local: boolean) {
+  return {
+    dados: local ? dados : null,
+    registros,
+    copias: pastaDasCopias(),
+    agentes: join(app.getPath('userData'), 'computador', 'agentes'),
   }
 }
 
@@ -694,9 +699,12 @@ trata('para-todas', () => {
 trata('troca-modo', trocaModo)
 trata('abre', (caminho: unknown) => {
   // só as pastas do próprio app, comparadas depois de resolver ../ e links (#548)
-  const permitidas = [dados, registros, pastaDasCopias(), join(app.getPath('userData'), 'computador')]
+  const permitidas = Object.values(pastasDoApp(config().modo === 'local')).filter((p): p is string =>
+    Boolean(p),
+  )
   const pasta = pastaPermitida(caminho, permitidas)
   if (pasta) return shell.openPath(pasta)
+  console.warn('[abre] caminho recusado: fora das pastas do app')
 })
 
 // ---- ciclo de vida
