@@ -201,7 +201,7 @@ export function Bolha({
   const nome = nomeDoAutor(m, painel.agentes, painel.membros)
   const primeiro = conta?.pessoa?.nome.split(' ')[0]?.toLowerCase()
   const mostraAutor = canal && !minha && !agrupada
-  const corNome = agente ? COR_HEX[agente.cor] : undefined
+  const corNome = agente && agente.cor in COR_HEX ? `var(--nome-${agente.cor})` : undefined
 
   const passos = m.partes.filter((p) => p.tipo === 'passos')
   const dentro: ReactNode[] = []
