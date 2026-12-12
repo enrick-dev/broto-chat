@@ -33,19 +33,29 @@ public struct DadosTela: Equatable {
     self.auxDireita = auxDireita
   }
 
-  /// Tem notch de verdade: área segura no topo e as duas áreas auxiliares com o vão no meio.
-  public var temNotch: Bool {
-    guard topoSeguro > 0, let e = auxEsquerda, let d = auxDireita else { return false }
-    return quadro.width - e.width - d.width > 0
+  /// Tem notch: área segura no topo. Só tela com notch tem `safeAreaInsets.top` maior que zero.
+  public var temNotch: Bool { topoSeguro > 0 }
+
+  /// O vão entre as duas áreas auxiliares, quando dá para medir: maior que zero e menor que a
+  /// tela. Sem isso, o notch fica com a largura padrão, centrado.
+  public var vaoMedido: (x: CGFloat, largura: CGFloat)? {
+    guard let e = auxEsquerda, let d = auxDireita else { return nil }
+    let l = quadro.width - e.width - d.width
+    guard l > 0, l < quadro.width else { return nil }
+    return (quadro.minX + e.width, l)
   }
 }
 
 /// Medidas do painel. O painel já nasce do tamanho do notch aberto (passo 3); fora da ilha o
 /// clique atravessa.
 public enum Medidas {
-  /// largura e altura do notch aberto (pedidos, execuções)
-  public static let larguraAberta: CGFloat = 520
-  public static let alturaAberta: CGFloat = 260
+  /// largura e altura do notch aberto (pedidos, execuções), como na spec v2 da #476
+  public static let larguraAberta: CGFloat = 600
+  public static let alturaAberta: CGFloat = 160
+  /// recolhido: uma aba de cada lado do notch, para o broto do time e o "pede você" (#476)
+  public static let abaRecolhida: CGFloat = 72
+  /// notch sem as áreas auxiliares medidas: a largura dos MacBook com notch
+  public static let larguraNotchPadrao: CGFloat = 184
   /// sem notch: a pílula no topo
   public static let larguraPilula: CGFloat = 180
   /// folga da pílula até a borda de cima e até a de baixo da barra de menu
@@ -70,15 +80,18 @@ public struct Posicao: Equatable {
 
 /// Calcula onde fica o notch na tela.
 /// - Com notch: o notch é o vão entre as duas áreas auxiliares, da altura da área segura do topo.
-///   A ilha é ele com uma aba de cada lado, da mesma altura, para o broto do time (passo 3).
+///   Sem as áreas medidas, a largura padrão, centrado. A ilha é ele com uma aba de 72 pt de cada
+///   lado, para o broto do time (passo 3).
 /// - Sem notch (Mac sem notch ou monitor externo): uma pílula centralizada dentro da barra de
 ///   menu. A área do mouse não cresce além dela, para não roubar clique da janela de baixo.
 public func posicao(em tela: DadosTela, alturaBarra: CGFloat = Medidas.alturaBarraPadrao) -> Posicao {
   let q = tela.quadro
-  if tela.temNotch, let e = tela.auxEsquerda, let d = tela.auxDireita {
+  if tela.temNotch {
     let altura = tela.topoSeguro
-    let notch = CGRect(x: q.minX + e.width, y: q.maxY - altura, width: q.width - e.width - d.width, height: altura)
-    let ilha = notch.insetBy(dx: -altura, dy: 0).intersection(q)
+    let largura = min(Medidas.larguraNotchPadrao, q.width)
+    let vao = tela.vaoMedido ?? (q.midX - largura / 2, largura)
+    let notch = CGRect(x: vao.x, y: q.maxY - altura, width: vao.largura, height: altura)
+    let ilha = notch.insetBy(dx: -Medidas.abaRecolhida, dy: 0).intersection(q)
     let painel = painelCentrado(em: notch.midX, quadro: q, largura: max(Medidas.larguraAberta, ilha.width))
     return Posicao(painel: painel, ilha: ilha, notch: notch)
   }

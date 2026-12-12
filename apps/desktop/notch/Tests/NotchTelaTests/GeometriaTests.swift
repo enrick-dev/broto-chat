@@ -29,8 +29,8 @@ final class GeometriaTests: XCTestCase {
     let p = posicao(em: macComNotch)
     XCTAssertEqual(p.notch, CGRect(x: 662, y: 950, width: 188, height: 32))
     XCTAssertTrue(p.temNotch)
-    // uma aba da altura do notch de cada lado, encostada no topo
-    XCTAssertEqual(p.ilha, CGRect(x: 630, y: 950, width: 252, height: 32))
+    // uma aba de 72 pt de cada lado, encostada no topo
+    XCTAssertEqual(p.ilha, CGRect(x: 590, y: 950, width: 332, height: 32))
     // painel do tamanho do notch aberto, centrado no notch e colado no topo
     XCTAssertEqual(p.painel.midX, 756)
     XCTAssertEqual(p.painel.maxY, 982)
@@ -78,12 +78,28 @@ final class GeometriaTests: XCTestCase {
     XCTAssertEqual(posicao(em: t, alturaBarra: 24).ilha.height, 24 - 2 * Medidas.folgaPilula)
   }
 
-  func testAreaSeguraSemAreasAuxiliaresNaoENotch() {
+  func testAreaSeguraSemAreasAuxiliaresEUmNotchDeLarguraPadrao() {
     let t = DadosTela(
       id: nil, quadro: macComNotch.quadro, visivel: macComNotch.visivel, topoSeguro: 32, auxEsquerda: nil,
       auxDireita: nil)
-    XCTAssertFalse(t.temNotch)
-    XCTAssertNil(posicao(em: t).notch)
+    XCTAssertTrue(t.temNotch)
+    // não vira pílula embaixo do notch físico: largura padrão, centrado
+    XCTAssertEqual(
+      posicao(em: t).notch, CGRect(x: 756 - Medidas.larguraNotchPadrao / 2, y: 950, width: 184, height: 32))
+  }
+
+  func testVaoDoTamanhoDaTelaNaoEMedida() {
+    let t = DadosTela(
+      id: nil, quadro: macComNotch.quadro, visivel: macComNotch.visivel, topoSeguro: 32,
+      auxEsquerda: CGRect(x: 0, y: 950, width: 0, height: 32),
+      auxDireita: CGRect(x: 1512, y: 950, width: 0, height: 32))
+    XCTAssertNil(t.vaoMedido)
+    XCTAssertEqual(posicao(em: t).notch?.width, Medidas.larguraNotchPadrao)
+  }
+
+  func testPainelAbertoNaMedidaDaSpec() {
+    let p = posicao(em: macComNotch)
+    XCTAssertEqual(p.painel.size, CGSize(width: 600, height: 160))
   }
 
   func testTelaEstreitaNaoPoePainelParaFora() {
@@ -93,7 +109,7 @@ final class GeometriaTests: XCTestCase {
     let p = posicao(em: t)
     XCTAssertTrue(t.quadro.contains(p.painel))
     XCTAssertEqual(p.painel.width, 400)
-    XCTAssertEqual(p.painel.height, 200)
+    XCTAssertEqual(p.painel.height, Medidas.alturaAberta)
   }
 
   // Escolha da tela

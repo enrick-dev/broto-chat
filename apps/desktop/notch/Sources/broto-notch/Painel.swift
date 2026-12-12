@@ -14,6 +14,10 @@ final class PainelNotch: NSPanel {
   override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
+/// Preto do hardware: a ilha tem de sumir no notch, não é cor de marca. Vai apontar para o token
+/// `notch` (#000) quando ele existir em packages/tokens.
+let corDoNotch = NSColor.black
+
 /// Desenha a ilha recolhida: preta, como o notch. Com notch, os cantos de cima são retos (ela sai
 /// da borda da tela) e os de baixo, redondos; sem notch, uma pílula.
 final class VistaIlha: NSView {
@@ -28,8 +32,7 @@ final class VistaIlha: NSView {
 
   override func draw(_ dirtyRect: NSRect) {
     guard !ilha.isEmpty else { return }
-    // preto do hardware: a ilha tem de sumir no notch, não é cor de marca
-    NSColor.black.setFill()
+    corDoNotch.setFill()
     if temNotch {
       caminhoComCantosDeBaixo(ilha, raio: min(ilha.height / 3, 12)).fill()
     } else {

@@ -15,7 +15,7 @@ desligado no app até o passo 5.
   (apresentação, jogo), e volta quando ela sai. Lê só camada, dono e quadro das janelas, que não
   pedem a permissão de gravar a tela.
 - Com notch: mede o notch pelo vão entre `auxiliaryTopLeftArea` e `auxiliaryTopRightArea`, na
-  altura de `safeAreaInsets.top`. A ilha é o notch com uma aba de cada lado para o broto do time.
+  altura de `safeAreaInsets.top`. A ilha é o notch com uma aba de 72 pt de cada lado para o broto do time; painel aberto 600 × 160 (spec v2 da #476). Sem as áreas auxiliares medidas, notch de 184 pt centrado.
 - Sem notch (Mac sem notch, monitor externo): uma pílula centralizada dentro da barra de menu.
 - Tela: a escolhida pela pessoa pelo UUID do monitor (o ajuste vem no passo 5), senão a com
   notch, senão a da barra de menu. Com o Mac fechado, vai para a da barra de menu.
