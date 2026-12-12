@@ -123,6 +123,8 @@ export interface Pendente {
   workspaceId: string
   verificador: string
   nonce: string
+  /** quem, logado, pediu para ligar o SSO na própria conta (#688) */
+  pessoaId?: string
   ate: number
 }
 

@@ -15,8 +15,15 @@ const cfg = config({ DATA_DIR: dir, OLLAMA_URL: 'http://127.0.0.1:1', PUBLIC_URL
 let app: ReturnType<typeof criaApp>
 const banco = new Banco()
 
+const dns = new Map<string, string[][]>()
+
 beforeAll(async () => {
-  app = criaApp({ config: cfg, db: banco, cifra: await criaCifra('z'.repeat(32)) })
+  app = criaApp({
+    config: cfg,
+    db: banco,
+    cifra: await criaCifra('z'.repeat(32)),
+    txt: async (nome) => dns.get(nome) ?? [],
+  })
 })
 afterAll(() => {
   app.motor.encerra()
@@ -310,6 +317,12 @@ describe('SSO por SAML 2.0', () => {
       },
     })
     expect(aj.status).toBe(200)
+    // prova acme.com por DNS (#688)
+    const dom = ((await dona('GET', `/api/w/${ws}/sso/dominios`)).dados as Json[])[0]
+    dns.set(dom.registro, [[dom.valor]])
+    expect(
+      (await dona('POST', `/api/w/${ws}/sso/dominios/provar`, { dominio: 'acme.com' })).dados.provado,
+    ).toBe(true)
     const { ida, id } = await comeca()
     expect(ida.origin).toBe('https://idp.acme.test')
     expect(id).not.toBe('')
@@ -319,6 +332,50 @@ describe('SSO por SAML 2.0', () => {
     const bia = membros.find((m: Json) => m.email === 'bia@acme.com')
     expect(bia?.nome).toBe('Bia Lima')
     expect(bia?.setores).toEqual([vendas])
+  })
+
+  test('conta que já existia (com senha) não é tomada pelo SAML sem a pessoa ligar (#688)', async () => {
+    const a = await comeca()
+    const r = await posta(resposta(a.id, 'caio@acme.com'))
+    expect(decodeURIComponent(r.headers.get('location') ?? '')).toContain('Entre com sua senha e ligue o SSO')
+    expect(r.headers.get('set-cookie') ?? '').not.toContain('broto_sessao=')
+    // a Bia, criada por este SSO, entra de novo
+    const b = await comeca()
+    const bia = await posta(resposta(b.id, 'bia@acme.com'))
+    expect(bia.headers.get('location')).toBe(`http://broto.test/w/${ws}`)
+  })
+
+  test('o Caio, logado, liga o SAML na conta e depois entra por ele (#688)', async () => {
+    const cookieDoCaio = await (async () => {
+      const r = await app.app.request('/api/conta/entrar', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'caio@acme.com', senha: '12345678' }),
+      })
+      return r.headers.get('set-cookie')
+    })()
+    // acme.com exige SSO? aqui não: então a senha ainda vale e abre a sessão
+    const cookie = (cookieDoCaio ?? '').match(/broto_sessao=[^;]+/)?.[0] ?? ''
+    expect(cookie).not.toBe('')
+    const r = await app.app.request(`/api/sso/${ws}/saml/inicio?ligar=1`, { headers: { cookie } })
+    const ida = new URL(r.headers.get('location') ?? '')
+    const relay = ida.searchParams.get('RelayState') ?? ''
+    expect(relay).toStartWith('ligar:')
+    const pedido = inflateRawSync(Buffer.from(ida.searchParams.get('SAMLRequest') ?? '', 'base64')).toString()
+    const id = pedido.match(/ID="([^"]+)"/)?.[1] ?? ''
+    const ligou = await app.app.request(`/api/sso/${ws}/saml/acs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        SAMLResponse: resposta(id, 'caio@acme.com'),
+        RelayState: relay,
+      }).toString(),
+    })
+    expect(ligou.headers.get('location')).toBe(`http://broto.test/w/${ws}?sso=ligado`)
+    const a = await comeca()
+    const v = await posta(resposta(a.id, 'caio@acme.com'))
+    expect(v.headers.get('location')).toBe(`http://broto.test/w/${ws}`)
+    expect(v.headers.get('set-cookie') ?? '').toContain('broto_sessao=')
   })
 
   test('sem assinatura, de outro domínio ou repetida, não entra', async () => {
