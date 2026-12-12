@@ -68,6 +68,7 @@ if (new URLSearchParams(location.search).has('app')) {
     atualizacao: { automatica: true, ultimaVerificacao: agora - 5 * 3600_000, disponivel: null },
     naoDormir: true,
     acordado: true,
+    notch: { disponivel: true, temNotch: true, ligado: true },
     maquinas: [
       {
         servidor: 'http://localhost:47821',
@@ -138,6 +139,7 @@ if (new URLSearchParams(location.search).has('app')) {
       muda: async (a) => {
         if (a.abreAoLigar !== undefined) e.abreAoLigar = a.abreAoLigar
         if (a.naoDormir !== undefined) e.naoDormir = a.naoDormir
+        if (a.notch !== undefined) e.notch.ligado = a.notch
         if (a.copias) Object.assign(e.copias, a.copias)
         if (a.atualizacao) Object.assign(e.atualizacao, a.atualizacao)
         avisa()

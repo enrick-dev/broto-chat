@@ -201,6 +201,22 @@ function Geral({ e, pc }: { e: EstadoComputador; pc: Ponte }) {
           >
             <Interruptor rotulo="Não dormir" ligado={e.naoDormir} muda={(v) => pc.muda({ naoDormir: v })} />
           </Linha>
+          {mac && e.notch.disponivel && (
+            <Linha
+              titulo="Broto no notch"
+              texto={
+                e.notch.temNotch
+                  ? 'O time e os pedidos de ok no topo da tela. Fica parado na bateria fraca.'
+                  : 'Este Mac não tem notch: o Broto fica numa pílula no topo da tela.'
+              }
+            >
+              <Interruptor
+                rotulo="Broto no notch"
+                ligado={e.notch.ligado}
+                muda={(v) => pc.muda({ notch: v })}
+              />
+            </Linha>
+          )}
         </div>
       </section>
     </>

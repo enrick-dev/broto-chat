@@ -9,7 +9,15 @@ import {
   leSaidaNotch,
   type MotivoErroNotch,
 } from '@broto/tipos'
-import { type AcaoNotch, LeitorDeLinhas, PonteNotch, type ProcessoNotch, processoDoAjudante } from './notch'
+import {
+  type AcaoNotch,
+  LeitorDeLinhas,
+  notchLigado,
+  PonteNotch,
+  type ProcessoNotch,
+  perguntaTemNotch,
+  processoDoAjudante,
+} from './notch'
 
 const pastaNotch = join(import.meta.dir, '..', 'notch')
 
@@ -410,4 +418,61 @@ describe.skipIf(!existsSync(binario))('ponte com o ajudante compilado', () => {
     },
     { timeout: 20_000 },
   )
+})
+
+describe('ajuste "Broto no notch" (passo 5)', () => {
+  const base = { plataforma: 'darwin', temAjudante: true, escolha: null, temNotch: true }
+
+  test('sem escolha, vem ligado só em Mac com notch', () => {
+    expect(notchLigado(base)).toBe(true)
+    expect(notchLigado({ ...base, temNotch: false })).toBe(false)
+  })
+
+  test('a escolha da pessoa vale nos dois sentidos', () => {
+    expect(notchLigado({ ...base, escolha: false })).toBe(false)
+    expect(notchLigado({ ...base, temNotch: false, escolha: true })).toBe(true)
+  })
+
+  test('fora do Mac ou sem o ajudante no app, nunca liga', () => {
+    for (const plataforma of ['win32', 'linux'])
+      expect(notchLigado({ ...base, plataforma, escolha: true })).toBe(false)
+    expect(notchLigado({ ...base, temAjudante: false, escolha: true })).toBe(false)
+  })
+
+  test('pergunta ao ajudante sem ambiente e com prazo; falha conta como sem notch', () => {
+    const vistos: unknown[] = []
+    expect(
+      perguntaTemNotch('/app/broto-notch', (c, a, o) => {
+        vistos.push(c, a, o)
+        return '1\n'
+      }),
+    ).toBe(true)
+    expect(vistos).toEqual(['/app/broto-notch', ['--tem-notch'], { timeout: 3000, env: {} }])
+    expect(perguntaTemNotch('/x', () => '0\n')).toBe(false)
+    expect(perguntaTemNotch('/x', () => 'talvez')).toBe(false)
+    expect(
+      perguntaTemNotch('/x', () => {
+        throw new Error('não abriu')
+      }),
+    ).toBe(false)
+  })
+
+  test('desligar encerra o ajudante e ele não volta sozinho', () => {
+    let encerrou = 0
+    let inicios = 0
+    const ponte = new PonteNotch({
+      inicia: () => {
+        inicios++
+        return { escreve() {}, aoLer() {}, aoSair() {}, encerra: () => encerrou++ }
+      },
+      registra() {},
+      aoAgir() {},
+      espera: () => () => {},
+    })
+    ponte.liga()
+    ponte.desliga()
+    expect(encerrou).toBe(1)
+    expect(ponte.estado).toBe('desligada')
+    expect(inicios).toBe(1)
+  })
 })
