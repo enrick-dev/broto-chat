@@ -2840,7 +2840,8 @@ kbd {
   .perfil-topo {
     flex-wrap: wrap;
   }
-  .entrar-marca broto-pet {
+  /* esconde a moldura do Broto, não só o desenho: senão sobra um vão de 210px no topo */
+  .entrar-marca > .broto {
     display: none;
   }
   .cabecalho p {
