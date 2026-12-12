@@ -4697,3 +4697,49 @@ kbd {
     transform: scaleX(0.5);
   }
 }
+
+/* ---- entrar: painel do servidor e da máquina */
+.painel-servidor {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-painel);
+  font-size: 13px;
+}
+.painel-servidor dt {
+  color: var(--texto-suave);
+}
+.painel-servidor dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.painel-servidor .estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.painel-servidor .estado::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--atencao);
+}
+.painel-servidor .estado.ok::before {
+  background: var(--pronto);
+}
+.painel-servidor .estado.fora::before {
+  background: var(--erro);
+}
+.painel-servidor .endereco.suave {
+  color: var(--texto-suave);
+}
+.painel-servidor .endereco {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
