@@ -123,7 +123,7 @@
 .menu-item:hover:not(:disabled),
 .menu-item:focus-visible {
   background: var(--linha);
-  outline: none;
+  outline: 2px solid transparent;
 }
 .menu-item:disabled {
   color: var(--texto-fraco);
@@ -423,7 +423,7 @@ button.chip-agente:hover {
   color: var(--texto);
 }
 .busca-campo input:focus {
-  outline: none;
+  outline: 2px solid transparent;
 }
 .filtros-pilulas {
   display: flex;
@@ -2012,4 +2012,73 @@ span.mapa-canal {
 .uso-filtros .pilula {
   white-space: nowrap;
   flex: none;
+}
+
+/* Alto contraste do Windows (forced-colors, #689): o navegador zera as
+   sombras e troca fundos e bordas pelas cores do sistema. Superfícies que
+   se destacam só pela sombra ganham contorno, e seleções e focos marcados
+   só por sombra ou fundo usam Highlight. Contorno não mexe no layout e os
+   temas claro e escuro não mudam. */
+@media (forced-colors: active) {
+  .app-cartao,
+  .bolha,
+  .balao,
+  .menu,
+  .menu-mais,
+  .modal,
+  .busca,
+  .sugestoes,
+  .sugestoes-campo,
+  .dica-flutuante,
+  .aviso-tela,
+  .barra-lote,
+  .entrar-form,
+  .tela-grande,
+  .tela-demo-janela {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  .segmentado button.sel,
+  .abas-pagina button.sel,
+  .vistas-equipe button.sel,
+  .tipo-maquina.sel,
+  .modo.sel,
+  .preset.sel,
+  .caixa-item.sel,
+  .bolinha-cor.sel,
+  .semana-dia.hoje,
+  .calendario-dia.hoje,
+  .linha-msg.achada .bolha,
+  .coluna-quadro.sobre {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .campo-busca:focus-within,
+  .pedido-rapido:focus-within,
+  .busca-conversa:focus-within,
+  .campo-pilula:focus-within,
+  .escolha.aberta,
+  .escolha:focus-visible,
+  .calendario-grade:focus-visible,
+  .caixa-item.sel .caixa-textos:focus-visible,
+  .menu-item:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+  .busca-campo:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+  /* Nos campos em pílula o anel fica na pílula; o campo de dentro não repete. */
+  .campo-busca input:focus,
+  .campo-pilula textarea:focus,
+  .pedido-rapido input:focus,
+  .busca-conversa input:focus,
+  .busca-campo input:focus {
+    outline: none;
+  }
+  .linha-msg.achada-atual .bolha {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
 }
