@@ -1,8 +1,8 @@
 import type { Execucao, ItemCaixa } from '@broto/tipos'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, ErroApi } from '../api'
+import { api, erroDaDecisao } from '../api'
 import { vai } from '../rota'
-import { muda, useEstado } from '../store'
+import { muda, recarrega, useEstado } from '../store'
 import { BotaoAprovar, type ComoAprovou } from '../ui/BotaoAprovar'
 import { Broto } from '../ui/Broto'
 import { Botao, duracao, iniciais, quando, Vazio } from '../ui/base'
@@ -444,12 +444,8 @@ function Aprovar({ id }: { id: string }) {
     try {
       await api.decide(ws, id, d, false, como, ap?.versao)
     } catch (e) {
-      // 409: o pedido mudou ou já foi decidido; o servidor diz o que fazer (#560)
-      setErro(
-        e instanceof ErroApi && e.status === 409
-          ? e.message
-          : 'Não deu para registrar sua decisão. Tente de novo.',
-      )
+      // 409: o pedido mudou ou já foi decidido; recarrega e o servidor diz o que fazer (#557)
+      setErro(erroDaDecisao(e, () => recarrega().catch(() => {})))
     } finally {
       setOcupado(false)
     }

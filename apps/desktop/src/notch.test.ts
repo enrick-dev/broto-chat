@@ -9,7 +9,17 @@ import {
   leSaidaNotch,
   type MotivoErroNotch,
 } from '@broto/tipos'
-import { type AcaoNotch, LeitorDeLinhas, PonteNotch, type ProcessoNotch, processoDoAjudante } from './notch'
+import {
+  type AcaoNotch,
+  LeitorDeLinhas,
+  levaAcaoDoNotch,
+  notchLigado,
+  PonteNotch,
+  type ProcessoNotch,
+  perguntaTemNotch,
+  processoDoAjudante,
+  type RespostaDecisao,
+} from './notch'
 
 const pastaNotch = join(import.meta.dir, '..', 'notch')
 
@@ -181,8 +191,8 @@ const PEDIDOS: EntradaNotch = {
   v: 1,
   tipo: 'pedidos',
   lista: [
-    { id: 'ok_1', agente: 'Lia', texto: 'Mandar o e-mail?', risco: 'baixo' },
-    { id: 'ok_2', agente: 'Max', texto: 'Apagar a pasta', risco: 'alto' },
+    { id: 'ok_1', versao: 'v1aaaaaaaaaaaaaa', agente: 'Lia', texto: 'Mandar o e-mail?', risco: 'baixo' },
+    { id: 'ok_2', versao: 'v1bbbbbbbbbbbbbb', agente: 'Max', texto: 'Apagar a pasta', risco: 'alto' },
   ],
 }
 
@@ -201,18 +211,41 @@ describe('ponte do notch', () => {
     expect(t.ultimo().escritas.at(-1)?.startsWith('{"v":1,"tipo":"reacao"')).toBe(true)
   })
 
-  test('permitir e recusar voltam com o id do pedido', () => {
+  test('permitir e recusar voltam com o id e a versão do pedido', () => {
     const t = montaPonte()
     t.ponte.liga()
     t.ponte.envia(PEDIDOS)
     t.ultimo().fala(PRONTO)
-    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"ok_1"}\n{"v":1,"tipo":"recusar","id":"ok_2"}\n')
+    t.ultimo().fala(
+      '{"v":1,"tipo":"permitir","id":"ok_1","versao":"v1aaaaaaaaaaaaaa"}\n{"v":1,"tipo":"recusar","id":"ok_2","versao":"v1bbbbbbbbbbbbbb"}\n',
+    )
     t.ultimo().fala('{"v":1,"tipo":"abrir","id":null}\n')
     expect(t.acoes).toEqual([
-      { tipo: 'permitir', id: 'ok_1' },
-      { tipo: 'recusar', id: 'ok_2' },
+      { tipo: 'permitir', id: 'ok_1', versao: 'v1aaaaaaaaaaaaaa' },
+      { tipo: 'recusar', id: 'ok_2', versao: 'v1bbbbbbbbbbbbbb' },
       { tipo: 'abrir', id: null },
     ])
+  })
+
+  test('decisão sobre versão velha não decide e o notch recebe a lista atual (#557)', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ponte.envia(PEDIDOS)
+    t.ultimo().fala(PRONTO)
+    // o agente mudou o pedido enquanto a pessoa olhava o notch
+    const nova = { ...PEDIDOS.lista[0], versao: 'v2aaaaaaaaaaaaaa', texto: 'Mandar o e-mail para todos?' }
+    t.ponte.envia({ v: 1, tipo: 'pedidos', lista: [nova, PEDIDOS.lista[1]] } as EntradaNotch)
+    const antes = t.ultimo().escritas.length
+    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"ok_1","versao":"v1aaaaaaaaaaaaaa"}\n')
+    t.ultimo().fala('{"v":1,"tipo":"recusar","id":"ok_1","versao":"v1aaaaaaaaaaaaaa"}\n')
+    expect(t.acoes).toEqual([])
+    expect(t.registros.filter((r) => r.includes('versão velha'))).toHaveLength(2)
+    const reenviadas = t.ultimo().mensagens.slice(antes)
+    expect(reenviadas.map((m) => m.tipo)).toEqual(['pedidos', 'pedidos'])
+    expect(reenviadas[0].lista[0].versao).toBe('v2aaaaaaaaaaaaaa')
+    // com a versão nova, decide
+    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"ok_1","versao":"v2aaaaaaaaaaaaaa"}\n')
+    expect(t.acoes).toEqual([{ tipo: 'permitir', id: 'ok_1', versao: 'v2aaaaaaaaaaaaaa' }])
   })
 
   test('risco alto não se aprova no notch: permitir vira abrir o app', () => {
@@ -220,7 +253,7 @@ describe('ponte do notch', () => {
     t.ponte.liga()
     t.ponte.envia(PEDIDOS)
     t.ultimo().fala(PRONTO)
-    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"ok_2"}\n')
+    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"ok_2","versao":"v1bbbbbbbbbbbbbb"}\n')
     expect(t.acoes).toEqual([{ tipo: 'abrir', id: 'ok_2' }])
   })
 
@@ -230,7 +263,9 @@ describe('ponte do notch', () => {
     t.ponte.envia(PEDIDOS)
     t.ultimo().fala(PRONTO)
     t.ponte.envia({ v: 1, tipo: 'pedidos', lista: [] })
-    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"ok_1"}\n{"v":1,"tipo":"abrir","id":"outro"}\n')
+    t.ultimo().fala(
+      '{"v":1,"tipo":"permitir","id":"ok_1","versao":"v1aaaaaaaaaaaaaa"}\n{"v":1,"tipo":"abrir","id":"outro"}\n',
+    )
     expect(t.acoes).toEqual([])
     expect(t.registros.filter((r) => r.includes('ignorado'))).toHaveLength(2)
   })
@@ -410,4 +445,116 @@ describe.skipIf(!existsSync(binario))('ponte com o ajudante compilado', () => {
     },
     { timeout: 20_000 },
   )
+})
+
+describe('ajuste "Broto no notch" (passo 5)', () => {
+  const base = { plataforma: 'darwin', temAjudante: true, escolha: null, temNotch: true }
+
+  test('sem escolha, vem ligado só em Mac com notch', () => {
+    expect(notchLigado(base)).toBe(true)
+    expect(notchLigado({ ...base, temNotch: false })).toBe(false)
+  })
+
+  test('a escolha da pessoa vale nos dois sentidos', () => {
+    expect(notchLigado({ ...base, escolha: false })).toBe(false)
+    expect(notchLigado({ ...base, temNotch: false, escolha: true })).toBe(true)
+  })
+
+  test('fora do Mac ou sem o ajudante no app, nunca liga', () => {
+    for (const plataforma of ['win32', 'linux'])
+      expect(notchLigado({ ...base, plataforma, escolha: true })).toBe(false)
+    expect(notchLigado({ ...base, temAjudante: false, escolha: true })).toBe(false)
+  })
+
+  test('pergunta ao ajudante sem ambiente e com prazo; falha conta como sem notch', async () => {
+    const vistos: unknown[] = []
+    expect(
+      await perguntaTemNotch('/app/broto-notch', async (c, a, o) => {
+        vistos.push(c, a, o)
+        return '1\n'
+      }),
+    ).toBe(true)
+    expect(vistos).toEqual(['/app/broto-notch', ['--tem-notch'], { timeout: 3000, env: {} }])
+    expect(await perguntaTemNotch('/x', async () => '0\n')).toBe(false)
+    expect(await perguntaTemNotch('/x', async () => 'talvez')).toBe(false)
+    expect(
+      await perguntaTemNotch('/x', async () => {
+        throw new Error('não abriu')
+      }),
+    ).toBe(false)
+  })
+
+  test('desligar encerra o ajudante e ele não volta sozinho', () => {
+    let encerrou = 0
+    let inicios = 0
+    const ponte = new PonteNotch({
+      inicia: () => {
+        inicios++
+        return { escreve() {}, aoLer() {}, aoSair() {}, encerra: () => encerrou++ }
+      },
+      registra() {},
+      aoAgir() {},
+      espera: () => () => {},
+    })
+    ponte.liga()
+    ponte.desliga()
+    expect(encerrou).toBe(1)
+    expect(ponte.estado).toBe('desligada')
+    expect(inicios).toBe(1)
+  })
+})
+
+describe('decisão do notch no servidor (#557)', () => {
+  const monta = (respostas: (RespostaDecisao | Error)[]) => {
+    const chamadas: { id: string; decisao: string; versao: string }[] = []
+    const registros: string[] = []
+    let recargas = 0
+    const abertos: (string | null)[] = []
+    const deps = {
+      decide: async (id: string, decisao: 'aprovada' | 'recusada', versao: string) => {
+        chamadas.push({ id, decisao, versao })
+        const r = respostas.shift() ?? 'ok'
+        if (r instanceof Error) throw r
+        return r
+      },
+      recarrega: async () => {
+        recargas++
+      },
+      abre: (id: string | null) => abertos.push(id),
+      registra: (t: string) => registros.push(t),
+    }
+    return { deps, chamadas, registros, abertos, recargas: () => recargas }
+  }
+
+  test('permitir e recusar vão ao servidor com a versão que a pessoa viu', async () => {
+    const t = monta(['ok', 'ok'])
+    expect(await levaAcaoDoNotch({ tipo: 'permitir', id: 'ok_1', versao: 'v1' }, t.deps)).toBe('ok')
+    expect(await levaAcaoDoNotch({ tipo: 'recusar', id: 'ok_2', versao: 'v9' }, t.deps)).toBe('ok')
+    expect(t.chamadas).toEqual([
+      { id: 'ok_1', decisao: 'aprovada', versao: 'v1' },
+      { id: 'ok_2', decisao: 'recusada', versao: 'v9' },
+    ])
+    expect(t.recargas()).toBe(0)
+  })
+
+  test('409 (pedido mudou ou já decidido): recarrega os pedidos e não tenta de novo', async () => {
+    const t = monta(['mudou'])
+    expect(await levaAcaoDoNotch({ tipo: 'permitir', id: 'ok_1', versao: 'v1' }, t.deps)).toBe('mudou')
+    expect(t.chamadas).toHaveLength(1)
+    expect(t.recargas()).toBe(1)
+    expect(t.registros).toEqual(['Notch: o pedido mudou ou já foi decidido; recarregando'])
+  })
+
+  test('falha de rede também recarrega, sem quebrar', async () => {
+    const t = monta([new Error('offline')])
+    expect(await levaAcaoDoNotch({ tipo: 'recusar', id: 'ok_1', versao: 'v1' }, t.deps)).toBe('erro')
+    expect(t.recargas()).toBe(1)
+  })
+
+  test('abrir só abre o app, sem decidir nada', async () => {
+    const t = monta([])
+    expect(await levaAcaoDoNotch({ tipo: 'abrir', id: 'ok_2' }, t.deps)).toBeNull()
+    expect(t.abertos).toEqual(['ok_2'])
+    expect(t.chamadas).toEqual([])
+  })
 })

@@ -12,6 +12,7 @@ import { Icone } from '../../ui/Icone'
 import { type ItemMenu, Menu } from '../../ui/Menu'
 import { Modal } from '../../ui/Modal'
 import { nomeDoModelo } from '../../ui/Modelo'
+import { CartaoComPonteiro } from '../CartaoComPonteiro'
 import { conversaCom, estaTrabalhando, gerencio, juntaNomes, mudaEmLote, nomePessoa } from './comum'
 
 type Filtro = 'meus' | 'trabalhando' | 'esperando' | 'semDono'
@@ -323,7 +324,11 @@ function LinhaAgente({
     { rotulo: marcado ? 'Tirar da seleção' : 'Selecionar', icone: 'feito', separa: true, faz: alterna },
   ]
   return (
-    <div className={`te-linha ${marcado ? 'marcada' : ''} ${a.pausado ? 'pausada' : ''}`}>
+    <CartaoComPonteiro
+      agente={a}
+      rapido={false}
+      className={`te-linha ${marcado ? 'marcada' : ''} ${a.pausado ? 'pausada' : ''}`}
+    >
       <span className="te-marca">
         <input
           type="checkbox"
@@ -402,7 +407,7 @@ function LinhaAgente({
       <span className="te-acoes">
         <Menu itens={acoes} rotulo={`Opções de ${a.nome}`} />
       </span>
-    </div>
+    </CartaoComPonteiro>
   )
 }
 

@@ -18,6 +18,22 @@ shasum -a 256 --check --ignore-missing SHA256SUMS
 
 Cada arquivo tem que sair `OK`. Qualquer `FAILED` quer dizer: não instale.
 
+## Conferir a assinatura do app de Mac
+
+Quando o lançamento sai com Developer ID (ADR 0043), o app vem assinado pelo time do broto.chat e
+notarizado pela Apple, com o ajudante do notch dentro:
+
+```sh
+codesign --verify --deep --strict broto.chat.app
+codesign -dv broto.chat.app 2>&1 | grep TeamIdentifier
+spctl --assess --type execute --verbose broto.chat.app   # "accepted, source=Notarized Developer ID"
+xcrun stapler validate broto.chat.app
+```
+
+Enquanto a assinatura é ad-hoc (ADR 0020), o `TeamIdentifier` sai `not set` e o `spctl` recusa:
+isso é esperado. A atualização automática do app faz as mesmas conferências antes de trocar de
+versão, e recusa um app de outro time ou sem a assinatura que o atual tem.
+
 ## Conferir as dependências
 
 O SBOM serve para saber o que vai dentro de uma versão e cruzar com avisos de vulnerabilidade, sem baixar o código:

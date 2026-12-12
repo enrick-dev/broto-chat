@@ -5,7 +5,7 @@
     "validas": [
       "{\"v\":1,\"tipo\":\"estado\",\"time\":[{\"id\":\"ag_1\",\"nome\":\"Lia\",\"estado\":\"trabalhando\"},{\"id\":\"ag_2\",\"nome\":\"Tutu\",\"estado\":\"dormindo\"}],\"pedeVoce\":2}",
       "{\"v\":1,\"tipo\":\"estado\",\"time\":[],\"pedeVoce\":0}",
-      "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"agente\":\"Lia\",\"texto\":\"Mandar o e-mail para a Ana?\",\"risco\":\"baixo\"},{\"id\":\"ok_2\",\"agente\":\"Max\",\"texto\":\"Apagar a pasta antiga\",\"risco\":\"alto\"}]}",
+      "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"versao\":\"abcdef0123456789\",\"agente\":\"Lia\",\"texto\":\"Mandar o e-mail para a Ana?\",\"risco\":\"baixo\"},{\"id\":\"ok_2\",\"versao\":\"0123456789abcdef\",\"agente\":\"Max\",\"texto\":\"Apagar a pasta antiga\",\"risco\":\"alto\"}]}",
       "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[]}",
       "{\"v\":1,\"tipo\":\"execucoes\",\"lista\":[{\"id\":\"ex_1\",\"agente\":\"Lia\",\"passo\":\"Lendo a planilha\"}]}",
       "{\"v\":1,\"tipo\":\"reacao\",\"agente\":\"Lia\",\"reacao\":\"entrega\",\"texto\":\"Relatório pronto\"}",
@@ -39,19 +39,27 @@
         "motivo": "invalida"
       },
       {
-        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"agente\":\"Lia\",\"texto\":\"Mandar\",\"risco\":\"enorme\"}]}",
+        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"versao\":\"abcdef0123456789\",\"agente\":\"Lia\",\"texto\":\"Mandar\",\"risco\":\"enorme\"}]}",
         "motivo": "invalida"
       },
       {
-        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"agente\":\"Lia\",\"texto\":\"Mandar\",\"risco\":\"baixo\",\"token\":\"x\"}]}",
+        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"versao\":\"abcdef0123456789\",\"agente\":\"Lia\",\"texto\":\"Mandar\",\"risco\":\"baixo\",\"token\":\"x\"}]}",
         "motivo": "invalida"
       },
       {
-        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"agente\":\"Lia\",\"texto\":\"duas\\nlinhas\",\"risco\":\"baixo\"}]}",
+        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"versao\":\"abcdef0123456789\",\"agente\":\"Lia\",\"texto\":\"duas\\nlinhas\",\"risco\":\"baixo\"}]}",
         "motivo": "invalida"
       },
       {
-        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"agente\":\"Lia\",\"texto\":\"\",\"risco\":\"baixo\"}]}",
+        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"versao\":\"abcdef0123456789\",\"agente\":\"Lia\",\"texto\":\"\",\"risco\":\"baixo\"}]}",
+        "motivo": "invalida"
+      },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"agente\":\"Lia\",\"texto\":\"Mandar\",\"risco\":\"baixo\"}]}",
+        "motivo": "invalida"
+      },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"versao\":\"ab/cd\",\"agente\":\"Lia\",\"texto\":\"Mandar\",\"risco\":\"baixo\"}]}",
         "motivo": "invalida"
       },
       {
@@ -64,8 +72,8 @@
   "saida": {
     "validas": [
       "{\"v\":1,\"tipo\":\"pronto\",\"versoes\":[1]}",
-      "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\"}",
-      "{\"v\":1,\"tipo\":\"recusar\",\"id\":\"ok_1\"}",
+      "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\",\"versao\":\"abcdef0123456789\"}",
+      "{\"v\":1,\"tipo\":\"recusar\",\"id\":\"ok_1\",\"versao\":\"abcdef0123456789\"}",
       "{\"v\":1,\"tipo\":\"abrir\",\"id\":\"ok_2\"}",
       "{\"v\":1,\"tipo\":\"abrir\",\"id\":null}",
       "{\"v\":1,\"tipo\":\"erro\",\"motivo\":\"versao_desconhecida\",\"recebida\":2}",
@@ -73,13 +81,28 @@
     ],
     "invalidas": [
       {
-        "linha": "{\"v\":3,\"tipo\":\"permitir\",\"id\":\"ok_1\"}",
+        "linha": "{\"v\":3,\"tipo\":\"permitir\",\"id\":\"ok_1\",\"versao\":\"abcdef0123456789\"}",
         "motivo": "versao_desconhecida",
         "recebida": 3
       },
       { "linha": "{\"v\":1,\"tipo\":\"permitir\"}", "motivo": "invalida" },
-      { "linha": "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"../x\"}", "motivo": "invalida" },
-      { "linha": "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\",\"onde\":\"app\"}", "motivo": "invalida" },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"../x\",\"versao\":\"abcdef0123456789\"}",
+        "motivo": "invalida"
+      },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\",\"versao\":\"abcdef0123456789\",\"onde\":\"app\"}",
+        "motivo": "invalida"
+      },
+      { "linha": "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\"}", "motivo": "invalida" },
+      { "linha": "{\"v\":1,\"tipo\":\"recusar\",\"id\":\"ok_1\"}", "motivo": "invalida" },
+      { "linha": "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\",\"versao\":\"\"}", "motivo": "invalida" },
+      { "linha": "{\"v\":1,\"tipo\":\"recusar\",\"id\":\"ok_1\",\"versao\":\"a b\"}", "motivo": "invalida" },
+      {
+        "linha": "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\",\"versao\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+        "motivo": "invalida"
+      },
+      { "linha": "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\",\"versao\":7}", "motivo": "invalida" },
       { "linha": "{\"v\":1,\"tipo\":\"pronto\",\"versoes\":[]}", "motivo": "invalida" },
       { "linha": "{\"v\":1,\"tipo\":\"erro\",\"motivo\":\"qualquer\"}", "motivo": "invalida" },
       { "linha": "{\"v\":1,\"tipo\":\"estado\",\"time\":[],\"pedeVoce\":0}", "motivo": "invalida" }
