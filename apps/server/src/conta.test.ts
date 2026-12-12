@@ -134,6 +134,8 @@ describe('conta, convites e preferências', () => {
     })
     expect(troca.status).toBe(409)
     expect((await dona('GET', '/api/conta')).dados.pessoa.doisFatores).toBe(antes.dados.pessoa.doisFatores)
+    // um código só, para o passo não virar entre o entrar e o repetir (máquina lenta)
+    const agora = codigoTotp(i.dados.segredo)
     const outro = navegador()
     const sem = await outro('POST', '/api/conta/entrar', { email: 'rita@ex.com', senha: '12345678' })
     expect(sem.status).toBe(401)
@@ -141,14 +143,14 @@ describe('conta, convites e preferências', () => {
     const com = await outro('POST', '/api/conta/entrar', {
       email: 'rita@ex.com',
       senha: '12345678',
-      codigo: codigoTotp(i.dados.segredo),
+      codigo: agora,
     })
     expect(com.status).toBe(200)
     // o mesmo código não entra de novo (RFC 6238, 5.2)
     const repetido = await navegador()('POST', '/api/conta/entrar', {
       email: 'rita@ex.com',
       senha: '12345678',
-      codigo: codigoTotp(i.dados.segredo),
+      codigo: agora,
     })
     expect(repetido.status).toBe(401)
     expect(repetido.dados.precisaCodigo).toBe(true)
