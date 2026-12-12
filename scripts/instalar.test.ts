@@ -163,7 +163,10 @@ test('o script inteiro barra porta inválida ou sem valor antes de qualquer cois
     [['--porta'], 'precisa de um valor'],
   ]
   for (const [args, msg] of casos) {
-    const r = Bun.spawnSync(['sh', join(import.meta.dir, '..', 'instalar.sh'), ...args], { stderr: 'pipe', stdout: 'pipe' })
+    const r = Bun.spawnSync(['sh', join(import.meta.dir, '..', 'instalar.sh'), ...args], {
+      stderr: 'pipe',
+      stdout: 'pipe',
+    })
     expect(r.exitCode).toBe(1)
     const erro = r.stderr.toString()
     expect(erro).toContain(msg)
