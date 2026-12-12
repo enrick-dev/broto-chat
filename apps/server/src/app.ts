@@ -125,7 +125,15 @@ import { BloqueioTotp, ipDoPedido, Limitador, limitaPorIp, recusaComEspera } fro
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
 import { catalogoDaPessoa, respondeMcp } from './mcp'
 import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
-import { caminhoSeguro, criaLog, type Log, Metricas, observa, tokenMetricasCerto } from './observabilidade'
+import {
+  caminhoSeguro,
+  criaLog,
+  type Log,
+  Metricas,
+  observa,
+  RegistroErros,
+  tokenMetricasCerto,
+} from './observabilidade'
 import { rotasSso, SEGREDO_SSO, workspacesDoDominio } from './rotasSso'
 import {
   type EstadoVersao,
@@ -157,6 +165,8 @@ export interface Dependencias {
   disco?: typeof lerDisco
   /** troca o log (testes) */
   log?: Log
+  /** erros recentes deste servidor (o main.ts passa o mesmo que pega os erros do processo) */
+  erros?: RegistroErros
   /** troca o fetch da descoberta e do teste de modelos locais (testes) */
   buscaLocal?: typeof fetch
   /** troca o fetch do GitHub App (testes) */
@@ -562,6 +572,7 @@ export function criaApp(d: Dependencias) {
   const app = new Hono<{ Variables: Vars }>()
   const log = d.log ?? criaLog(cfg.LOG_NIVEL, cfg.LOG_FORMATO)
   const metricas = new Metricas()
+  const erros = d.erros ?? new RegistroErros()
   app.use('*', observa(log, metricas))
 
   // ---- limite de tentativas (issue #36)
@@ -608,6 +619,10 @@ export function criaApp(d: Dependencias) {
       metodo: c.req.method,
       caminho: caminhoSeguro(c.req.path),
     })
+    const rota = c.req.routePath && c.req.routePath !== '/*' ? c.req.routePath : 'outra'
+    // só entra no relatório o erro de uma rota de workspace, preso a ele (#537)
+    const wsDoErro = (c.get('workspace') as Workspace | undefined)?.id
+    if (wsDoErro) erros.registra('servidor', erro, `${c.req.method} ${caminhoSeguro(rota)}`, wsDoErro)
     return c.json({ erro: 'Algo deu errado do nosso lado.' }, 500)
   })
 
@@ -4948,6 +4963,34 @@ export function criaApp(d: Dependencias) {
     buscaGithub: d.buscaGithub ?? fetch,
     ipDe,
     erro: ErroPedido,
+  })
+
+  // ---- relatório de erros (#537): o app conta um erro seu no workspace; só o dono baixa
+  // limite por conta: ninguém empurra os erros de verdade para fora do registro
+  const porContaErros = new Limitador(30, 60_000)
+  w.post('/erros', async (c) => {
+    const p = c.get('pessoa')
+    const espera = porContaErros.espera(p.id)
+    if (espera) return recusaComEspera(c, espera)
+    porContaErros.falhou(p.id)
+    const b = await corpo(
+      c,
+      z.object({
+        tipo: z.string().max(200).optional(),
+        mensagem: z.string().max(2000),
+        pilha: z.string().max(8000).optional(),
+        onde: z.string().max(300).optional(),
+      }),
+    )
+    const r = erros.registra('web', b, b.onde, c.get('workspace').id)
+    log.warn('erro do app', { origem: r.origem, tipo: r.tipo, mensagem: r.mensagem, onde: r.onde })
+    return c.json({ ok: true })
+  })
+
+  w.get('/erros/relatorio', (c) => {
+    if (c.get('cargo') !== 'dono') throw new ErroPedido(403, 'Só quem é dono baixa o relatório de erros.')
+    c.header('content-disposition', 'attachment; filename="broto-relatorio-de-erros.json"')
+    return c.json(erros.relatorio(VERSAO, c.get('workspace').id))
   })
 
   app.route('/api/w/:ws', w)
