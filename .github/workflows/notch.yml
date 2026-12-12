@@ -1,0 +1,43 @@
+name: notch
+# Ajudante do notch do Mac em Swift (ADR 0039). Swift só compila no Mac, e minuto de macOS é
+# caro: roda só quando o ajudante ou a ponte mudam.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/desktop/notch/**
+      - apps/desktop/src/notch*.ts
+      - packages/tipos/src/notch.ts
+      - .github/workflows/notch.yml
+  pull_request:
+    paths:
+      - apps/desktop/notch/**
+      - apps/desktop/src/notch*.ts
+      - packages/tipos/src/notch.ts
+      - .github/workflows/notch.yml
+
+concurrency:
+  group: notch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ajudante:
+    name: ajudante (swift build, swift test e ponte)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift --version
+      - name: compila
+        working-directory: apps/desktop/notch
+        run: swift build
+      - name: testes do protocolo e do ajudante
+        working-directory: apps/desktop/notch
+        run: swift test
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      # com o binário compilado acima, os testes da ponte falam com o ajudante de verdade
+      - name: ponte com o ajudante compilado
+        run: bun test apps/desktop/src/notch.test.ts
