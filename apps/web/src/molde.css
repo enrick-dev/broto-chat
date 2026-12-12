@@ -413,7 +413,7 @@ body {
   color: var(--texto);
 }
 .campo-busca input:focus {
-  outline: none;
+  outline: 2px solid transparent;
   box-shadow: none;
 }
 .campo-busca:focus-within {
@@ -1435,7 +1435,7 @@ body {
   resize: none;
 }
 .campo-pilula textarea:focus {
-  outline: none;
+  outline: 2px solid transparent;
   box-shadow: none;
   background: transparent;
 }
@@ -2307,7 +2307,7 @@ button.painel-linha {
   font-size: 15px;
 }
 .pedido-rapido input:focus {
-  outline: none;
+  outline: 2px solid transparent;
   box-shadow: none;
 }
 .pedido-rapido:focus-within {
@@ -3878,7 +3878,7 @@ button.painel-linha {
   max-width: 880px;
 }
 .caixa-item.sel .caixa-textos:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
 }
 .linha-pessoa {
   display: grid;
@@ -4180,7 +4180,7 @@ button.painel-linha {
   padding: 0;
 }
 .busca-conversa input:focus {
-  outline: none;
+  outline: 2px solid transparent;
   box-shadow: none;
 }
 .busca-conversa:focus-within {
@@ -5095,7 +5095,7 @@ details > summary::-webkit-details-marker {
 }
 .escolha.aberta,
 .escolha:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--texto-suave);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--texto) 8%, transparent);
 }
@@ -5253,7 +5253,7 @@ details > summary::-webkit-details-marker {
   gap: 2px;
 }
 .calendario-grade:focus {
-  outline: none;
+  outline: 2px solid transparent;
 }
 .calendario-semana {
   display: grid;
