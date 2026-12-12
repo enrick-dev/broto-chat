@@ -403,8 +403,8 @@ function Servidor({ e, pc }: { e: EstadoComputador; pc: Ponte }) {
               {!e.tailscale.instalado && tipo === 'tailscale' && (
                 <>
                   <ol className="passos-tailscale">
-                    <li>Baixe e instale o Tailscale neste Mac.</li>
-                    <li>Abra o Tailscale e entre na sua conta.</li>
+                    <li>Instale o Tailscale neste Mac e entre na sua conta.</li>
+                    <li>Instale o Tailscale no celular e entre na mesma conta.</li>
                     <li>Volte aqui e escolha esta opção de novo.</li>
                   </ol>
                   <a

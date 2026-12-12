@@ -5713,7 +5713,7 @@ html[data-app="mac"] .app-topo :is(button, a, input, nav, [role="button"], .topo
   padding: 0;
   display: grid;
   gap: 6px;
-  font-size: 13px;
+  font-size: 0.8333em;
   color: var(--texto-suave);
 }
 .alcance .passos-tailscale li {
