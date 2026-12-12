@@ -534,7 +534,8 @@ export interface Aprovacao {
   criadoEm: number
 }
 
-export type LugarDecisao = 'conversa' | 'caixa' | 'celular'
+/** Onde a pessoa decidiu; 'notch' é o painel do Mac (#655). */
+export type LugarDecisao = 'conversa' | 'caixa' | 'celular' | 'notch'
 
 export type MetodoDecisao = 'toque' | 'segurar' | 'segurar_teclado' | 'dois_passos'
 
