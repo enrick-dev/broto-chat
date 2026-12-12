@@ -50,7 +50,7 @@ input,
 select,
 textarea {
   background: var(--fundo);
-  border: 1px solid var(--linha);
+  border: 1px solid var(--linha-campo);
   border-radius: var(--raio-controle);
   padding: 8px 11px;
   min-height: 36px;
@@ -60,7 +60,7 @@ input:focus,
 select:focus,
 textarea:focus {
   border-color: var(--ao-vivo);
-  outline: none;
+  outline: 2px solid transparent;
 }
 textarea {
   resize: vertical;

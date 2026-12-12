@@ -11,7 +11,10 @@ let package = Package(
   targets: [
     // O protocolo da ponte e o estado do ajudante, sem AppKit: testável sem tela.
     .target(name: "NotchPonte"),
-    .executableTarget(name: "broto-notch", dependencies: ["NotchPonte"]),
+    // Onde o notch fica em cada tela, só contas, sem AppKit: testável sem tela.
+    .target(name: "NotchTela"),
+    .executableTarget(name: "broto-notch", dependencies: ["NotchPonte", "NotchTela"]),
     .testTarget(name: "NotchPonteTests", dependencies: ["NotchPonte"]),
+    .testTarget(name: "NotchTelaTests", dependencies: ["NotchTela"]),
   ]
 )

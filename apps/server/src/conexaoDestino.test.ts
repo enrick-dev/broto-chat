@@ -10,7 +10,11 @@ import { criaCifra } from './cifra'
 // #678: o token colado para um endereço não segue para outro endereço da mesma conexão.
 
 const dir = mkdtempSync(join(tmpdir(), 'broto-conexao-'))
-const cfg = config({ DATA_DIR: dir, OLLAMA_URL: 'http://127.0.0.1:1' })
+const cfg = config({
+  DATA_DIR: dir,
+  OLLAMA_URL: 'http://127.0.0.1:1',
+  CONEXOES_REDE_INTERNA: '127.0.0.1',
+})
 const banco = new Banco()
 let app: ReturnType<typeof criaApp>
 let cookie = ''

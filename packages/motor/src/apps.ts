@@ -11,7 +11,8 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js'
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import { buscaSegura, type OpcoesRede } from './destinoSeguro'
 import type { Ferramenta } from './ferramentas'
 
 /** Onde ficam os segredos das conexões (o servidor cifra; o motor só lê e grava texto). */
@@ -28,6 +29,12 @@ export interface OpcoesApps {
   publicUrl: string
   /** troca o transporte (testes) */
   transporteDe?: (c: Conexao) => Transport
+  /**
+   * Conferência de destino do MCP por HTTP e do OAuth (#527): toda requisição, e cada
+   * redirecionamento, passa por buscaSegura. Exceções da rede interna (ex.: um servidor MCP
+   * local) vêm do servidor, de forma explícita. Padrão: DNS do sistema, sem exceção.
+   */
+  rede?: Omit<OpcoesRede, 'confere'>
 }
 
 /** O que fica guardado (cifrado) de uma conexão OAuth. */
@@ -150,6 +157,9 @@ export class Apps {
 
   constructor(private readonly o: OpcoesApps) {}
 
+  /** fetch do MCP e do OAuth: recusa a rede interna antes de cada salto (#527) */
+  private readonly busca: FetchLike = (url, init) => buscaSegura(String(url), init ?? {}, this.o.rede)
+
   private muda(c: Conexao, d: Parameters<Banco['atualizaConexao']>[1]) {
     const nova = this.o.db.atualizaConexao(c.id, d)
     if (nova) this.o.avisa(nova.workspaceId, { tipo: 'conexao', conexao: nova })
@@ -176,6 +186,7 @@ export class Apps {
     }
     const opcoes = {
       requestInit: { headers },
+      fetch: this.busca,
       ...(c.autenticacao === 'oauth' ? { authProvider: new ProvedorOAuth(c, this.o, null) } : {}),
     }
     return url.pathname.endsWith('/sse')
@@ -299,7 +310,7 @@ export class Apps {
     const estado = crypto.randomUUID()
     this.muda(c, { oauthEstado: estado })
     const provedor = new ProvedorOAuth(c, this.o, estado)
-    const r = await auth(provedor, { serverUrl: c.url })
+    const r = await auth(provedor, { serverUrl: c.url, fetchFn: this.busca })
     if (r === 'AUTHORIZED') {
       this.muda(c, { oauthEstado: null })
       await this.testa(this.o.db.conexao(c.id) ?? c)
@@ -314,7 +325,7 @@ export class Apps {
     const c = this.o.db.conexaoPorEstadoOAuth(estado)
     if (!c) throw new Error('entrada expirada ou desconhecida: comece de novo')
     const provedor = new ProvedorOAuth(c, this.o, estado)
-    const r = await auth(provedor, { serverUrl: c.url, authorizationCode: codigo })
+    const r = await auth(provedor, { serverUrl: c.url, authorizationCode: codigo, fetchFn: this.busca })
     if (r !== 'AUTHORIZED') throw new Error('o servidor não aceitou a entrada')
     this.muda(c, { oauthEstado: null })
     return this.testa(this.o.db.conexao(c.id) ?? c)

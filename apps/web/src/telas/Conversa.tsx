@@ -6,17 +6,19 @@ import {
   podeFalar,
   podeNoCanal,
 } from '@broto/tipos'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, ErroApi } from '../api'
 import { vai } from '../rota'
-import { muda, ouveAvisos, useEstado } from '../store'
+import { muda, ouveAvisos, pega, useEstado } from '../store'
 import { Broto, reage } from '../ui/Broto'
 import { AguardandoRespostas, Bolha, PrecisaDeVoce, precisaSeparador, Separador } from '../ui/Chat'
 import { Icone } from '../ui/Icone'
+import { nomeDoAutor } from '../ui/pecas'
 import { sugestoesPara } from '../ui/sugestoes'
 import { CampoRascunho } from './CampoRascunho'
 import { CartaoComPonteiro } from './CartaoComPonteiro'
 import { meuContexto } from './equipe/comum'
+import { anuncio, decideRolagem, marcou, minha, primeiraNova, resumoChegadas, rotuloBotao } from './lugar'
 import { PainelAgente, PainelCanal } from './PainelAgente'
 import { ResumoDeVolta } from './ResumoDeVolta'
 import { rascunhos } from './rascunhoNoAparelho'
@@ -30,6 +32,12 @@ const junta = (m: Msg, ant: Msg | undefined) =>
       m.criadoEm - ant.criadoEm < 120_000 &&
       !m.partes.some((p) => p.tipo === 'passos'),
   )
+
+const nomeDe = (m: Msg) => {
+  const p = pega().painel
+  return p ? nomeDoAutor(m, p.agentes, p.membros) : ''
+}
+const nomePessoa = () => pega().conta?.pessoa?.nome ?? ''
 
 export function Conversa({
   id,
@@ -50,30 +58,72 @@ export function Conversa({
   const [aprovacoes, setAprovacoes] = useState<Aprovacao[]>([])
   const [digitando, setDigitando] = useState(false)
   const [erro, setErro] = useState('')
-  // a região de status oculta da conversa: o leitor de tela lê só o que vai aqui
-  const [aviso, setAviso] = useState('')
-  const relogioAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const anuncia = (t: string) => {
-    clearTimeout(relogioAviso.current)
-    setAviso('')
-    relogioAviso.current = setTimeout(() => setAviso(t), 50)
-  }
-  useEffect(() => () => clearTimeout(relogioAviso.current), [])
   // buscar nesta conversa: ⌘F abre; Enter vai para a próxima ocorrência
   const [busca, setBusca] = useState<string | null>(null)
   const [achado, setAchado] = useState(0)
-  const rolagem = useRef<HTMLDivElement>(null)
+  const rolagem = useRef<HTMLElement>(null)
   const colado = useRef(true)
+  // não perder o lugar (#670): linha "Novas", o que chegou longe do fim, resposta longa aberta no começo
+  const [novasDesde, setNovasDesde] = useState<string | null>(null)
+  const [chegaram, setChegaram] = useState<Msg[]>([])
+  const [longe, setLonge] = useState(false)
+  const [lendoResposta, setLendoResposta] = useState(false)
+  // a única região de status da conversa (#671): o leitor de tela lê só o que vai aqui
+  const [anunciado, setAnunciado] = useState('')
+  const relogioAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // avisos pontuais (ex.: "Rascunho recuperado"): limpa antes para o mesmo texto ser lido de novo
+  const avisa = (t: string) => {
+    clearTimeout(relogioAviso.current)
+    setAnunciado('')
+    relogioAviso.current = setTimeout(() => setAnunciado(t), 50)
+  }
+  useEffect(() => () => clearTimeout(relogioAviso.current), [])
+  const abriu = useRef(false)
+  // a resposta longa que já abriu no começo: não abre de novo a cada edição, reação ou aprovação
+  const abertaNoInicio = useRef<string | null>(null)
+  const fila = useRef<{
+    n: number
+    quem: string | null
+    ultimo: number
+    timer: ReturnType<typeof setTimeout> | null
+  }>({ n: 0, quem: null, ultimo: 0, timer: null })
 
   useEffect(() => {
     muda(() => ({ aberta: id }))
     let vivo = true
+    const euAgora = pega().conta?.pessoa?.id ?? ''
+    const naoLidas = pega().painel?.conversas.find((c) => c.id === id)?.naoLidas ?? 0
+    abriu.current = false
+    abertaNoInicio.current = null
+    colado.current = true
+    setNovasDesde(null)
+    setChegaram([])
+    setLendoResposta(false)
+    const f = fila.current
+    const anunciadas = new Set<string>()
+    // a região de status fala no máximo a cada 5 s, juntando o que chegou no meio
+    const anuncia = (m: Msg) => {
+      f.n++
+      if (!f.quem && marcou(m, nomePessoa())) f.quem = nomeDe(m)
+      if (f.timer) return
+      f.timer = setTimeout(
+        () => {
+          setAnunciado(anuncio(f.n, f.quem))
+          f.n = 0
+          f.quem = null
+          f.ultimo = Date.now()
+          f.timer = null
+        },
+        Math.max(500, 5000 - (Date.now() - f.ultimo)),
+      )
+    }
     Promise.all([api.conversa(ws, id), api.mensagens(ws, id), api.aprovacoes(ws)])
       .then(([c, ms, aps]) => {
         if (!vivo) return
         setConversa(c.conversa)
         setParticipantes(c.participantes)
         setMensagens(ms)
+        setNovasDesde(primeiraNova(ms, naoLidas, euAgora))
         setAprovacoes(aps)
       })
       .catch((e) => {
@@ -104,6 +154,17 @@ export function Conversa({
           )
         } else {
           setMensagens((ms) => (ms && !ms.some((m) => m.id === a.mensagem.id) ? [...ms, a.mensagem] : ms))
+          const m = a.mensagem
+          // o mesmo aviso pode chegar duas vezes (reconexão do SSE): anuncia e conta uma vez só
+          if (!minha(m, euAgora) && !anunciadas.has(m.id)) {
+            anunciadas.add(m.id)
+            anuncia(m)
+            // longe do fim: não move nada, só conta no botão e marca onde começou
+            if (!colado.current) {
+              setChegaram((l) => (l.some((x) => x.id === m.id) ? l : [...l, m]))
+              setNovasDesde((d) => d ?? m.id)
+            }
+          }
           api.lida(ws, id).catch(() => {})
         }
       }
@@ -125,6 +186,11 @@ export function Conversa({
     return () => {
       vivo = false
       para()
+      if (f.timer) clearTimeout(f.timer)
+      f.timer = null
+      // a contagem é desta conversa: não passa para a próxima
+      f.n = 0
+      f.quem = null
       muda(() => ({ aberta: null }))
     }
   }, [ws, id])
@@ -134,12 +200,58 @@ export function Conversa({
   )
   const pendentes = aprovacoes.filter((a) => a.estado === 'pendente' && a.conversaId === id)
 
-  // desce sozinho quando chega algo, a não ser que a pessoa tenha subido para ler
+  // ao abrir: na linha "Novas" se ela está a mais de uma tela do fim; senão no fim.
+  // depois: desce sozinho só para quem está no fim; resposta de agente mais alta que a tela para no começo
   // biome-ignore lint/correctness/useExhaustiveDependencies: rola quando muda o que aparece embaixo
-  useEffect(() => {
+  useLayoutEffect(() => {
     const r = rolagem.current
-    if (r && colado.current) r.scrollTop = r.scrollHeight
-  }, [mensagens?.length, ativas.length, pendentes.length, digitando])
+    if (!r || !mensagens) return
+    if (!abriu.current) {
+      abriu.current = true
+      const linha = document.getElementById('linha-novas')
+      if (linha && r.scrollHeight - linha.offsetTop > 2 * r.clientHeight) {
+        r.scrollTop = linha.offsetTop - 12
+        colado.current = false
+        setLonge(true)
+      } else r.scrollTop = r.scrollHeight
+      return
+    }
+    const ultima = mensagens[mensagens.length - 1]
+    const el = ultima ? document.getElementById(`msg-${ultima.id}`) : null
+    const acao = decideRolagem({
+      noFim: colado.current,
+      lendoResposta,
+      minha: Boolean(ultima && minha(ultima, eu) && colado.current),
+      deAgente: ultima?.autorTipo === 'agente',
+      alturaUltima: el?.offsetHeight ?? 0,
+      visivel: r.clientHeight,
+      jaAbriu: Boolean(ultima && abertaNoInicio.current === ultima.id),
+    })
+    if (acao === 'fim') r.scrollTop = r.scrollHeight
+    if (acao === 'inicio' && el && ultima) {
+      abertaNoInicio.current = ultima.id
+      r.scrollTop = el.offsetTop - 12
+      colado.current = false
+      setLendoResposta(true)
+    }
+  }, [mensagens, ativas.length, pendentes.length, digitando, lendoResposta])
+
+  const vaiAoFim = () => {
+    const r = rolagem.current
+    if (!r) return
+    const linha = document.getElementById('linha-novas')
+    const naLinha = !lendoResposta && linha && linha.offsetTop - 12 > r.scrollTop + r.clientHeight
+    const top = naLinha ? linha.offsetTop - 12 : r.scrollHeight
+    const reduzido = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    r.scrollTo({ top, behavior: reduzido ? 'auto' : 'smooth' })
+    if (!naLinha) {
+      colado.current = true
+      setLendoResposta(false)
+      setChegaram([])
+    }
+  }
+  const vaiAoFimAgora = useRef(vaiAoFim)
+  vaiAoFimAgora.current = vaiAoFim
 
   const agente = useMemo(
     () => (conversa?.agenteId ? (painel?.agentes.find((a) => a.id === conversa.agenteId) ?? null) : null),
@@ -151,6 +263,12 @@ export function Conversa({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         setBusca((b) => b ?? '')
+      }
+      // ⌘↓ vai para o fim sem tirar o foco do campo; dentro do campo o cursor também vai ao fim do texto
+      if ((e.metaKey || e.ctrlKey) && e.key === 'ArrowDown') {
+        const t = e.target as HTMLElement | null
+        if (!t?.closest('textarea, input, [contenteditable="true"]')) e.preventDefault()
+        vaiAoFimAgora.current()
       }
     }
     window.addEventListener('keydown', f)
@@ -193,6 +311,9 @@ export function Conversa({
   const ultimaDoAgente = ativas.length
     ? undefined
     : [...mensagens].reverse().find((m) => m.autorTipo === 'agente')
+  const chegadas = resumoChegadas(chegaram, nomeDe, nomePessoa())
+  const rotulo = rotuloBotao(chegadas, lendoResposta)
+  const mostraBotao = lendoResposta || chegadas.n > 0 || longe
 
   return (
     <div className="conversa-tela">
@@ -268,108 +389,149 @@ export function Conversa({
             <Icone nome="busca" tamanho={15} />
           </button>
         )}
-        <div
-          className="linha-tempo"
-          ref={rolagem}
-          aria-live="polite"
-          onScroll={(e) => {
-            const r = e.currentTarget
-            colado.current = r.scrollHeight - r.scrollTop - r.clientHeight < 80
-          }}
-        >
-          {semPedido && agente && (
-            <CartaoComPonteiro agente={agente} className="vazio-agente">
-              <Broto
-                cor={agente.cor}
-                estado={agente.estado}
-                expressao={digitando ? 'attentif' : agente.expressao}
-                olhar={digitando ? 'baixo' : undefined}
-                agenteId={agente.id}
-                tamanho={96}
-                seguir={!digitando}
-                interativo
-                reacao="piscadinha"
-              />
-              <h2>
-                <span className="vazio-cinza">{agente.nome} está pronto.</span>
-                <br />
-                Peça e veja {agente.nome.length > 10 ? 'o agente' : agente.nome}{' '}
-                <em className="palavra-viva">trabalhar</em>.
-              </h2>
-              <p className="discreto">{agente.funcao || 'Escreve, organiza, lembra e chama colegas.'}</p>
-              <div className="vazio-sugestoes">
-                {sugestoesPara(agente).map((t) => (
-                  <button key={t} type="button" className="sugestao" onClick={() => api.envia(ws, id, t)}>
-                    {t}
-                  </button>
-                ))}
-                {painel.habilidades
-                  .filter((h) => !h.agenteId || h.agenteId === agente.id)
-                  .slice(0, 2)
-                  .map((h) => (
-                    <button
-                      key={h.id}
-                      type="button"
-                      className="sugestao"
-                      onClick={() => api.envia(ws, id, `/${h.nome}`)}
-                    >
-                      <Icone nome="raio" tamanho={12} /> /{h.nome}
+        <div className="lugar-area">
+          <section
+            className="linha-tempo"
+            ref={rolagem}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: a lista rola pelo teclado e o Esc tira a linha "Novas"
+            tabIndex={0}
+            aria-label={`Mensagens de ${nomeConversa}`}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && e.target === e.currentTarget) setNovasDesde(null)
+            }}
+            onScroll={(e) => {
+              const r = e.currentTarget
+              const dist = r.scrollHeight - r.scrollTop - r.clientHeight
+              colado.current = dist < 80
+              const l = dist > r.clientHeight
+              if (l !== longe) setLonge(l)
+              if (colado.current) {
+                if (chegaram.length) setChegaram([])
+                if (lendoResposta) setLendoResposta(false)
+              }
+            }}
+          >
+            {semPedido && agente && (
+              <CartaoComPonteiro agente={agente} className="vazio-agente">
+                <Broto
+                  cor={agente.cor}
+                  estado={agente.estado}
+                  expressao={digitando ? 'attentif' : agente.expressao}
+                  olhar={digitando ? 'baixo' : undefined}
+                  agenteId={agente.id}
+                  tamanho={96}
+                  seguir={!digitando}
+                  interativo
+                  reacao="piscadinha"
+                />
+                <h2>
+                  <span className="vazio-cinza">{agente.nome} está pronto.</span>
+                  <br />
+                  Peça e veja {agente.nome.length > 10 ? 'o agente' : agente.nome}{' '}
+                  <em className="palavra-viva">trabalhar</em>.
+                </h2>
+                <p className="discreto">{agente.funcao || 'Escreve, organiza, lembra e chama colegas.'}</p>
+                <div className="vazio-sugestoes">
+                  {sugestoesPara(agente).map((t) => (
+                    <button key={t} type="button" className="sugestao" onClick={() => api.envia(ws, id, t)}>
+                      {t}
                     </button>
                   ))}
-              </div>
-            </CartaoComPonteiro>
-          )}
-          {canal && mensagens.length === 0 && (
-            <div className="vazio-agente">
-              <span className="canal-icone enorme">
-                <Icone nome="hash" tamanho={34} />
-              </span>
-              <h2>
-                <span className="vazio-cinza">#{conversa.nome}</span>
-                <br />
-                Comece a conversa.
-              </h2>
-              <p className="discreto">Use @nome para chamar um agente. Todo mundo do canal vê.</p>
-            </div>
-          )}
-          {mensagens.map((m, i) => {
-            const ant = mensagens[i - 1]
-            const sep = precisaSeparador(m, ant)
-            return (
-              <div
-                key={m.id}
-                id={`msg-${m.id}`}
-                className={`linha-msg ${achados.includes(m.id) ? 'achada' : ''} ${m.id === atual ? 'achada-atual' : ''}`}
-              >
-                {sep && <Separador em={m.criadoEm} />}
-                <Bolha
-                  m={m}
-                  aprovacoes={aprovacoes}
-                  canal={variasVozes}
-                  agrupada={!sep && junta(m, ant)}
-                  comoFizAberto={comoFiz}
-                  abreThread={(t) => vai(`/w/${ws}/c/${id}/t/${t}`)}
-                  edita={(mid, t) => api.editaMensagem(ws, mid, t)}
-                  aoEditar={agente ? () => reage(agente.id, 'inclina-curioso') : undefined}
-                  refaz={m.id === ultimaDoAgente?.id ? () => api.refaz(ws, id).catch(() => {}) : undefined}
-                />
-              </div>
-            )
-          })}
-          {pensando && (
-            <output className="pensando-linha" aria-label={`${agente.nome} está pensando`}>
-              <Broto cor={agente.cor} agenteId={agente.id} estado="pensando" tamanho={28} />
-              <span className="pensando-texto">
-                {agente.atividade || 'Pensando'}
-                <span className="reticencias" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
+                  {painel.habilidades
+                    .filter((h) => !h.agenteId || h.agenteId === agente.id)
+                    .slice(0, 2)
+                    .map((h) => (
+                      <button
+                        key={h.id}
+                        type="button"
+                        className="sugestao"
+                        onClick={() => api.envia(ws, id, `/${h.nome}`)}
+                      >
+                        <Icone nome="raio" tamanho={12} /> /{h.nome}
+                      </button>
+                    ))}
+                </div>
+              </CartaoComPonteiro>
+            )}
+            {canal && mensagens.length === 0 && (
+              <div className="vazio-agente">
+                <span className="canal-icone enorme">
+                  <Icone nome="hash" tamanho={34} />
                 </span>
-              </span>
-            </output>
+                <h2>
+                  <span className="vazio-cinza">#{conversa.nome}</span>
+                  <br />
+                  Comece a conversa.
+                </h2>
+                <p className="discreto">Use @nome para chamar um agente. Todo mundo do canal vê.</p>
+              </div>
+            )}
+            {mensagens.map((m, i) => {
+              const ant = mensagens[i - 1]
+              const sep = precisaSeparador(m, ant)
+              return (
+                <div
+                  key={m.id}
+                  id={`msg-${m.id}`}
+                  className={`linha-msg ${achados.includes(m.id) ? 'achada' : ''} ${m.id === atual ? 'achada-atual' : ''}`}
+                >
+                  {sep && <Separador em={m.criadoEm} />}
+                  {m.id === novasDesde && (
+                    // biome-ignore lint/a11y/useSemanticElements: o separador leva o rótulo "Novas" dentro
+                    <div
+                      id="linha-novas"
+                      className="linha-novas"
+                      role="separator"
+                      aria-label="Mensagens novas"
+                    >
+                      <span>Novas</span>
+                    </div>
+                  )}
+                  <Bolha
+                    m={m}
+                    aprovacoes={aprovacoes}
+                    canal={variasVozes}
+                    agrupada={!sep && junta(m, ant)}
+                    comoFizAberto={comoFiz}
+                    abreThread={(t) => vai(`/w/${ws}/c/${id}/t/${t}`)}
+                    edita={(mid, t) => api.editaMensagem(ws, mid, t)}
+                    aoEditar={agente ? () => reage(agente.id, 'inclina-curioso') : undefined}
+                    refaz={m.id === ultimaDoAgente?.id ? () => api.refaz(ws, id).catch(() => {}) : undefined}
+                  />
+                </div>
+              )
+            })}
+            {pensando && (
+              <output className="pensando-linha" aria-label={`${agente.nome} está pensando`}>
+                <Broto cor={agente.cor} agenteId={agente.id} estado="pensando" tamanho={28} />
+                <span className="pensando-texto">
+                  {agente.atividade || 'Pensando'}
+                  <span className="reticencias" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                </span>
+              </output>
+            )}
+          </section>
+          {mostraBotao && (
+            <button
+              type="button"
+              className={`ir-fim${rotulo.texto ? ' pilula' : ''}${lendoResposta ? ' fim-resposta' : chegadas.marcaram ? ' marcada' : ''}`}
+              aria-label={rotulo.aria}
+              title="Ir para o fim (⌘↓)"
+              onClick={vaiAoFim}
+            >
+              <Icone nome="baixo" tamanho={14} />
+              {rotulo.texto && <span className="ir-fim-conta">{rotulo.texto}</span>}
+              {!lendoResposta && chegadas.n > 0 && (
+                <span className="ir-fim-quem">{chegadas.marcaram ? 'marcaram você' : chegadas.quem}</span>
+              )}
+            </button>
           )}
         </div>
+        <output className="so-leitor">{anunciado}</output>
 
         <div className="conversa-rodape">
           <ResumoDeVolta />
@@ -388,7 +550,7 @@ export function Conversa({
           ) : (
             <CampoRascunho
               chave={{ pessoa: eu, ws, conversa: id, thread: null }}
-              anuncia={anuncia}
+              anuncia={avisa}
               para={nomeConversa}
               agente={agente}
               onDigitando={setDigitando}
@@ -398,6 +560,9 @@ export function Conversa({
               }}
               envia={async (t) => {
                 colado.current = true
+                setNovasDesde(null)
+                setChegaram([])
+                setLendoResposta(false)
                 await api.envia(ws, id, t)
               }}
               placeholder={
@@ -416,7 +581,7 @@ export function Conversa({
         <Thread
           conversaId={id}
           threadId={thread}
-          anuncia={anuncia}
+          anuncia={avisa}
           aprovacoes={aprovacoes}
           canal={variasVozes}
           fecha={() => vai(`/w/${ws}/c/${id}`)}
@@ -428,9 +593,6 @@ export function Conversa({
           <PainelCanal conversa={conversa} participantes={participantes} />
         ) : null
       ) : null}
-      <p className="so-leitor" role="status">
-        {aviso}
-      </p>
     </div>
   )
 }

@@ -88,9 +88,19 @@ class ErroPedido extends Error {
   constructor(
     readonly status: number,
     msg: string,
+    /** campos a mais no corpo do erro (ex.: precisaCodigo) */
+    readonly extra: Record<string, unknown> = {},
   ) {
     super(msg)
   }
+}
+
+/** Na demonstração qualquer código de 6 números serve; sem código, pede como o servidor (#597). */
+function codigoDemo(codigo: unknown) {
+  const c = String(codigo ?? '').replace(/\s/g, '')
+  if (!c) throw new ErroPedido(401, 'Digite o código do seu app autenticador.', { precisaCodigo: true })
+  if (!/^\d{6}$/.test(c))
+    throw new ErroPedido(401, 'Esse código não confere. Use o mais recente.', { precisaCodigo: true })
 }
 
 // ---- estado
@@ -3594,9 +3604,19 @@ function trata(p: Pedido): [number, unknown] {
     if (r1 === 'senha') {
       if (String(b.nova ?? '').length < 8)
         throw new ErroPedido(400, 'a senha precisa de pelo menos 8 caracteres')
-      for (let i = sessoesDemo.length - 1; i >= 0; i--)
-        if (!sessoesDemo[i]?.atual && sessoesDemo[i]?.tipo === 'navegador') sessoesDemo.splice(i, 1)
-      return [200, { ok: true }]
+      // com 2FA ligado, trocar a senha também pede o código (#597)
+      if (eu.doisFatores) codigoDemo(b.codigo)
+      let tokensApagados = 0
+      for (let i = sessoesDemo.length - 1; i >= 0; i--) {
+        const s = sessoesDemo[i]
+        if (!s || s.atual) continue
+        if (s.tipo === 'navegador' || b.apagarTokens === true) {
+          if (s.tipo === 'token') tokensApagados++
+          sessoesDemo.splice(i, 1)
+        }
+      }
+      const tokensMantidos = sessoesDemo.filter((s) => s.tipo === 'token').length
+      return [200, { ok: true, tokensApagados, tokensMantidos }]
     }
     if (r1 === 'sessoes') {
       if (m === 'DELETE') {
@@ -3629,12 +3649,15 @@ function trata(p: Pedido): [number, unknown] {
         ]
       }
       if (r2 === 'ligar') {
+        if (eu.doisFatores)
+          throw new ErroPedido(409, 'O 2FA já está ligado. Desligue antes de trocar o autenticador.')
         if (!/^\d{6}$/.test(String(b.codigo ?? '').replace(/\s/g, '')))
           throw new ErroPedido(400, 'Digite os 6 números do app.')
         eu.doisFatores = true
         return [200, conta().pessoa]
       }
       if (r2 === 'desligar') {
+        codigoDemo(b.codigo)
         eu.doisFatores = false
         return [200, conta().pessoa]
       }
@@ -5162,7 +5185,8 @@ export async function responde(metodo: string, url: string, corpoTxt: string | n
     const status = e instanceof ErroPedido ? e.status : 500
     const msg = e instanceof ErroPedido ? e.message : 'Algo deu errado do nosso lado.'
     if (!(e instanceof ErroPedido)) console.error(e)
-    return new Response(JSON.stringify({ erro: msg }), {
+    const extra = e instanceof ErroPedido ? e.extra : {}
+    return new Response(JSON.stringify({ erro: msg, ...extra }), {
       status,
       headers: { 'content-type': 'application/json' },
     })

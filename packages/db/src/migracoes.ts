@@ -682,4 +682,8 @@ export const MIGRACOES: string[] = [
     PRIMARY KEY (pessoa_id, versao)
   );
   `,
+  // 2FA (#577): o último passo TOTP aceito, para recusar o mesmo código de novo
+  `
+  ALTER TABLE pessoas ADD COLUMN totp_ultimo_passo INTEGER;
+  `,
 ]

@@ -18,6 +18,30 @@ aplicam `Ajudante.movimentoAtual` e ouvem `aoMudarMovimento`:
 O painel informa a vista com `mudaVista`. Energia e movimento reduzido vêm de `Sistema.swift`
 (notificações do sistema e uma conferência a cada 30 s).
 
+Passo 2 de 6: a ponte e o painel no lugar certo, ainda sem o broto (passo 3).
+
+## Painel
+
+- `NSPanel` sem borda, que não rouba o foco (`.nonactivatingPanel`, nunca chave nem principal),
+  no nível da barra de menu + 3, em todos os espaços, fora do Exposé e do ⌘Tab.
+- Sem `fullScreenAuxiliary`: o painel não entra no espaço de um app em tela cheia. Além disso,
+  some quando uma janela de outro app cobre a tela inteira, barra de menu inclusive
+  (apresentação, jogo), e volta quando ela sai. Lê só camada, dono e quadro das janelas, que não
+  pedem a permissão de gravar a tela.
+- Com notch: mede o notch pelo vão entre `auxiliaryTopLeftArea` e `auxiliaryTopRightArea`, na
+  altura de `safeAreaInsets.top`. A ilha é o notch com uma aba de 72 pt de cada lado para o broto do time; painel aberto 600 × 160 (spec v2 da #476). Sem as áreas auxiliares medidas, notch de 184 pt centrado.
+- Sem notch (Mac sem notch, monitor externo): uma pílula centralizada dentro da barra de menu.
+- Tela: a escolhida pela pessoa pelo UUID do monitor (o ajuste vem no passo 5), senão a com
+  notch, senão a da barra de menu. Com o Mac fechado, vai para a da barra de menu.
+- Refeito a cada aviso do sistema (telas, espaço, app ativo, app que fecha, acordar), com uma
+  segunda conferência logo depois, porque a lista de janelas muda um instante após o aviso. Sem
+  relógio fixo: parado, não gasta nada.
+- Fora da ilha o clique atravessa (`ignoresMouseEvents`); só com o ponteiro dentro dela o painel
+  recebe o clique. Sem notch, a área do mouse é só a pílula.
+
+As contas ficam em `Sources/NotchTela` (sem AppKit, com testes de cada caso); o painel em
+`Sources/broto-notch/Painel.swift` só lê o `NSScreen` e aplica.
+
 ## Ponte
 
 Processo filho com stdin/stdout, um JSON por linha, com a versão primeiro: `{"v":1,"tipo":...}`.
@@ -60,6 +84,6 @@ versão.
 
 ```sh
 swift build          # .build/debug/broto-notch
-swift test           # protocolo e estado do ajudante
+swift test           # protocolo, estado do ajudante e posição em cada tela
 bun test apps/desktop/src/notch.test.ts   # da raiz: a ponte, e com o binário se ele existir
 ```

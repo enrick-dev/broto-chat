@@ -7,6 +7,7 @@
   --elevada: #2a2a2a;
   --bolha: #262626;
   --linha: #2d2d2d;
+  --linha-campo: #737373;
   --texto: #f5f5f5;
   --texto-suave: #a8a8a8;
   --texto-fraco: #919191;
@@ -31,6 +32,7 @@
   --elevada: #ececec;
   --bolha: #f1f1f1;
   --linha: #e3e3e3;
+  --linha-campo: #858585;
   --texto: #141414;
   --texto-suave: #575757;
   --texto-fraco: #6b6b6b;
@@ -56,6 +58,7 @@
     --elevada: #ececec;
     --bolha: #f1f1f1;
     --linha: #e3e3e3;
+    --linha-campo: #858585;
     --texto: #141414;
     --texto-suave: #575757;
     --texto-fraco: #6b6b6b;
