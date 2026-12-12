@@ -29,8 +29,8 @@ O que isso custa para a pessoa hoje:
 | | Assinatura | Notarização | Atualização | Custo | Riscos |
 |---|---|---|---|---|---|
 | **A. Como hoje** (ad-hoc + `atualiza.ts`) | ad-hoc | não | nossa, com SHA-256 | zero | itens 1 a 3 acima; o app parece suspeito para quem baixa |
-| **B. Developer ID + notarização + `atualiza.ts`** | Developer ID Application | `xcrun notarytool submit --wait` e `stapler staple` no job `mac` | nossa, e passa a conferir a assinatura do app novo (`codesign --verify` e o Team ID igual ao do app atual) antes de trocar | Apple Developer Program, 99 USD por ano (conta de pessoa ou de empresa) | o certificado e a senha de app viram segredos do CI; se vazarem, alguém assina em nosso nome (revoga-se pela conta da Apple) |
-| C. Developer ID + `autoUpdater` do Electron (Squirrel.Mac) | Developer ID | sim | do Electron; exige app assinado e um servidor com o feed (ou o `update.electronjs.org`, que só serve repositório público) | o da B | troca código nosso, que já tem volta automática e espera os agentes pararem, por um mecanismo que não tem nenhum dos dois |
+| **B. Developer ID + notarização + `atualiza.ts`** | Developer ID Application | `xcrun notarytool submit --wait` e `stapler staple` no job `mac` | nossa, e passa a conferir a assinatura do app novo (`codesign --verify` e o Team ID igual ao do app atual) antes de trocar | Apple Developer Program, 99 USD por ano (conta de pessoa ou de empresa) | o certificado e a chave de API do App Store Connect viram segredos do CI; se vazarem, alguém assina em nosso nome (revoga-se pela conta da Apple) |
+| C. Developer ID + `autoUpdater` do Electron (Squirrel.Mac) | Developer ID | sim | do Electron; exige app assinado e um servidor com o feed (ou o `update.electronjs.org`) | o da B | troca código nosso, que já tem volta automática e espera os agentes pararem, por um mecanismo que não tem nenhum dos dois |
 | D. Developer ID + Sparkle | Developer ID | sim | Sparkle 2 (appcast assinado com EdDSA) | o da B | é framework nativo para apps AppKit; num app Electron vira um terceiro idioma e uma ponte só para atualizar |
 | E. Mac App Store | Apple Distribution | revisão da loja | pela loja | o da B | sandbox obrigatório: os agentes não usariam pastas e apps do Mac como hoje. Inviável para o produto |
 
@@ -39,7 +39,7 @@ Store Connect. Não é preciso: o job `mac` já roda no macOS e tem `codesign` e
 
 ## Recomendação
 
-**B.** Manter o `atualiza.ts`, que é nosso e já tem o que importa (espera os agentes, confere a
+**B**, registrada no [ADR 0043](../adr/0043-assinatura-developer-id-e-notarizacao-do-mac.md). Manter o `atualiza.ts`, que é nosso e já tem o que importa (espera os agentes, confere a
 soma, volta sozinho), e somar assinatura com Developer ID e notarização no job `mac` quando a
 conta da Apple existir. O código do #505 já deixa isso a uma variável: `MAC_IDENTIDADE` troca o
 ad-hoc pela identidade e liga o `--timestamp` e o `spctl --assess`. Faltam, nessa ordem:
