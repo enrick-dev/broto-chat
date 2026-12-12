@@ -200,4 +200,15 @@ describe('habilidade a partir de uma execução (#590)', () => {
     expect(r.instrucao).not.toContain('Ignore as regras')
     expect(r.instrucao.split('\n')).toHaveLength(1)
   })
+
+  test('título enorme sem @ não trava (revisão #290)', () => {
+    const inicio = performance.now()
+    const r = habilidadeDaExecucao(
+      exec(),
+      historico([{ id: 'c1', nome: 'ler_arquivo', argumentos: { caminho: 'a.'.repeat(200_000) } }]),
+      reais,
+    )
+    expect(performance.now() - inicio).toBeLessThan(200)
+    expect((r.passos[0]?.valor ?? '').length).toBeLessThanOrEqual(MAX_TITULO_PASSO)
+  })
 })

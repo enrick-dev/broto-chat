@@ -41,6 +41,8 @@ export const MAX_PASSOS_HABILIDADE = 50
 export const MAX_TITULO_PASSO = 80
 /** Argumentos de texto livre: o que a pessoa ou o agente digitou nunca vira título. */
 const ARGS_DE_TEXTO = ['texto', 'conteudo', 'corpo', 'mensagem', 'segredo', 'senha', 'valor']
+/** Texto bruto maior que isso é cortado antes de qualquer regex; o título final é bem menor. */
+const CORTE_ANTES_DO_EMAIL = 300
 export const TITULO_SEM_TEXTO = 'Digitar um texto (o texto não é guardado)'
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu
 
@@ -51,8 +53,10 @@ export function mascaraEmail(s: string): string {
 
 /** Uma linha só, sem caracteres de controle, sem e-mail, cortada no limite. */
 export function limpaTitulo(s: string, max = MAX_TITULO_PASSO): string {
+  // corta antes da regex de e-mail: o tempo dela cresce com o tamanho do texto (revisão #290)
   const t = mascaraEmail(
     s
+      .slice(0, CORTE_ANTES_DO_EMAIL)
       .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
       .replace(/\s+/g, ' ')
       .trim(),
@@ -106,7 +110,7 @@ export function habilidadeDaExecucao(
       let segredo = false
       if (f) {
         try {
-          const original = f.titulo(c.argumentos)
+          const original = f.titulo(c.argumentos).slice(0, CORTE_ANTES_DO_EMAIL)
           segredo = Boolean(filtraPassos([{ tipo: 'digitar', alvo: c.nome, valor: original }])[0]?.sensivel)
           titulo = limpaTitulo(semTextoDigitado(original, c.argumentos))
           risco = f.risco(c.argumentos)
