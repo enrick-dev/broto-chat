@@ -336,4 +336,56 @@ describe('aprovações: casos de negação', () => {
     expect(dep?.leituraDaPessoa).toBe(true)
     expect(dep?.alterada).toBe(false)
   })
+
+  test('"liberar sempre" de ferramenta de app sem impressão do pedido (reinício) aprova só desta vez', async () => {
+    const cx = banco.criaConexao({
+      workspaceId: ws,
+      app: 'mcp',
+      nome: 'Notas',
+      slug: 'notas',
+      transporte: 'http',
+      url: 'http://127.0.0.1:1',
+      args: [],
+      autenticacao: 'nenhuma',
+    })
+    banco.atualizaConexao(cx.id, {
+      estado: 'ligada',
+      ferramentas: [
+        {
+          nome: 'apagar',
+          titulo: 'Apagar',
+          descricao: '',
+          parametros: {},
+          soLeitura: false,
+          destrutiva: false,
+          impressao: 'imp-atual',
+        },
+      ],
+    } as never)
+    const w = await dona('GET', `/api/w/${ws}`)
+    const seiva = w.dados.agentes[0]
+    await dona('PATCH', `/api/w/${ws}/agentes/${seiva.id}`, {
+      acessos: { ...seiva.acessos, [`app:${cx.id}`]: 'escrever' },
+    })
+    const geral = w.dados.conversas.find((c: { nome: string }) => c.nome === 'geral')
+    const real = await geraPedido('@Seiva rode `echo sempre-app`')
+    const ap = banco.criaAprovacao({
+      workspaceId: ws,
+      execucaoId: real.execucaoId,
+      agenteId: seiva.id,
+      conversaId: geral.id,
+      ferramenta: 'notas__apagar',
+      argumentos: {},
+      chamadaId: 'c1',
+      titulo: 'Notas: Apagar',
+      resumo: '',
+      risco: 'medio',
+      motivo: 'teste',
+      liberavel: true,
+    } as never)
+    const r = await dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, { decisao: 'aprovada', sempre: true })
+    expect(r.status).toBe(200)
+    const dep = (await dona('GET', `/api/w/${ws}/agentes/${seiva.id}`)).dados.agente
+    expect(dep.sempreAprovado.some((k: string) => k.startsWith('notas__apagar'))).toBe(false)
+  })
 })
