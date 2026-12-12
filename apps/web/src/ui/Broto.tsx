@@ -29,6 +29,43 @@ export function reage(agenteId: string, reacao: string, opcoes?: OpcoesReage) {
   return reator.reage(agenteId, reacao, opcoes)
 }
 
+/**
+ * Agentes dormindo que a pessoa acordou ao começar a escrever para eles (#554): ficam de olhos
+ * abertos enquanto ela digita e um pouco depois, e voltam a dormir sozinhos.
+ */
+export const ACORDADO_MS = 15000
+const acordados = new Map<string, ReturnType<typeof setTimeout>>()
+const ouvemAcordar = new Set<() => void>()
+const avisaAcordar = () => {
+  for (const f of ouvemAcordar) f()
+}
+
+/** Abre os olhos dos Brotos do agente; devolve se ele estava dormindo (acabou de acordar). */
+export function acorda(agenteId: string): boolean {
+  const antes = acordados.get(agenteId)
+  if (antes !== undefined) clearTimeout(antes)
+  acordados.set(
+    agenteId,
+    setTimeout(() => {
+      acordados.delete(agenteId)
+      avisaAcordar()
+    }, ACORDADO_MS),
+  )
+  if (antes === undefined) avisaAcordar()
+  return antes === undefined
+}
+
+function useAcordado(agenteId: string | undefined) {
+  return useSyncExternalStore(
+    (f) => {
+      ouvemAcordar.add(f)
+      return () => ouvemAcordar.delete(f)
+    },
+    () => (agenteId ? acordados.has(agenteId) : false),
+    () => false,
+  )
+}
+
 /** Brotos vivos no agendador (para o espreguiçar na volta). */
 const vivos = new Set<{ agenteId: string; el: HTMLElement | null }>()
 const VOLTA_LONGA_MS = 30 * 60 * 1000
@@ -113,7 +150,7 @@ function useOcioso() {
 /** O Broto animado (Web Component do broto-chat-mascot). */
 export function Broto({
   cor = 'ouro',
-  estado = 'parado',
+  estado: estadoDoAgente = 'parado',
   tamanho = 28,
   seguir = false,
   expressao,
@@ -139,6 +176,9 @@ export function Broto({
 }) {
   const ref = useRef<BrotoPetElement>(null)
   const caixa = useRef<HTMLSpanElement>(null)
+  // a pessoa escrevendo acorda o agente dormindo (só a cara: o estado real não muda)
+  const acordado = useAcordado(agenteId)
+  const estado = acordado && estadoDoAgente === 'dormindo' ? 'parado' : estadoDoAgente
   const congela = useOcioso() && estado === 'parado' && !interativo
   const foraDaTela = useRef(false)
   const dados = useRef({ estado, tamanho, congela, expressao })

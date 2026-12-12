@@ -2056,6 +2056,73 @@ kbd {
   background: var(--ia);
 }
 
+/* barra de uso contra um teto (ui/BarraUso): cor pelo papel, estado também em texto */
+.barra-uso-caixa {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+.barra-uso-rotulo {
+  color: var(--texto-suave);
+}
+.barra-uso-texto {
+  color: var(--texto);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.barra-uso-texto strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.barra-uso-aviso {
+  font-weight: 600;
+}
+.barra-uso-trilho {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--texto) 12%, transparent);
+  overflow: hidden;
+}
+.barra-uso-preenche {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pronto);
+  transition: width 0.3s ease;
+}
+.nivel-perto .barra-uso-preenche {
+  background: var(--atencao);
+}
+.nivel-no-teto .barra-uso-preenche {
+  background: var(--risco);
+}
+.nivel-erro .barra-uso-texto {
+  white-space: normal;
+  overflow: visible;
+}
+.barra-uso-tentar {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--texto);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.barra-uso-tentar:focus-visible {
+  border-radius: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .barra-uso-preenche {
+    transition: none;
+  }
+}
+
 /* ---- telas estreitas: um layout de celular, não um desktop espremido */
 
 /* ---- galeria de agentes: mascotes grandes, um palco por agente */
@@ -2511,6 +2578,12 @@ kbd {
 }
 .menu-kbd {
   margin-left: auto;
+  padding: 0 0 0 16px;
+  border: 0;
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--texto-suave);
 }
 
 /* ---- uso e custo */
@@ -2900,7 +2973,9 @@ kbd {
   line-height: 1.35;
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
 }
-.balao::after {
+/* a seta só no balão de fala do Broto; o balão de menu (.balao em molde.css) não tem seta */
+.balao-cima::after,
+.balao-pontos::after {
   content: "";
   position: absolute;
   width: 10px;
@@ -4696,4 +4771,50 @@ kbd {
     transition: none;
     transform: scaleX(0.5);
   }
+}
+
+/* ---- entrar: painel do servidor e da máquina */
+.painel-servidor {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-painel);
+  font-size: 13px;
+}
+.painel-servidor dt {
+  color: var(--texto-suave);
+}
+.painel-servidor dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.painel-servidor .estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.painel-servidor .estado::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--atencao);
+}
+.painel-servidor .estado.ok::before {
+  background: var(--pronto);
+}
+.painel-servidor .estado.fora::before {
+  background: var(--erro);
+}
+.painel-servidor .endereco.suave {
+  color: var(--texto-suave);
+}
+.painel-servidor .endereco {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

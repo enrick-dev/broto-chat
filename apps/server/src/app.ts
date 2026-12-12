@@ -13,6 +13,7 @@ import {
   descreve,
   desfaz,
   ErroDecisao,
+  escopoDoMotor,
   type GanchosGestao,
   Motor,
   nomeDeHabilidade,
@@ -44,6 +45,7 @@ import {
   criaCiclo,
   custo,
   DELEGACAO_ABERTA,
+  DESFAZER_ESCOPO_MS,
   deMarkdown,
   deSkillMd,
   descreveErro,
@@ -77,6 +79,7 @@ import {
   podeAprovar,
   podeFalar,
   podeNoCanal,
+  podeReduzir,
   type RespostaSaude,
   redige,
   type Setor,
@@ -125,8 +128,24 @@ import { BloqueioTotp, ipDoPedido, Limitador, limitaPorIp, recusaComEspera } fro
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
 import { catalogoDaPessoa, respondeMcp } from './mcp'
 import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
-import { caminhoSeguro, criaLog, type Log, Metricas, observa, tokenMetricasCerto } from './observabilidade'
+import {
+  caminhoSeguro,
+  criaLog,
+  type Log,
+  Metricas,
+  observa,
+  RegistroErros,
+  tokenMetricasCerto,
+} from './observabilidade'
 import { rotasSso, SEGREDO_SSO, workspacesDoDominio } from './rotasSso'
+import {
+  type EstadoVersao,
+  lerDisco,
+  montaSaude,
+  registraCopia,
+  registraVersao,
+  type UltimaCopia,
+} from './saude'
 import { hashTokenScim, novoTokenScim, rotasScim } from './scim'
 import { descobre } from './sso'
 import { urlInsegura } from './urlSegura'
@@ -145,8 +164,12 @@ export interface Dependencias {
   nuvens?: ProvedorNuvem[]
   /** troca o fetch do webhook de auditoria (testes) */
   fetch?: typeof fetch
+  /** troca a leitura do espaço em disco (testes) */
+  disco?: typeof lerDisco
   /** troca o log (testes) */
   log?: Log
+  /** erros recentes deste servidor (o main.ts passa o mesmo que pega os erros do processo) */
+  erros?: RegistroErros
   /** troca o fetch da descoberta e do teste de modelos locais (testes) */
   buscaLocal?: typeof fetch
   /** troca o fetch do GitHub App (testes) */
@@ -360,6 +383,7 @@ function validaModeloReserva(
 export function criaApp(d: Dependencias) {
   const { config: cfg, db, cifra } = d
   const central = new Central()
+  registraVersao(db, VERSAO)
   const chaves = new Map<string, string>()
 
   const carregaChaves = async (ws: Id) => {
@@ -446,6 +470,7 @@ export function criaApp(d: Dependencias) {
         recuoMs: cfg.PROVEDOR_RECUO_MS,
         recuoMaxMs: cfg.PROVEDOR_RECUO_MAX_MS,
       },
+      limiteFerramentas: cfg.FERRAMENTAS_LIMITE,
       ...(cfg.MEMORIA_EMBEDDINGS === 'ligado'
         ? { embeddings: { modelo: cfg.MEMORIA_EMBEDDING_MODELO } }
         : {}),
@@ -550,6 +575,7 @@ export function criaApp(d: Dependencias) {
   const app = new Hono<{ Variables: Vars }>()
   const log = d.log ?? criaLog(cfg.LOG_NIVEL, cfg.LOG_FORMATO)
   const metricas = new Metricas()
+  const erros = d.erros ?? new RegistroErros()
   app.use('*', observa(log, metricas))
 
   // ---- limite de tentativas (issue #36)
@@ -596,6 +622,10 @@ export function criaApp(d: Dependencias) {
       metodo: c.req.method,
       caminho: caminhoSeguro(c.req.path),
     })
+    const rota = c.req.routePath && c.req.routePath !== '/*' ? c.req.routePath : 'outra'
+    // só entra no relatório o erro de uma rota de workspace, preso a ele (#537)
+    const wsDoErro = (c.get('workspace') as Workspace | undefined)?.id
+    if (wsDoErro) erros.registra('servidor', erro, `${c.req.method} ${caminhoSeguro(rota)}`, wsDoErro)
     return c.json({ erro: 'Algo deu errado do nosso lado.' }, 500)
   })
 
@@ -611,6 +641,7 @@ export function criaApp(d: Dependencias) {
       app: 'broto.chat',
       versao: VERSAO,
       publico: cfg.PUBLIC_URL,
+      maquina: { so: process.platform, arquitetura: process.arch },
     }),
   )
 
@@ -672,6 +703,7 @@ export function criaApp(d: Dependencias) {
     const b = await corpo(c, z.object({ destino: z.string().min(1).max(1000) }))
     if (!isAbsolute(b.destino) || !b.destino.endsWith('.db')) throw new ErroPedido(400, 'Destino inválido.')
     db.copia(b.destino)
+    registraCopia(db, b.destino)
     return c.json({ ok: true })
   })
 
@@ -1701,6 +1733,19 @@ export function criaApp(d: Dependencias) {
       .filter((x) => gere || (x.execucaoId && db.execucao(x.execucaoId)?.pessoaId === pessoaId))
   }
 
+  /** Saúde do servidor: versão, cópia, HTTPS, disco e as máquinas do workspace. */
+  const saudeDe = (ws: Workspace) =>
+    montaSaude({
+      versao: VERSAO,
+      canal: cfg.CANAL,
+      publicUrl: cfg.PUBLIC_URL,
+      versaoRegistrada: db.estadoServidor<EstadoVersao>('versao')?.valor ?? null,
+      copia: db.estadoServidor<UltimaCopia>('copia')?.valor ?? null,
+      disco: (d.disco ?? lerDisco)(cfg.DATA_DIR),
+      maquinas: db.maquinas(ws.id),
+      agora: Date.now(),
+    })
+
   const caixaDe = (ws: Workspace, p: { id: string; nome: string }) => {
     const estado = db.estadoCaixa(ws.id, p.id)
     const desde = Date.now() - 14 * 86_400_000
@@ -1718,10 +1763,25 @@ export function criaApp(d: Dependencias) {
       tarefas: db.tarefas(ws.id),
       paginas: db.paginas(ws.id),
       propostas: propostasDe(ws, p.id),
+      avisosServidor: permissoesDe(contextoDe(ws, p.id)).has('workspace.ajustes')
+        ? saudeDe(ws)
+            .linhas.filter((l) => l.estado === 'problema')
+            .map((l) => ({
+              chave: `sv:${l.id}`,
+              titulo: `Servidor: ${l.titulo}`,
+              texto: `${l.detalhe}${l.acao ? `. ${l.acao.rotulo}.` : ''}`,
+              em: Date.now(),
+            }))
+        : [],
       desde,
     }).filter((i) => i.pendente || !estado.arquivadas.includes(i.chave))
     return { itens, vistaEm: estado.vistaEm }
   }
+
+  w.get('/servidor/saude', (c) => {
+    exige(c, 'workspace.ajustes')
+    return c.json(saudeDe(c.get('workspace')))
+  })
 
   w.get('/caixa', (c) => c.json(caixaDe(c.get('workspace'), c.get('pessoa'))))
 
@@ -2146,6 +2206,101 @@ export function criaApp(d: Dependencias) {
     return c.json({ conversa: conv, participantes: db.participantes(conv.id) })
   })
 
+  // ---- escopo visível da Conversa (#294): só reduz aqui; ampliar passa pelo cartão (#166)
+
+  /** O agente precisa ser deste workspace e estar nesta conversa. */
+  const agenteDaConversa = (conv: Conversa, agenteId: Id): Agente => {
+    const a = db.agente(agenteId)
+    const esta =
+      conv.agenteId === agenteId ||
+      db.participantes(conv.id).some((x) => x.tipo === 'agente' && x.id === agenteId)
+    if (!a || a.workspaceId !== conv.workspaceId || !esta)
+      throw new ErroPedido(404, 'Agente não está nesta conversa.')
+    return a
+  }
+  const escopoAgora = (conv: Conversa, a: Agente) => {
+    const ws = db.workspace(conv.workspaceId) as Workspace
+    return escopoDoMotor(a, ws.ajustes.principalId ?? null, db.reducoesConversa(conv.id, a.id))
+  }
+
+  w.get('/conversas/:id/escopo', (c) => {
+    const conv = conversaVisivel(c, c.req.param('id'))
+    const so = c.req.query('agente')
+    const ids = so
+      ? [so]
+      : [
+          ...new Set([
+            ...(conv.agenteId ? [conv.agenteId] : []),
+            ...db
+              .participantes(conv.id)
+              .filter((x) => x.tipo === 'agente')
+              .map((x) => x.id),
+          ]),
+        ]
+    return c.json(
+      ids.map((id) => {
+        const a = agenteDaConversa(conv, id)
+        return { agenteId: a.id, escopo: escopoAgora(conv, a) }
+      }),
+    )
+  })
+
+  w.post('/conversas/:id/escopo/reduzir', async (c) => {
+    const conv = conversaVisivel(c, c.req.param('id'))
+    const b = await corpo(
+      c,
+      z.object({
+        agenteId: z.string().min(1).max(80),
+        grupo: z.string().min(1).max(40),
+        acesso: z.enum(['nenhum', 'ler', 'escrever']),
+      }),
+    )
+    exigeNoCanal(c, conv, 'gerenciar')
+    const a = agenteDaConversa(conv, b.agenteId)
+    const antes = escopoAgora(conv, a)
+    if (antes.restrito) throw new ErroPedido(409, 'Não deu para ler o escopo desta conversa. Tente de novo.')
+    const item = [...antes.pode, ...antes.naoPode].find((x) => x.grupo === b.grupo)
+    if (!item) throw new ErroPedido(400, 'Grupo de ferramentas desconhecido.')
+    if (!podeReduzir(item.acesso, b.acesso))
+      throw new ErroPedido(400, 'Aqui só dá para reduzir. Para ampliar, peça aprovação.')
+    const p = c.get('pessoa')
+    db.reduzConversa(conv.id, a.id, b.grupo, b.acesso, p.id)
+    db.registra({
+      workspaceId: conv.workspaceId,
+      tipo: 'conversa.escopo.reduzido',
+      atorTipo: 'pessoa',
+      atorId: p.id,
+      resumo: `Reduziu ${item.nome} de ${a.nome} nesta conversa`,
+      dados: { conversaId: conv.id, agenteId: a.id, grupo: b.grupo, de: item.acesso, para: b.acesso },
+    })
+    avisa(conv.workspaceId, { tipo: 'escopo', conversaId: conv.id, agenteId: a.id })
+    return c.json({ escopo: escopoAgora(conv, a), desfazerAte: Date.now() + DESFAZER_ESCOPO_MS })
+  })
+
+  w.post('/conversas/:id/escopo/desfazer', async (c) => {
+    const conv = conversaVisivel(c, c.req.param('id'))
+    const b = await corpo(
+      c,
+      z.object({ agenteId: z.string().min(1).max(80), grupo: z.string().min(1).max(40) }),
+    )
+    const a = agenteDaConversa(conv, b.agenteId)
+    const r = db.reducaoConversa(conv.id, a.id, b.grupo)
+    const p = c.get('pessoa')
+    if (!r || r.pessoaId !== p.id || Date.now() - r.criadoEm > DESFAZER_ESCOPO_MS)
+      throw new ErroPedido(409, 'Não dá mais para desfazer esta redução.')
+    db.voltaReducaoConversa(conv.id, a.id, b.grupo)
+    db.registra({
+      workspaceId: conv.workspaceId,
+      tipo: 'conversa.escopo.desfeito',
+      atorTipo: 'pessoa',
+      atorId: p.id,
+      resumo: `Desfez a redução de ${a.nome} nesta conversa`,
+      dados: { conversaId: conv.id, agenteId: a.id, grupo: b.grupo, voltouPara: r.anterior },
+    })
+    avisa(conv.workspaceId, { tipo: 'escopo', conversaId: conv.id, agenteId: a.id })
+    return c.json({ escopo: escopoAgora(conv, a) })
+  })
+
   w.patch('/conversas/:id', async (c) => {
     const conv = conversaVisivel(c, c.req.param('id'))
     const b = await corpo(
@@ -2568,8 +2723,14 @@ export function criaApp(d: Dependencias) {
         // como aprovou: segurar o botão (ms), tecla, dois passos ou toque; ação que não volta pede segurar
         metodo: z.enum(['toque', 'segurar', 'segurar_teclado', 'dois_passos']).optional(),
         segurouMs: z.number().int().min(0).max(600_000).optional(),
+        // versão do pedido que a pessoa viu; versão velha não decide nada (#533)
+        versao: z.string().trim().min(1).max(64).optional(),
       }),
     )
+    if (b.versao && ap.estado === 'pendente' && b.versao !== ap.versao) {
+      motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, { metodo: b.metodo, versao: b.versao })
+      throw new ErroPedido(409, 'Esse pedido mudou. Abra de novo para decidir.')
+    }
     if (ap.ferramenta === 'cofre_pedir' && b.decisao === 'aprovada') {
       if (ap.estado !== 'pendente') throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
       if (!b.valor) throw new ErroPedido(400, 'Digite o valor para guardar.')
@@ -2578,6 +2739,11 @@ export function criaApp(d: Dependencias) {
       const nome = String(args.nome ?? '').trim()
       if (!nome) throw new ErroPedido(400, 'O pedido veio sem nome.')
       const valorCifrado = await cifra.cifra(b.valor)
+      // outra decisão pode ter chegado enquanto cifrava (Conversa e notch): só uma guarda (#533)
+      if (db.aprovacao(ap.id)?.estado !== 'pendente') {
+        motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, { metodo: b.metodo, versao: b.versao })
+        throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
+      }
       const existe = db.itemCofrePorNome(ws.id, nome)
       const it = existe
         ? db.atualizaItemCofre(existe.id, {
@@ -2618,6 +2784,7 @@ export function criaApp(d: Dependencias) {
       feita = motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, {
         metodo: b.metodo,
         segurouMs: b.segurouMs,
+        versao: b.versao,
       })
     } catch (e) {
       if (e instanceof ErroDecisao) throw new ErroPedido(400, e.message)
@@ -4894,6 +5061,34 @@ export function criaApp(d: Dependencias) {
     buscaGithub: d.buscaGithub ?? fetch,
     ipDe,
     erro: ErroPedido,
+  })
+
+  // ---- relatório de erros (#537): o app conta um erro seu no workspace; só o dono baixa
+  // limite por conta: ninguém empurra os erros de verdade para fora do registro
+  const porContaErros = new Limitador(30, 60_000)
+  w.post('/erros', async (c) => {
+    const p = c.get('pessoa')
+    const espera = porContaErros.espera(p.id)
+    if (espera) return recusaComEspera(c, espera)
+    porContaErros.falhou(p.id)
+    const b = await corpo(
+      c,
+      z.object({
+        tipo: z.string().max(200).optional(),
+        mensagem: z.string().max(2000),
+        pilha: z.string().max(8000).optional(),
+        onde: z.string().max(300).optional(),
+      }),
+    )
+    const r = erros.registra('web', b, b.onde, c.get('workspace').id)
+    log.warn('erro do app', { origem: r.origem, tipo: r.tipo, mensagem: r.mensagem, onde: r.onde })
+    return c.json({ ok: true })
+  })
+
+  w.get('/erros/relatorio', (c) => {
+    if (c.get('cargo') !== 'dono') throw new ErroPedido(403, 'Só quem é dono baixa o relatório de erros.')
+    c.header('content-disposition', 'attachment; filename="broto-relatorio-de-erros.json"')
+    return c.json(erros.relatorio(VERSAO, c.get('workspace').id))
   })
 
   app.route('/api/w/:ws', w)

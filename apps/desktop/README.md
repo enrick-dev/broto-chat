@@ -43,7 +43,6 @@ O app ainda não tem assinatura da Apple nem da Microsoft.
 ```sh
 unzip -q broto.chat-0.2.0-mac-arm64.zip
 xattr -dr com.apple.quarantine broto.chat.app
-codesign --force --deep --sign - broto.chat.app
 mv broto.chat.app /Applications/ && open /Applications/broto.chat.app
 ```
 
@@ -68,6 +67,11 @@ bun run app:servidor       # build/broto-servidor-linux-x64.tar.gz (o que o inst
 ```
 
 O servidor e a máquina vão compilados (`bun build --compile`): o computador não precisa de Bun.
+No Mac, o ajudante do notch (`notch/`, ADR 0039) entra como binário universal (arm64 e x86_64) em
+`Contents/Resources/broto-notch`, e o app é assinado de dentro para fora (`scripts/assinaturaMac.ts`):
+cada peça antes de quem a contém, todas com o hardened runtime, e o app por último. Os
+entitlements ficam em `recursos/entitlements.mac.plist`; o ajudante do notch não recebe nenhum.
+`MAC_IDENTIDADE` troca a identidade (padrão `-`, ad-hoc). Fora do Mac o app sai sem o notch.
 Uma tag `v<versão>` roda o workflow `lançamento`, que publica tudo isso com o `SHA256SUMS` que a
 atualização do app e o `instalar.sh` conferem.
 

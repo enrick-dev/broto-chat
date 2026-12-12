@@ -652,4 +652,25 @@ export const MIGRACOES: string[] = [
     PRIMARY KEY (workspace_id, pessoa_id, dispositivo)
   );
   `,
+  // estado do servidor (#479): última cópia, versão instalada e quando mudou
+  `
+  CREATE TABLE servidor_estado (
+    chave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL,
+    atualizado_em INTEGER NOT NULL
+  );
+  `,
+  // escopo da Conversa (#294): reduções por conversa e agente; anterior serve ao desfazer
+  `
+  CREATE TABLE conversa_escopo (
+    conversa_id TEXT NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+    agente_id TEXT NOT NULL REFERENCES agentes(id) ON DELETE CASCADE,
+    grupo TEXT NOT NULL,
+    acesso TEXT NOT NULL,
+    anterior TEXT,
+    pessoa_id TEXT,
+    criado_em INTEGER NOT NULL,
+    PRIMARY KEY (conversa_id, agente_id, grupo)
+  );
+  `,
 ]

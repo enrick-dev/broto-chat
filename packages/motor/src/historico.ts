@@ -15,6 +15,8 @@ export interface Resultado {
   erro?: boolean
   /** uma foto da tela, em PNG base64 (só a mais recente segue no histórico) */
   imagem?: string
+  /** ferramentas liberadas por `buscar_ferramentas` (o Anthropic as recebe como tool_reference) */
+  referencias?: string[]
 }
 
 /**
@@ -47,6 +49,8 @@ export interface DefinicaoFerramenta {
   nome: string
   descricao: string
   parametros: Record<string, unknown>
+  /** fica fora do contexto até ser achada pela busca (só provedores com adiamento nativo) */
+  adiada?: boolean
 }
 
 export interface Resposta {

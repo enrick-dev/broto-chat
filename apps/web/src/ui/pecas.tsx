@@ -35,7 +35,7 @@ export function FormSegredo({ aprovacao, compacto }: { aprovacao: Aprovacao; com
     setOcupado(true)
     setErro('')
     try {
-      await api.guardaSegredo(ws, aprovacao.id, valor, login ? usuario : undefined)
+      await api.guardaSegredo(ws, aprovacao.id, valor, login ? usuario : undefined, aprovacao.versao)
       setValor('')
     } catch (e) {
       setErro((e as Error).message)
@@ -45,7 +45,9 @@ export function FormSegredo({ aprovacao, compacto }: { aprovacao: Aprovacao; com
   }
   const recusa = async () => {
     setOcupado(true)
-    await api.decide(ws, aprovacao.id, 'recusada').catch((e) => setErro((e as Error).message))
+    await api
+      .decide(ws, aprovacao.id, 'recusada', false, undefined, aprovacao.versao)
+      .catch((e) => setErro((e as Error).message))
     setOcupado(false)
   }
   return (
@@ -117,7 +119,7 @@ export function CartaoAprovacao({
     setOcupado(true)
     setErro('')
     try {
-      await api.decide(ws, aprovacao.id, d, sempre, como)
+      await api.decide(ws, aprovacao.id, d, sempre, como, aprovacao.versao)
     } catch (e) {
       setErro((e as Error).message)
     } finally {

@@ -66,7 +66,7 @@ import {
   verificaPorRegras,
   type Workspace,
 } from '@broto/tipos'
-import { descreve, proxima, valida } from '../../../../packages/motor/src/cron'
+import { descreve, proxima, valida } from '@broto/tipos/cron'
 
 /**
  * Servidor de demonstração: a mesma API do apps/server, em memória, dentro do navegador.
@@ -3525,6 +3525,36 @@ function para(e: Execucao) {
   return e
 }
 
+/** Resumo de volta de exemplo (#292): 2 esperando (1 aprovação), 1 falhou e 5 feitos. */
+function resumoDeExemplo() {
+  const vazio = { mostrar: false, fora: 0, grupos: { esperando: [], falhou: [], feito: [] }, total: 0 }
+  if (typeof location === 'undefined' || new URLSearchParams(location.search).get('resumo') !== '1')
+    return vazio
+  const h = 3_600_000
+  const it = (n: number, tipo: string, titulo: string, autor: string, horas: number) => ({
+    chave: `exemplo-resumo-${n}`,
+    tipo,
+    titulo,
+    autor,
+    em: agora() - horas * h,
+  })
+  const grupos = {
+    esperando: [
+      it(1, 'aprovacao', 'Chamar api.nimbo.dev/v1/planos', 'Ana', 1),
+      it(2, 'mencao', 'Davi mencionou você em #produto', 'Davi', 2),
+    ],
+    falhou: [it(3, 'falha', 'A rotina de backup não terminou', 'Téo', 3)],
+    feito: [
+      it(4, 'entrega', 'Resumo da semana pronto', 'Ana', 1),
+      it(5, 'entrega', 'Planilha de custos atualizada', 'Davi', 2),
+      it(6, 'wiki', 'Página "Como lançar" revisada', 'Davi', 3),
+      it(7, 'entrega', 'Capturas da tela de login', 'Téo', 4),
+      it(8, 'entrega', 'Notas da reunião com a Bia', 'Ana', 5),
+    ],
+  }
+  return { mostrar: true, fora: 6 * h, grupos, total: 8 }
+}
+
 function trata(p: Pedido): [number, unknown] {
   const [r0, r1, r2, r3, r4, r5, r6] = p.partes
   const b = p.corpo
@@ -3938,6 +3968,10 @@ function trata(p: Pedido): [number, unknown] {
       }
       return [200, it]
     }
+
+    // a demonstração não guarda visitas: o resumo só aparece com ?resumo=1, para ver e capturar
+    case 'resumo':
+      return [200, m === 'GET' ? resumoDeExemplo() : { ok: true }]
 
     case 'caixa': {
       if (r3 === 'vista' && m === 'POST') caixaEstado.vistaEm = agora()
