@@ -29,7 +29,14 @@ A documentação oficial da Anthropic sobre tool search
 - a escolha de ferramenta piora acima de 30 a 50 ferramentas;
 - `defer_loading: true` tira a ferramenta do contexto, mas a definição continua indo no corpo de
   todo pedido; ao menos uma ferramenta não pode ser adiada;
-- uma ferramenta adiada não pode levar `cache_control` (a API devolve 400);
+- o ponto de `cache_control` vai na última ferramenta da lista (página "Tool use with prompt
+  caching"). Nenhuma das duas páginas diz que uma adiada com `cache_control` dá erro; como a adiada
+  fica fora do prefixo, um ponto de cache nela não faz sentido, e por isso o nosso fica na última
+  carregada (não medido contra a API);
+- toda ferramenta citada num `tool_reference` precisa estar na lista `tools` do pedido. Quando um
+  conector sai entre a busca e a retomada, o motor tira a referência órfã do histórico (#563);
+- a busca BM25 da própria API aceita consulta de até 500 caracteres; a nossa usa o mesmo teto e
+  conta no máximo 20 termos (#563);
 - adiadas ficam fora do prefixo do sistema; quando achadas, entram como `tool_reference` no
   histórico, então o prefixo cacheado não muda (página "Tool use with prompt caching");
 - dá para usar busca própria: um `tool_result` com blocos `tool_reference`, e a API expande.
