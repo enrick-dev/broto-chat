@@ -7,14 +7,14 @@ import { arquivoDeAgente, arquivoDeEntrega, FonteDemo, responde } from './servid
  * mentira, e os links de arquivo abrem num leitor dentro da página.
  */
 const fetchOriginal = window.fetch.bind(window)
-window.fetch = (entrada: RequestInfo | URL, init?: RequestInit) => {
+window.fetch = ((entrada: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof entrada === 'string' ? entrada : entrada instanceof URL ? entrada.href : entrada.url
   const caminho = url.replace(/^https?:\/\/[^/]+/, '')
   if (caminho.startsWith('/api')) {
     return responde(init?.method ?? 'GET', caminho, typeof init?.body === 'string' ? init.body : null)
   }
   return fetchOriginal(entrada, init)
-}
+}) as typeof fetch
 ;(window as unknown as { EventSource: unknown }).EventSource = FonteDemo
 
 api.urlEntrega = (_ws, id) => `#arquivo:entrega:${encodeURIComponent(id)}`

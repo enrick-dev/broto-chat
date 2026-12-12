@@ -42,3 +42,22 @@ describe('api.decide (#560)', () => {
     expect(e.message).toBe('Esse pedido mudou. Abra de novo para decidir.')
   })
 })
+
+describe('api.guardaSegredo (#560)', () => {
+  test('manda a versão do pedido junto com o valor', async () => {
+    const corpos = fetchFalso()
+    await api.guardaSegredo('ws1', 'ap1', 'segredo', 'ana', 'abcdef0123456789')
+    expect(corpos[0]).toEqual({
+      decisao: 'aprovada',
+      valor: 'segredo',
+      usuario: 'ana',
+      versao: 'abcdef0123456789',
+    })
+  })
+
+  test('sem versão, o corpo fica como antes', async () => {
+    const corpos = fetchFalso()
+    await api.guardaSegredo('ws1', 'ap1', 'segredo')
+    expect(corpos[0]).toEqual({ decisao: 'aprovada', valor: 'segredo' })
+  })
+})

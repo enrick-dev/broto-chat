@@ -35,7 +35,7 @@ export function FormSegredo({ aprovacao, compacto }: { aprovacao: Aprovacao; com
     setOcupado(true)
     setErro('')
     try {
-      await api.guardaSegredo(ws, aprovacao.id, valor, login ? usuario : undefined)
+      await api.guardaSegredo(ws, aprovacao.id, valor, login ? usuario : undefined, aprovacao.versao)
       setValor('')
     } catch (e) {
       setErro((e as Error).message)
