@@ -84,4 +84,14 @@ describe('auditoria de conexão (#678)', () => {
     expect(urlSemSegredo('https://h.com/mcp/a1b2c3d4e5f6g7h8i9j0k1')).toBe('https://h.com/mcp/[oculto]')
     expect(urlSemSegredo('https://h.com/api/v1/servidor-mcp')).toBe('https://h.com/api/v1/servidor-mcp')
   })
+
+  test('argsSemSegredo roda em tempo linear com entrada longa', () => {
+    const longo = 'key'.repeat(20000)
+    const inicio = performance.now()
+    const saida = argsSemSegredo([`${longo}!`, `--${longo}!`, `${longo}!=x`, `--${longo}=x`])
+    redige(`${'a'.repeat(60000)}!`)
+    urlSemSegredo(`https://h.com/${longo}!?${longo}=1`)
+    expect(performance.now() - inicio).toBeLessThan(50)
+    expect(saida[3]).toBe(`--${longo}=[oculto]`)
+  })
 })

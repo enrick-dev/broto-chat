@@ -8,7 +8,8 @@ const OCULTO = '[oculto]'
 
 const PADROES: [RegExp, string][] = [
   // endereço com usuário:senha@ (postgres://, smtp://, https://)
-  [/([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, `$1${OCULTO}@`],
+  // (o esquema só começa no início de uma palavra: sem isso, texto longo sem "://" leva tempo quadrático)
+  [/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, `$1${OCULTO}@`],
   // cabeçalho Authorization com esquema
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${OCULTO}`],
   // chave=valor ou "chave": "valor" com nome sensível
@@ -54,15 +55,16 @@ export function urlSemSegredo(url: string): string {
   }
 }
 
-// opção cujo nome contém uma parte sensível (--token, --access-token, --client-secret, --bearer)
-const PARTE_SENSIVEL =
-  '[A-Za-z0-9_.-]*(?:token|key|secret|segredo|senha|password|passwd|auth|bearer|credential)[A-Za-z0-9_.-]*'
-const OPCAO_SENSIVEL = new RegExp(`^--?${PARTE_SENSIVEL}$`, 'i')
-const OPCAO_SENSIVEL_COM_VALOR = new RegExp(`^(--?${PARTE_SENSIVEL}=).+$`, 'i')
-const CHAVE_SENSIVEL =
-  /^([A-Za-z0-9_.-]*(?:token|key|secret|segredo|senha|password|passwd|auth)[A-Za-z0-9_.-]*=).+$/i
+// Sem regex com quantificadores vizinhos: separa no primeiro "=" e testa o nome à parte, em
+// tempo linear (o CodeQL acusou retrocesso quadrático na versão anterior).
+const NOME_SIMPLES = /^[A-Za-z0-9_.-]+$/
+const PARTE_SENSIVEL = /token|key|secret|segredo|senha|password|passwd|auth|bearer|credential/i
+const nomeSensivel = (nome: string) => NOME_SIMPLES.test(nome) && PARTE_SENSIVEL.test(nome)
 
-/** Argumentos de comando para a auditoria: o valor depois de opção sensível vira [oculto]. */
+/**
+ * Argumentos de comando para a auditoria: o valor depois de opção sensível (--token x,
+ * --access-token=x) e de CHAVE=valor sensível vira [oculto]; o resto passa por redige.
+ */
 export function argsSemSegredo(args: readonly string[]): string[] {
   const saida: string[] = []
   let proximoOculto = false
@@ -72,13 +74,20 @@ export function argsSemSegredo(args: readonly string[]): string[] {
       proximoOculto = false
       continue
     }
-    if (OPCAO_SENSIVEL.test(arg)) {
+    const tracos = arg.startsWith('--') ? 2 : arg.startsWith('-') ? 1 : 0
+    const resto = arg.slice(tracos)
+    const igual = resto.indexOf('=')
+    if (tracos && igual < 0 && nomeSensivel(resto)) {
       saida.push(arg)
       proximoOculto = true
       continue
     }
-    const opcao = OPCAO_SENSIVEL_COM_VALOR.exec(arg) ?? CHAVE_SENSIVEL.exec(arg)
-    saida.push(opcao ? `${opcao[1]}${OCULTO}` : redige(arg))
+    const nome = igual > 0 ? resto.slice(0, igual) : ''
+    if (nome && igual < resto.length - 1 && nomeSensivel(nome)) {
+      saida.push(`${arg.slice(0, tracos)}${nome}=${OCULTO}`)
+      continue
+    }
+    saida.push(redige(arg))
   }
   return saida
 }
