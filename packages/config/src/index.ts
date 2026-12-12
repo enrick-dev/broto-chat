@@ -99,6 +99,11 @@ export const esquema = z.object({
   PROVEDOR_RECUO_MS: z.coerce.number().int().min(0).max(600_000).default(1000),
   /** teto da espera entre repetições, em ms (padrão 30000) */
   PROVEDOR_RECUO_MAX_MS: z.coerce.number().int().min(0).max(600_000).default(30_000),
+  /**
+   * acima de quantas ferramentas as dos apps conectados saem da lista inicial e o agente as acha
+   * por busca (ADR 0041); 0 desliga e manda todas (padrão 60)
+   */
+  FERRAMENTAS_LIMITE: z.coerce.number().int().min(0).max(10_000).default(60),
   /** intervalo do agendador de rotinas, em ms */
   AGENDADOR_MS: z.coerce.number().int().positive().default(30_000),
 })

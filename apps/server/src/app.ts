@@ -446,6 +446,7 @@ export function criaApp(d: Dependencias) {
         recuoMs: cfg.PROVEDOR_RECUO_MS,
         recuoMaxMs: cfg.PROVEDOR_RECUO_MAX_MS,
       },
+      limiteFerramentas: cfg.FERRAMENTAS_LIMITE,
       ...(cfg.MEMORIA_EMBEDDINGS === 'ligado'
         ? { embeddings: { modelo: cfg.MEMORIA_EMBEDDING_MODELO } }
         : {}),
