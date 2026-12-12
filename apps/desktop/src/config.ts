@@ -34,7 +34,15 @@ export interface ConfigApp {
   endereco: string
   alcance: Alcance
   copias: { ligadas: boolean; hora: number; ultima: number | null; outraPasta: string | null }
-  atualizacao: { automatica: boolean; ultimaVerificacao: number | null; disponivel: string | null }
+  atualizacao: {
+    automatica: boolean
+    ultimaVerificacao: number | null
+    disponivel: string | null
+    /** versões que não abriram direito e foram desfeitas: a madrugada não as baixa de novo (#686) */
+    recusadas: string[]
+    /** a última volta automática, para a tela mostrar e o servidor do workspace saber */
+    desfeita: { de: string; para: string; em: number; avisada: boolean } | null
+  }
   naoDormir: boolean
   /** "Broto no notch" (só Mac): null até a pessoa escolher, e aí vale o padrão (ligado só com notch) */
   notch: boolean | null
@@ -46,7 +54,13 @@ const PADRAO: ConfigApp = {
   endereco: '',
   alcance: { tipo: 'local' },
   copias: { ligadas: true, hora: 3, ultima: null, outraPasta: null },
-  atualizacao: { automatica: true, ultimaVerificacao: null, disponivel: null },
+  atualizacao: {
+    automatica: true,
+    ultimaVerificacao: null,
+    disponivel: null,
+    recusadas: [],
+    desfeita: null,
+  },
   naoDormir: true,
   notch: null,
   maquinas: [],
@@ -70,6 +84,8 @@ export function config(): ConfigApp {
   } catch {
     atual = structuredClone(PADRAO)
   }
+  const r = atual.atualizacao.recusadas
+  atual.atualizacao.recusadas = Array.isArray(r) ? r.filter((v) => typeof v === 'string') : []
   // quem já usava o app antes das boas-vindas tem os dados aqui: continua no modo local
   if (atual.modo === null && existsSync(join(app.getPath('userData'), 'dados', 'broto.db')))
     atual.modo = 'local'
