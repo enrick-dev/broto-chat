@@ -5,6 +5,8 @@
  * - O ajudante não recebe sessão, segredo nem variável de ambiente: só o que mostrar.
  * - Do ajudante, o app aceita só permitir, recusar ou abrir, e só para um pedido que ele mesmo
  *   mandou. Permitir um pedido de risco alto vira abrir o app.
+ * - Permitir e recusar voltam com a versão do pedido que o notch mostrou. Versão diferente da
+ *   que o app tem agora não decide nada: a ponte manda a lista atual de novo (#557).
  * - Se o ajudante cair, o app o religa até 3 vezes seguidas (esperando 1 s, 2 s, 4 s); depois
  *   desiste em silêncio e o app segue sem notch. A contagem zera quando o ajudante fica 60 s de pé.
  * - Linha inválida ou de versão desconhecida é registrada e ignorada; nada aqui trava o app.
@@ -26,8 +28,13 @@ export const RELIGA_MAX = 3
 export const RELIGA_ESPERAS_MS = [1000, 2000, 4000] as const
 export const DE_PE_MS = 60_000
 
-/** O que a pessoa fez no notch, já conferido pela ponte. */
-export type AcaoNotch = { tipo: 'permitir' | 'recusar'; id: string } | { tipo: 'abrir'; id: string | null }
+/**
+ * O que a pessoa fez no notch, já conferido pela ponte. Permitir e recusar levam a versão do
+ * pedido que o notch mostrou (#557): é ela que vai ao servidor.
+ */
+export type AcaoNotch =
+  | { tipo: 'permitir' | 'recusar'; id: string; versao: string }
+  | { tipo: 'abrir'; id: string | null }
 
 export type EstadoPonte = 'desligada' | 'ligando' | 'pronta' | 'esperando' | 'desistiu'
 
@@ -239,9 +246,16 @@ export class PonteNotch {
       case 'recusar': {
         const pedido = this.pedidos.get(m.id)
         if (!pedido) return this.ignora(m.tipo)
+        // a pessoa decidiu sobre um texto que já mudou: nada decide, o notch recebe o atual
+        if (m.versao !== pedido.versao) {
+          this.deps.registra(`Notch: ${m.tipo} sobre uma versão velha do pedido, ignorado`)
+          const atual = this.ultimas.get('pedidos')
+          if (atual) this.escreve(atual)
+          return
+        }
         // risco alto não se aprova no notch: só abre o app
         if (m.tipo === 'permitir' && pedido.risco === 'alto') this.deps.aoAgir({ tipo: 'abrir', id: m.id })
-        else this.deps.aoAgir({ tipo: m.tipo, id: m.id })
+        else this.deps.aoAgir({ tipo: m.tipo, id: m.id, versao: m.versao })
         return
       }
     }
@@ -250,6 +264,49 @@ export class PonteNotch {
   private ignora(tipo: string) {
     this.deps.registra(`Notch: ${tipo} para um pedido que não está no notch, ignorado`)
   }
+}
+
+/** Resposta do servidor a uma decisão vinda do notch. */
+export type RespostaDecisao = 'ok' | 'mudou' | 'erro'
+
+export interface DepsDecisao {
+  /**
+   * POST /aprovacoes/:id com `{ decisao, versao }`. Devolve `mudou` no 409 (versão velha ou
+   * pedido já decidido) e `erro` em qualquer outra falha.
+   */
+  decide: (id: string, decisao: 'aprovada' | 'recusada', versao: string) => Promise<RespostaDecisao>
+  /** busca os pedidos pendentes de novo e manda a lista ao notch */
+  recarrega: () => Promise<void>
+  /** abre o app no pedido (ou na caixa, sem id) */
+  abre: (id: string | null) => void
+  registra: (texto: string) => void
+}
+
+/**
+ * Leva ao servidor o que a pessoa fez no notch (#557). Sempre com a versão que ela viu: se o
+ * pedido mudou ou já foi decidido (409), o notch recebe os pedidos de novo e nada mais acontece.
+ */
+export async function levaAcaoDoNotch(acao: AcaoNotch, deps: DepsDecisao): Promise<RespostaDecisao | null> {
+  if (acao.tipo === 'abrir') {
+    deps.abre(acao.id)
+    return null
+  }
+  let r: RespostaDecisao
+  try {
+    r = await deps.decide(acao.id, acao.tipo === 'permitir' ? 'aprovada' : 'recusada', acao.versao)
+  } catch {
+    r = 'erro'
+  }
+  if (r === 'mudou') deps.registra('Notch: o pedido mudou ou já foi decidido; recarregando')
+  if (r === 'erro') deps.registra('Notch: a decisão não chegou ao servidor; recarregando')
+  if (r !== 'ok') {
+    try {
+      await deps.recarrega()
+    } catch {
+      deps.registra('Notch: não deu para recarregar os pedidos')
+    }
+  }
+  return r
 }
 
 /** O ajudante como processo de verdade: sem ambiente herdado, sem shell, stderr descartado. */
