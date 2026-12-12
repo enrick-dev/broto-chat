@@ -2568,8 +2568,14 @@ export function criaApp(d: Dependencias) {
         // como aprovou: segurar o botão (ms), tecla, dois passos ou toque; ação que não volta pede segurar
         metodo: z.enum(['toque', 'segurar', 'segurar_teclado', 'dois_passos']).optional(),
         segurouMs: z.number().int().min(0).max(600_000).optional(),
+        // versão do pedido que a pessoa viu; versão velha não decide nada (#533)
+        versao: z.string().trim().min(1).max(64).optional(),
       }),
     )
+    if (b.versao && ap.estado === 'pendente' && b.versao !== ap.versao) {
+      motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, { metodo: b.metodo, versao: b.versao })
+      throw new ErroPedido(409, 'Esse pedido mudou. Abra de novo para decidir.')
+    }
     if (ap.ferramenta === 'cofre_pedir' && b.decisao === 'aprovada') {
       if (ap.estado !== 'pendente') throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
       if (!b.valor) throw new ErroPedido(400, 'Digite o valor para guardar.')
@@ -2578,6 +2584,11 @@ export function criaApp(d: Dependencias) {
       const nome = String(args.nome ?? '').trim()
       if (!nome) throw new ErroPedido(400, 'O pedido veio sem nome.')
       const valorCifrado = await cifra.cifra(b.valor)
+      // outra decisão pode ter chegado enquanto cifrava (Conversa e notch): só uma guarda (#533)
+      if (db.aprovacao(ap.id)?.estado !== 'pendente') {
+        motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, { metodo: b.metodo, versao: b.versao })
+        throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
+      }
       const existe = db.itemCofrePorNome(ws.id, nome)
       const it = existe
         ? db.atualizaItemCofre(existe.id, {
@@ -2618,6 +2629,7 @@ export function criaApp(d: Dependencias) {
       feita = motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, {
         metodo: b.metodo,
         segurouMs: b.segurouMs,
+        versao: b.versao,
       })
     } catch (e) {
       if (e instanceof ErroDecisao) throw new ErroPedido(400, e.message)
