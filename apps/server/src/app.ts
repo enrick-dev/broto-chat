@@ -2318,6 +2318,15 @@ export function criaApp(d: Dependencias) {
 
   // ---- conversas e mensagens
 
+  /** Nome de canal como o broto guarda: sem #, minúsculo e com hífen no lugar de espaço. */
+  const nomeDeCanal = (s: string) => s.replace(/^#+/, '').trim().toLowerCase().replace(/\s+/g, '-')
+  /** Recusa um nome que já é de outro canal do workspace (#703). */
+  const exigeNomeLivre = (workspaceId: Id, nome: string, outroQue?: Id) => {
+    const alvo = nomeDeCanal(nome)
+    if (db.canais(workspaceId).some((x) => x.id !== outroQue && nomeDeCanal(x.nome) === alvo))
+      throw new ErroPedido(409, `Já existe um #${alvo}.`)
+  }
+
   w.post('/conversas', async (c) => {
     const ws = c.get('workspace')
     exige(c, 'canais.criar')
@@ -2329,11 +2338,13 @@ export function criaApp(d: Dependencias) {
           .trim()
           .min(1)
           .max(60)
-          .transform((s) => s.replace(/^#/, '').toLowerCase().replace(/\s+/g, '-')),
+          .transform(nomeDeCanal)
+          .refine((s) => s.length > 0, 'Dê um nome ao canal.'),
         descricao: z.string().max(300).default(''),
         agentes: z.array(z.string()).default([]),
       }),
     )
+    exigeNomeLivre(ws.id, b.nome)
     const todos = db.membros(ws.id).map((m) => ({ tipo: 'pessoa' as const, id: m.id }))
     const agentes = b.agentes
       .filter((id) => db.agente(id)?.workspaceId === ws.id)
@@ -2525,6 +2536,7 @@ export function criaApp(d: Dependencias) {
       }),
     )
     exigeNoCanal(c, conv, 'gerenciar')
+    if (b.nome && conv.tipo === 'canal') exigeNomeLivre(conv.workspaceId, b.nome, conv.id)
     if ((b.arquivada !== undefined || b.respostas) && conv.tipo !== 'canal')
       throw new ErroPedido(400, 'Só canais podem ser arquivados ou ter modo de resposta.')
     if (b.respostas) {

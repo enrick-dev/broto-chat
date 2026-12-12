@@ -94,3 +94,39 @@ describe('canais: arquivar e modo de resposta (#196)', () => {
     expect(await execucoes()).toBe(meio)
   })
 })
+
+describe('canais: nome repetido (#703)', () => {
+  test('recusa com 409 o nome igual, com maiúscula ou com #', async () => {
+    const r = await pede('POST', '/api/conta/cadastro', {
+      nome: 'Bia',
+      email: 'bia-canais@ex.com',
+      senha: '12345678',
+    })
+    const w = r.dados.workspaces[0].id
+    for (const nome of ['geral', 'Geral', '#geral', '# GERAL ']) {
+      const x = await pede('POST', `/api/w/${w}/conversas`, { nome })
+      expect(x.status).toBe(409)
+      expect(x.dados.erro).toBe('Já existe um #geral.')
+    }
+    const vendas = await pede('POST', `/api/w/${w}/conversas`, { nome: 'Time de Vendas' })
+    expect(vendas.status).toBe(201)
+    expect(vendas.dados.nome).toBe('time-de-vendas')
+    const deNovo = await pede('POST', `/api/w/${w}/conversas`, { nome: '#time de vendas' })
+    expect(deNovo.status).toBe(409)
+    expect(deNovo.dados.erro).toBe('Já existe um #time-de-vendas.')
+    expect((await pede('POST', `/api/w/${w}/conversas`, { nome: '#' })).status).toBe(400)
+  })
+
+  test('renomear para o nome de outro canal também é recusado', async () => {
+    const r = await pede('POST', '/api/conta/cadastro', {
+      nome: 'Caio',
+      email: 'caio-canais@ex.com',
+      senha: '12345678',
+    })
+    const w = r.dados.workspaces[0].id
+    const suporte = (await pede('POST', `/api/w/${w}/conversas`, { nome: 'suporte' })).dados
+    const x = await pede('PATCH', `/api/w/${w}/conversas/${suporte.id}`, { nome: 'Geral' })
+    expect(x.status).toBe(409)
+    expect((await pede('PATCH', `/api/w/${w}/conversas/${suporte.id}`, { nome: 'suporte' })).status).toBe(200)
+  })
+})
