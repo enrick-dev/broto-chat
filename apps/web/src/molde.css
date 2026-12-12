@@ -1626,7 +1626,7 @@ body {
 .campo-painel input,
 .campo-painel textarea {
   background: var(--superficie);
-  border-color: color-mix(in srgb, var(--texto) 7%, transparent);
+  border-color: var(--linha-campo);
   border-radius: 10px;
   font-size: 14px;
 }
@@ -1851,10 +1851,9 @@ button.painel-linha {
   color: var(--erro);
 }
 .campo-novo input,
-.campo-novo textarea,
-.linha-modelo select {
+.campo-novo textarea {
   background: var(--superficie);
-  border-color: color-mix(in srgb, var(--texto) 7%, transparent);
+  border-color: var(--linha-campo);
   border-radius: 10px;
   font-size: 14.5px;
   font-weight: 400;
@@ -1869,10 +1868,18 @@ button.painel-linha {
   gap: 8px;
   padding: 6px 6px 6px 14px;
   border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--texto) 7%, transparent);
+  border: 1px solid var(--linha-campo);
   background: var(--superficie);
   font-size: 13px;
   font-weight: 500;
+  transition: border-color 0.12s;
+}
+/* a linha inteira é o campo (a escolha dentro é fantasma): hover e foco seguem os campos */
+.linha-modelo:hover {
+  border-color: var(--texto-fraco);
+}
+.linha-modelo:focus-within {
+  border-color: var(--texto-suave);
 }
 .linha-modelo select {
   width: auto;
