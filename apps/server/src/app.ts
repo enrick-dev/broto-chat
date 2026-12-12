@@ -1892,7 +1892,10 @@ export function criaApp(d: Dependencias) {
       agora: Date.now(),
     })
 
-  const caixaDe = (ws: Workspace, p: { id: string; nome: string }) => {
+  /** Caixa da pessoa do pedido: entregas, revisões e wiki só do que ela vê (#677). */
+  const caixaDe = (c: Context<{ Variables: Vars }>) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
     const estado = db.estadoCaixa(ws.id, p.id)
     const desde = Date.now() - 14 * 86_400_000
     const conversas = db.conversasDe(ws.id, p.id)
@@ -1904,13 +1907,17 @@ export function criaApp(d: Dependencias) {
       pessoas: db.membros(ws.id),
       aprovacoes: pedidosDe(ws, p.id),
       mensagens: db.mensagensComMencao(ws.id, desde).filter((m) => minhas.has(m.conversaId)),
-      // falhas de conversa alheia não entram (#662)
-      execucoes: db
-        .execucoes(ws.id, { estados: ['falhou'], limite: 30 })
-        .filter((e) => !e.conversaId || minhas.has(e.conversaId)),
-      entregas: db.entregas(ws.id, 40),
-      tarefas: db.tarefas(ws.id),
-      paginas: db.paginas(ws.id),
+      // falhas de conversa alheia não entram (#662); sem conversa (rotina, tarefa), só de agente do escopo (#677)
+      execucoes: doEscopo(
+        c,
+        db
+          .execucoes(ws.id, { estados: ['falhou'], limite: 30 })
+          .filter((e) => !e.conversaId || minhas.has(e.conversaId)),
+        (e) => e.agenteId,
+      ),
+      entregas: doEscopo(c, db.entregas(ws.id, 40), (e) => e.agenteId),
+      tarefas: doEscopo(c, db.tarefas(ws.id), (t) => t.agenteId),
+      paginas: notasDoEscopo(c, db.paginas(ws.id)),
       propostas: propostasDe(ws, p.id),
       avisosServidor: permissoesDe(contextoDe(ws, p.id)).has('workspace.ajustes')
         ? saudeDe(ws)
@@ -1932,13 +1939,13 @@ export function criaApp(d: Dependencias) {
     return c.json(saudeDe(c.get('workspace')))
   })
 
-  w.get('/caixa', (c) => c.json(caixaDe(c.get('workspace'), c.get('pessoa'))))
+  w.get('/caixa', (c) => c.json(caixaDe(c)))
 
   w.post('/caixa/vista', (c) => {
     const ws = c.get('workspace')
     const p = c.get('pessoa')
     db.mudaCaixa(ws.id, p.id, { vistaEm: Date.now() })
-    return c.json(caixaDe(ws, p))
+    return c.json(caixaDe(c))
   })
 
   w.post('/caixa/arquiva', async (c) => {
@@ -1947,7 +1954,7 @@ export function criaApp(d: Dependencias) {
     const b = await corpo(c, z.object({ chaves: z.array(z.string().max(200)).max(200) }))
     const atual = db.estadoCaixa(ws.id, p.id).arquivadas
     db.mudaCaixa(ws.id, p.id, { arquivadas: [...new Set([...atual, ...b.chaves])] })
-    return c.json(caixaDe(ws, p))
+    return c.json(caixaDe(c))
   })
 
   // ---- resumo de volta (#293): só leitura da Caixa; guarda visita e dispensa por dispositivo
@@ -1956,7 +1963,9 @@ export function criaApp(d: Dependencias) {
   const mascaraEmails = (t: string) =>
     t.replace(/([^\s@<>()]{1})[^\s@<>()]*@([^\s@<>()]+)/g, (_m, a: string, d: string) => `${a}***@${d}`)
 
-  const resumoDe = (ws: Workspace, p: { id: string; nome: string }, dispositivo: string) => {
+  const resumoDe = (c: Context<{ Variables: Vars }>, dispositivo: string) => {
+    const ws = c.get('workspace')
+    const p = c.get('pessoa')
     const v = db.visita(ws.id, p.id, dispositivo)
     const agora = Date.now()
     const vazio = {
@@ -1968,7 +1977,7 @@ export function criaApp(d: Dependencias) {
     // primeira vez neste dispositivo: não há "fora" para resumir
     if (!v || v.ultimaVisita === 0 || agora - v.ultimaVisita < 30 * 60_000) return vazio
     const desde = Math.max(v.ultimaVisita, v.dispensadoEm)
-    const itens = caixaDe(ws, p).itens.filter((i) => i.em > desde)
+    const itens = caixaDe(c).itens.filter((i) => i.em > desde)
     const corta = (i: (typeof itens)[number]) => ({
       chave: i.chave,
       tipo: i.tipo,
@@ -1988,7 +1997,7 @@ export function criaApp(d: Dependencias) {
   w.get('/resumo', (c) => {
     const d = dispositivoDe.safeParse(c.req.query('dispositivo'))
     if (!d.success) throw new ErroPedido(400, 'Dispositivo inválido.')
-    return c.json(resumoDe(c.get('workspace'), c.get('pessoa'), d.data))
+    return c.json(resumoDe(c, d.data))
   })
 
   w.post('/resumo/visita', async (c) => {
