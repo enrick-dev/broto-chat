@@ -75,6 +75,8 @@ export function Conversa({
   const [lendoResposta, setLendoResposta] = useState(false)
   const [anunciado, setAnunciado] = useState('')
   const abriu = useRef(false)
+  // a resposta longa que já abriu no começo: não abre de novo a cada edição, reação ou aprovação
+  const abertaNoInicio = useRef<string | null>(null)
   const fila = useRef<{
     n: number
     quem: string | null
@@ -88,6 +90,7 @@ export function Conversa({
     const euAgora = pega().conta?.pessoa?.id ?? ''
     const naoLidas = pega().painel?.conversas.find((c) => c.id === id)?.naoLidas ?? 0
     abriu.current = false
+    abertaNoInicio.current = null
     colado.current = true
     setNovasDesde(null)
     setChegaram([])
@@ -176,6 +179,9 @@ export function Conversa({
       para()
       if (f.timer) clearTimeout(f.timer)
       f.timer = null
+      // a contagem é desta conversa: não passa para a próxima
+      f.n = 0
+      f.quem = null
       muda(() => ({ aberta: null }))
     }
   }, [ws, id])
@@ -210,9 +216,11 @@ export function Conversa({
       deAgente: ultima?.autorTipo === 'agente',
       alturaUltima: el?.offsetHeight ?? 0,
       visivel: r.clientHeight,
+      jaAbriu: Boolean(ultima && abertaNoInicio.current === ultima.id),
     })
     if (acao === 'fim') r.scrollTop = r.scrollHeight
-    if (acao === 'inicio' && el) {
+    if (acao === 'inicio' && el && ultima) {
+      abertaNoInicio.current = ultima.id
       r.scrollTop = el.offsetTop - 12
       colado.current = false
       setLendoResposta(true)
@@ -247,9 +255,10 @@ export function Conversa({
         e.preventDefault()
         setBusca((b) => b ?? '')
       }
-      // ⌘↓ vai para o fim sem tirar o foco do campo
+      // ⌘↓ vai para o fim sem tirar o foco do campo; dentro do campo o cursor também vai ao fim do texto
       if ((e.metaKey || e.ctrlKey) && e.key === 'ArrowDown') {
-        e.preventDefault()
+        const t = e.target as HTMLElement | null
+        if (!t?.closest('textarea, input, [contenteditable="true"]')) e.preventDefault()
         vaiAoFimAgora.current()
       }
     }

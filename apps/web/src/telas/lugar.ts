@@ -78,6 +78,7 @@ export function anuncio(n: number, quemMarcou: string | null): string {
  * - `fim`: gruda no fundo (estava no fim e cabe, ou é minha);
  * - `inicio`: resposta de agente mais alta que a área visível, com a pessoa no fim: para no começo dela;
  * - `fica`: a pessoa está lendo mais acima (ou já lendo a resposta longa): nada se move.
+ * Uma resposta que já abriu no começo (`jaAbriu`) não abre de novo: quem chegou ao fim dela fica no fim.
  */
 export function decideRolagem(p: {
   noFim: boolean
@@ -86,9 +87,10 @@ export function decideRolagem(p: {
   deAgente: boolean
   alturaUltima: number
   visivel: number
+  jaAbriu?: boolean
 }): 'fim' | 'inicio' | 'fica' {
   if (p.minha) return 'fim'
   if (!p.noFim || p.lendoResposta) return 'fica'
-  if (p.deAgente && p.alturaUltima > p.visivel - 24) return 'inicio'
+  if (p.deAgente && !p.jaAbriu && p.alturaUltima > p.visivel - 24) return 'inicio'
   return 'fim'
 }

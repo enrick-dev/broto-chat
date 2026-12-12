@@ -81,6 +81,8 @@ describe('rolagem', () => {
     expect(decideRolagem({ ...base, alturaUltima: 1400, lendoResposta: true })).toBe('fica')
     expect(decideRolagem({ ...base, noFim: false })).toBe('fica')
   })
+  test('resposta longa que já abriu no começo não puxa de volta', () =>
+    expect(decideRolagem({ ...base, alturaUltima: 1400, jaAbriu: true })).toBe('fim'))
   test('mensagem minha sempre leva ao fim', () =>
     expect(decideRolagem({ ...base, noFim: false, minha: true, deAgente: false })).toBe('fim'))
   test('mensagem longa de pessoa gruda no fundo', () =>
