@@ -1993,7 +1993,9 @@ button.painel-linha {
   background: var(--superficie);
   font-size: 13px;
   font-weight: 500;
-  transition: border-color 0.12s;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
 }
 /* a linha inteira é o campo (a escolha dentro é fantasma): hover e foco seguem os campos */
 .linha-modelo:hover {
@@ -2001,6 +2003,7 @@ button.painel-linha {
 }
 .linha-modelo:focus-within {
   border-color: var(--texto-suave);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--texto) 8%, transparent);
 }
 .linha-modelo select {
   width: auto;
