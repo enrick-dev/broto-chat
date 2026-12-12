@@ -8,7 +8,7 @@ import { criaApp } from './app'
 import { criaCifra } from './cifra'
 
 const dir = mkdtempSync(join(tmpdir(), 'broto-srv-'))
-const cfg = config({ DATA_DIR: dir, OLLAMA_URL: 'http://127.0.0.1:1' })
+const cfg = config({ DATA_DIR: dir, OLLAMA_URL: 'http://127.0.0.1:1', CONEXOES_STDIO: 'ligado' })
 let app: ReturnType<typeof criaApp>
 let cookie = ''
 let ws = ''
