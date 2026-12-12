@@ -38,3 +38,21 @@ Séries:
 - `broto_ativo_segundos`: tempo desde que o servidor subiu.
 
 Os contadores ficam na memória e zeram quando o servidor reinicia.
+
+## Relatório de erros
+
+O servidor guarda na memória os últimos 100 erros, com os repetidos somados (`vezes`). Nada sai sozinho: o relatório só existe quando o dono baixa.
+
+- Erro 5xx de uma rota entra como `origem: "servidor"`, com o método e a rota (o padrão, sem token).
+- Promessa rejeitada sem tratamento entra como `servidor` em `promessa` e o servidor segue. Exceção síncrona fora de tudo vai para o log e encerra o processo, como antes.
+- O app web conta um erro seu em `POST /api/erros` (precisa de sessão), com `tipo`, `mensagem`, `pilha` e `onde` (a tela). Entra como `origem: "web"`.
+
+Antes de guardar, cada texto passa pela mesma limpeza do log e também troca e-mails por `[e-mail]`, o nome de usuário de caminhos (`/Users/…`, `/home/…`, `C:\Users\…`) por `[pessoa]` e o que estiver entre aspas por `[texto]` (fica só o que parece nome de código, como `'nome'`), para não levar conteúdo de mensagem.
+
+Para baixar, o dono do workspace abre:
+
+```sh
+curl -b "<cookie da sessão>" -o relatorio.json http://localhost:3000/api/w/<workspace>/erros/relatorio
+```
+
+O arquivo traz versão, sistema (`so`, `arquitetura`) e os erros, do mais recente ao mais antigo. A pessoa decide se manda para alguém. Os erros zeram quando o servidor reinicia.

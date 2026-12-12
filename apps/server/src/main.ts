@@ -5,13 +5,25 @@ import { Banco } from '@broto/db'
 import { descreveErro } from '@broto/tipos'
 import { criaApp } from './app'
 import { criaCifra, segredoMestre } from './cifra'
+import { RegistroErros } from './observabilidade'
 
 const c = config()
 mkdirSync(c.DATA_DIR, { recursive: true, mode: 0o700 })
 chmodSync(c.DATA_DIR, 0o700) // pasta que já existia com permissão ampla (#137)
 const db = new Banco(join(c.DATA_DIR, 'broto.db'))
 const cifra = await criaCifra(segredoMestre(c.DATA_DIR, c.BROTO_SECRET))
-const { app, motor, apps, maquinas, religaMaquinas } = criaApp({ config: c, db, cifra })
+const erros = new RegistroErros()
+const { app, motor, apps, maquinas, religaMaquinas } = criaApp({ config: c, db, cifra, erros })
+// erro que escapou de tudo: vai para o log; promessa rejeitada entra no relatório local (#537)
+// e o servidor segue; exceção síncrona derruba como antes (o estado pode estar quebrado)
+process.on('uncaughtException', (e) => {
+  console.error('erro não tratado, encerrando:', descreveErro(e))
+  process.exit(1)
+})
+process.on('unhandledRejection', (e) => {
+  erros.registra('servidor', e, 'promessa')
+  console.error('promessa rejeitada sem tratamento:', descreveErro(e))
+})
 motor.inicia(c.AGENDADOR_MS)
 
 // as máquinas e quem assiste uma tela chegam por WebSocket; o resto é a API

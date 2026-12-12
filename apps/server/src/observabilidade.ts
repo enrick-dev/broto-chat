@@ -145,3 +145,100 @@ export function tokenMetricasCerto(
   const h = (x: string) => createHash('sha256').update(x).digest()
   return timingSafeEqual(h(dado), h(esperado))
 }
+
+// ---- relatório de erros (#537): local, sem dados pessoais, só sai quando a pessoa baixa
+
+export type OrigemErro = 'servidor' | 'web' | 'maquina'
+
+export interface RegistroErro {
+  /** última vez que aconteceu */
+  ts: string
+  primeiraVez: string
+  origem: OrigemErro
+  tipo: string
+  mensagem: string
+  pilha?: string
+  /** rota (padrão) ou tela onde aconteceu */
+  onde?: string
+  vezes: number
+}
+
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
+// pasta pessoal no Mac, Linux e Windows: o nome de usuário sai, o resto do caminho fica
+const PASTA_PESSOAL = /(\/Users\/|\/home\/|[A-Za-z]:\\+Users\\+)[^/\\\s:'"`)]+/gi
+// texto entre aspas: fica só se parece nome de código (propriedade, módulo); o resto pode ser conteúdo
+const ENTRE_ASPAS = /(["'`“‘])([^"'`”’\n]*)(["'`”’])/g
+const NOME_DE_CODIGO = /^[\w.$@/:-]{0,60}$/
+
+/** Texto de erro sem segredo, e-mail, nome de usuário em caminho nem conteúdo entre aspas. */
+export function semDadosPessoais(texto: string, max = 4000): string {
+  const limpo = redige(texto)
+    .replace(EMAIL, '[e-mail]')
+    .replace(PASTA_PESSOAL, '$1[pessoa]')
+    .replace(ENTRE_ASPAS, (todo, a: string, dentro: string, f: string) =>
+      NOME_DE_CODIGO.test(dentro) ? todo : `${a}[texto]${f}`,
+    )
+  return limpo.length > max ? `${limpo.slice(0, max)}…` : limpo
+}
+
+/** Erros recentes deste processo, na memória, repetidos somados. Nada sai daqui sozinho. */
+export class RegistroErros {
+  private itens = new Map<string, RegistroErro>()
+
+  constructor(private readonly maximo = 100) {}
+
+  registra(origem: OrigemErro, erro: unknown, onde?: string): RegistroErro {
+    const e =
+      erro instanceof Error
+        ? { tipo: erro.name, mensagem: erro.message, pilha: erro.stack }
+        : typeof erro === 'object' && erro !== null
+          ? (erro as { tipo?: unknown; mensagem?: unknown; pilha?: unknown })
+          : { mensagem: String(erro) }
+    const tipo = semDadosPessoais(String(e.tipo ?? 'Error'), 80)
+    const mensagem = semDadosPessoais(String(e.mensagem ?? ''), 500)
+    const pilha = typeof e.pilha === 'string' ? semDadosPessoais(e.pilha) : undefined
+    const local = onde ? semDadosPessoais(onde, 200) : undefined
+    const chave = `${origem}\t${tipo}\t${mensagem}\t${local ?? ''}`
+    const agora = new Date().toISOString()
+    const antes = this.itens.get(chave)
+    if (antes) {
+      this.itens.delete(chave)
+      const novo = { ...antes, ts: agora, vezes: antes.vezes + 1 }
+      this.itens.set(chave, novo)
+      return novo
+    }
+    const novo: RegistroErro = {
+      ts: agora,
+      primeiraVez: agora,
+      origem,
+      tipo,
+      mensagem,
+      ...(pilha ? { pilha } : {}),
+      ...(local ? { onde: local } : {}),
+      vezes: 1,
+    }
+    this.itens.set(chave, novo)
+    // o mais antigo sai quando passa do máximo
+    while (this.itens.size > this.maximo) {
+      const primeiro = this.itens.keys().next().value
+      if (primeiro === undefined) break
+      this.itens.delete(primeiro)
+    }
+    return novo
+  }
+
+  lista(): RegistroErro[] {
+    return [...this.itens.values()].reverse()
+  }
+
+  /** O relatório que a pessoa baixa: versão, sistema e os erros, do mais recente ao mais antigo. */
+  relatorio(versao: string) {
+    return {
+      app: 'broto.chat',
+      versao,
+      geradoEm: new Date().toISOString(),
+      sistema: { so: process.platform, arquitetura: process.arch },
+      erros: this.lista(),
+    }
+  }
+}
