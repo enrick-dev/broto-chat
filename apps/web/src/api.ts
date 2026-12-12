@@ -129,6 +129,21 @@ export interface Caixa {
   itens: ItemCaixa[]
   vistaEm: number
 }
+/** Um item do resumo de volta: só o que basta para listar; o resto mora na Caixa. */
+export interface ItemResumo {
+  chave: string
+  tipo: ItemCaixa['tipo']
+  titulo: string
+  autor: string
+  em: number
+}
+export interface ResumoDeVolta {
+  mostrar: boolean
+  /** quanto tempo a pessoa ficou fora (ms) */
+  fora: number
+  grupos: { esperando: ItemResumo[]; falhou: ItemResumo[]; feito: ItemResumo[] }
+  total: number
+}
 export interface Painel {
   workspace: Workspace
   cargo: Cargo
@@ -511,6 +526,11 @@ export const api = {
   caixa: (ws: string) => pede<Caixa>('GET', w(ws, '/caixa')),
   caixaVista: (ws: string) => pede<Caixa>('POST', w(ws, '/caixa/vista')),
   caixaArquiva: (ws: string, chaves: string[]) => pede<Caixa>('POST', w(ws, '/caixa/arquiva'), { chaves }),
+  resumo: (ws: string, dispositivo: string) =>
+    pede<ResumoDeVolta>('GET', w(ws, `/resumo?dispositivo=${encodeURIComponent(dispositivo)}`)),
+  resumoVisita: (ws: string, dispositivo: string) => pede('POST', w(ws, '/resumo/visita'), { dispositivo }),
+  resumoDispensa: (ws: string, dispositivo: string) =>
+    pede('POST', w(ws, '/resumo/dispensa'), { dispositivo }),
   wiki: (ws: string) => pede<PaginaWiki[]>('GET', w(ws, '/wiki')),
   criaPagina: (
     ws: string,

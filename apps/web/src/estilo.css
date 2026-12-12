@@ -2056,6 +2056,73 @@ kbd {
   background: var(--ia);
 }
 
+/* barra de uso contra um teto (ui/BarraUso): cor pelo papel, estado também em texto */
+.barra-uso-caixa {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+.barra-uso-rotulo {
+  color: var(--texto-suave);
+}
+.barra-uso-texto {
+  color: var(--texto);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.barra-uso-texto strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.barra-uso-aviso {
+  font-weight: 600;
+}
+.barra-uso-trilho {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--texto) 12%, transparent);
+  overflow: hidden;
+}
+.barra-uso-preenche {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pronto);
+  transition: width 0.3s ease;
+}
+.nivel-perto .barra-uso-preenche {
+  background: var(--atencao);
+}
+.nivel-no-teto .barra-uso-preenche {
+  background: var(--risco);
+}
+.nivel-erro .barra-uso-texto {
+  white-space: normal;
+  overflow: visible;
+}
+.barra-uso-tentar {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--texto);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.barra-uso-tentar:focus-visible {
+  border-radius: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .barra-uso-preenche {
+    transition: none;
+  }
+}
+
 /* ---- telas estreitas: um layout de celular, não um desktop espremido */
 
 /* ---- galeria de agentes: mascotes grandes, um palco por agente */
@@ -2840,7 +2907,8 @@ kbd {
   .perfil-topo {
     flex-wrap: wrap;
   }
-  .entrar-marca broto-pet {
+  /* esconde a moldura do Broto, não só o desenho: senão sobra um vão de 210px no topo */
+  .entrar-marca > .broto {
     display: none;
   }
   .cabecalho p {

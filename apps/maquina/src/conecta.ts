@@ -3,6 +3,7 @@ import { cpus, freemem, hostname, loadavg, platform, release, totalmem, uptime }
 import { ambienteSeguro, type DaMaquina, type DoServidor, type Ordem, VERSAO_PROTOCOLO } from '@broto/tipos'
 import { rodaComLimites } from '@broto/tipos/comando'
 import { Computador, recursosDoComputador } from './computador'
+import { Andamento, vigiaSono } from './sono'
 import { filtroSomenteVer, recursos, Telas } from './tela'
 import { RegistroDeUso } from './uso'
 
@@ -72,6 +73,7 @@ export function conectaMaquina(op: OpcoesMaquina) {
   const computador = Boolean(op.computador)
   const telas = computador ? new Computador(op.raiz, op.usa) : new Telas(op.raiz)
   const usos = new RegistroDeUso()
+  const andamento = new Andamento()
   const streams = new Map<string, { vnc: import('node:net').Socket; canal: WebSocket }>()
   let socket: WebSocket | null = null
   let parado = false
@@ -183,8 +185,10 @@ export function conectaMaquina(op: OpcoesMaquina) {
 
   const liga = () => {
     if (parado) return
+    clearTimeout(tentativa)
     const s = new WebSocket(`${ws(op.servidor)}/api/maquina/canal?token=${encodeURIComponent(op.token)}`)
     socket = s
+    const conexao = andamento.novaConexao()
     s.onopen = () => {
       espera = 500
       const r = computador ? recursosDoComputador() : recursos()
@@ -211,11 +215,15 @@ export function conectaMaquina(op: OpcoesMaquina) {
         return
       }
       if (m.t === 'pede') {
+        andamento.comeca(conexao, m.id, m.ordem.tipo)
+        let resposta: DaMaquina
         try {
-          manda({ t: 'resposta', id: m.id, ok: true, dados: await obedece(m.ordem) })
+          resposta = { t: 'resposta', id: m.id, ok: true, dados: await obedece(m.ordem) }
         } catch (erro) {
-          manda({ t: 'resposta', id: m.id, ok: false, erro: (erro as Error).message })
+          resposta = { t: 'resposta', id: m.id, ok: false, erro: (erro as Error).message }
         }
+        // a conexão caiu no meio: o servidor já deu a ordem como falha, a resposta não vale mais
+        if (andamento.termina(conexao, m.id) && socket === s) manda(resposta)
       } else if (m.t === 'abre-tela') abreTela(m.sessao, m.agente, m.somenteVer)
       else if (m.t === 'fecha-tela') {
         const st = streams.get(m.sessao)
@@ -228,7 +236,14 @@ export function conectaMaquina(op: OpcoesMaquina) {
       }
     }
     s.onclose = (e) => {
+      // só a conexão atual agenda a próxima: o fechamento atrasado de uma velha não duplica
+      const eraAtual = socket === s
+      if (eraAtual) socket = null
+      for (const o of andamento.interrompidas(conexao))
+        log(`ordem interrompida pela queda da conexão: ${o.tipo} (${o.id})`)
       if (parado) return
+      // uma conexão velha, já trocada por outra ao acordar: não agenda nada
+      if (!eraAtual) return
       // token recusado: não adianta tentar de novo
       if (e.code === 4001) {
         log('o servidor recusou o token desta máquina')
@@ -241,8 +256,23 @@ export function conectaMaquina(op: OpcoesMaquina) {
     s.onerror = () => {}
   }
 
+  // ao acordar, a conexão de antes do sono costuma estar morta sem aviso: troca por uma nova na
+  // hora, em vez de esperar o sistema perceber (#538)
+  const sono = vigiaSono({
+    acordou: (ms) => {
+      if (parado) return
+      log(`acordou depois de ${Math.round(ms / 1000)} s parada; reconectando`)
+      espera = 500
+      const velha = socket
+      socket = null
+      velha?.close(4002, 'acordou')
+      liga()
+    },
+  })
+
   const para = () => {
     parado = true
+    sono.para()
     clearTimeout(tentativa)
     for (const st of streams.values()) {
       st.vnc.destroy()
