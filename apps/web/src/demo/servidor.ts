@@ -66,7 +66,7 @@ import {
   verificaPorRegras,
   type Workspace,
 } from '@broto/tipos'
-import { descreve, proxima, valida } from '../../../../packages/motor/src/cron'
+import { descreve, proxima, valida } from '@broto/tipos/cron'
 
 /**
  * Servidor de demonstração: a mesma API do apps/server, em memória, dentro do navegador.

@@ -6,6 +6,7 @@ import { Broto, reage } from '../ui/Broto'
 import { Botao, Campo } from '../ui/base'
 import { Icone } from '../ui/Icone'
 import { EntrarNesteComputador } from './EntrarNesteComputador'
+import { PainelServidor } from './PainelServidor'
 
 export interface ConviteAberto {
   token: string
@@ -143,6 +144,7 @@ export function Entrar({
         </ul>
       </div>
       <form className="entrar-form" onSubmit={envia}>
+        <PainelServidor />
         <h2>
           {convite
             ? `Entrar no ${convite.workspace}`

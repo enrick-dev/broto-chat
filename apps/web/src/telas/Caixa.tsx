@@ -17,7 +17,7 @@ const FILTROS: [string, string, (i: ItemCaixa) => boolean][] = [
   ['tudo', 'Tudo', () => true],
   ['voce', 'Pede você', (i) => i.pendente],
   ['mencoes', 'Menções', (i) => i.tipo === 'mencao'],
-  ['problemas', 'Problemas', (i) => i.tipo === 'falha'],
+  ['problemas', 'Problemas', (i) => i.tipo === 'falha' || i.tipo === 'servidor'],
 ]
 const DA_CAIXA = (i: ItemCaixa) => i.tipo !== 'entrega' && i.tipo !== 'wiki'
 
@@ -29,6 +29,7 @@ const ICONE: Record<ItemCaixa['tipo'], string> = {
   falha: 'aviso',
   entrega: 'arquivo',
   wiki: 'biblioteca',
+  servidor: 'aviso',
 }
 
 /**
@@ -106,6 +107,7 @@ export function Inicio() {
       vai(`/w/${ws}${ap?.conversaId ? `/c/${ap.conversaId}` : ''}`)
     } else if (a.tela === 'tarefa') vai(`/w/${ws}/trabalho`)
     else if (a.tela === 'entrega') vai(`/w/${ws}/biblioteca/arquivos`)
+    else if (a.tela === 'servidor') vai(`/w/${ws}/ajustes/servidor`)
     else vai(`/w/${ws}/biblioteca/wiki/${a.paginaId}`)
   }
 
