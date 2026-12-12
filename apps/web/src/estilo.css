@@ -848,43 +848,7 @@ kbd {
   margin-top: 8px;
 }
 
-/* ---- entrar */
-.entrar {
-  min-height: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
-  gap: 40px;
-  align-items: center;
-  padding: 40px max(24px, 8vw);
-}
-.entrar-marca {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.entrar-marca h1 {
-  font-size: 44px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-}
-.entrar-marca p {
-  color: var(--texto-suave);
-  font-size: 17px;
-  max-width: 420px;
-}
-.entrar-form {
-  background: var(--superficie);
-  border: 1px solid var(--linha);
-  border-radius: var(--raio-painel);
-  padding: 28px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.entrar-form h2 {
-  font-size: 20px;
-  font-weight: 650;
-}
+/* ---- entrar: o fundo e o cartão estão em entrada.css */
 .entrar-local {
   display: flex;
   flex-direction: column;
@@ -2860,7 +2824,6 @@ kbd {
   .inicio-grade,
   .perfil-grade,
   .grade-2,
-  .entrar,
   .novo-agente-corpo,
   .novo-agente-prevista {
     grid-template-columns: minmax(0, 1fr);
@@ -2906,10 +2869,6 @@ kbd {
   }
   .perfil-topo {
     flex-wrap: wrap;
-  }
-  /* esconde a moldura do Broto, não só o desenho: senão sobra um vão de 210px no topo */
-  .entrar-marca > .broto {
-    display: none;
   }
   .cabecalho p {
     max-width: 50vw;

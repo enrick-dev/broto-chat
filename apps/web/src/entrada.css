@@ -1,0 +1,267 @@
+/* Telas de entrada (entrar, cadastro, convite): o mesmo jardim e o mesmo cartão das boas-vindas do
+   app de computador (apps/desktop/recursos/inicio/inicio.css). Medidas iguais; um teste confere. */
+.entrada {
+  --ent-ouro: 14%;
+  --ent-verde: 12%;
+  --ent-azul: 6%;
+  --ent-grama: 7%;
+  --ent-jardim: 1;
+  --ent-sombra: 0 30px 80px -20px rgb(0 0 0 / 0.7);
+  --ent-campo: var(--moldura);
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: var(--moldura);
+  color: var(--texto);
+  overflow: hidden;
+}
+[data-tema="claro"] .entrada {
+  --ent-ouro: 10%;
+  --ent-verde: 8%;
+  --ent-azul: 4%;
+  --ent-grama: 6%;
+  --ent-jardim: 0.7;
+  --ent-sombra: 0 30px 80px -24px rgb(0 0 0 / 0.28);
+  --ent-campo: var(--fundo);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-tema]) .entrada {
+    --ent-ouro: 10%;
+    --ent-verde: 8%;
+    --ent-azul: 4%;
+    --ent-grama: 6%;
+    --ent-jardim: 0.7;
+    --ent-sombra: 0 30px 80px -24px rgb(0 0 0 / 0.28);
+    --ent-campo: var(--fundo);
+  }
+}
+
+/* o céu: um brilho dourado em cima e um verde de folha embaixo, bem fracos */
+.entrada-ceu {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      60vmax 40vmax at 18% -8%,
+      color-mix(in srgb, var(--atencao) var(--ent-ouro), transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      70vmax 45vmax at 85% 112%,
+      color-mix(in srgb, var(--pronto) var(--ent-verde), transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      40vmax 30vmax at 50% 55%,
+      color-mix(in srgb, var(--ao-vivo) var(--ent-azul), transparent),
+      transparent 70%
+    );
+}
+/* um chão de grama em pontinhos, só embaixo */
+.entrada-grama {
+  position: fixed;
+  inset: auto 0 0 0;
+  height: 34vh;
+  pointer-events: none;
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--texto) var(--ent-grama), transparent) 1px,
+    transparent 1.4px
+  );
+  background-size: 14px 14px;
+  -webkit-mask-image: linear-gradient(to top, #000, transparent);
+  mask-image: linear-gradient(to top, #000, transparent);
+}
+
+/* Brotos boiando ao fundo, cada um no seu ritmo */
+.entrada .jardim {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.jardim-broto {
+  position: absolute;
+  line-height: 0;
+  opacity: calc(var(--o, 0.55) * var(--ent-jardim, 1));
+  filter: blur(var(--b, 0px));
+  animation: boia var(--t, 14s) ease-in-out var(--d, 0s) infinite alternate;
+}
+@keyframes boia {
+  from {
+    transform: translate3d(0, 0, 0) rotate(-4deg);
+  }
+  to {
+    transform: translate3d(var(--x, 12px), var(--y, -26px), 0) rotate(4deg);
+  }
+}
+
+.entrada-cena {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 56px 20px 32px;
+  overflow: auto;
+}
+.entrada-coluna {
+  width: min(460px, 100%);
+}
+.entrada-cartao {
+  width: min(460px, 100%);
+  background: color-mix(in srgb, var(--fundo) 94%, transparent);
+  border: 1px solid var(--linha);
+  border-radius: 20px;
+  padding: 26px 26px 22px;
+  box-shadow: var(--ent-sombra);
+  backdrop-filter: blur(18px);
+  animation: entra 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  font: 14px / 1.45 var(--fonte-texto);
+}
+@keyframes entra {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+}
+.entrada-nota {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--texto-fraco);
+}
+
+.entrada .trio {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 44px;
+  margin-bottom: 14px;
+}
+.entrada h1 {
+  margin: 0 0 6px;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-weight: 650;
+}
+.entrada-suave {
+  color: var(--texto-suave);
+  margin: 0 0 4px;
+}
+.entrada-sobretitulo {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--texto-fraco);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.entrada-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.entrada-form .entrada-suave {
+  margin-bottom: 2px;
+}
+.entrada-form .campo-rotulo {
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.entrada-form input {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ent-campo);
+}
+.entrada-form .campo-dica {
+  color: var(--texto-fraco);
+}
+.entrada-form .botao {
+  width: 100%;
+  justify-content: center;
+  padding: 10px 14px;
+  border-radius: 10px;
+}
+.entrada-botao {
+  margin-top: 2px;
+}
+.entrada-ou {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--texto-fraco);
+  font-size: 12px;
+}
+.entrada-ou::before,
+.entrada-ou::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--linha);
+}
+.entrada-rodape {
+  margin: 0;
+  color: var(--texto-suave);
+  font-size: 13px;
+}
+.entrada-rodape .link-botao {
+  color: var(--texto);
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.entrada-form .painel-servidor {
+  margin-top: 4px;
+  background: var(--elevada);
+  border-radius: 12px;
+}
+.entrada-form :focus-visible {
+  outline: 2px solid var(--broto);
+  outline-offset: 2px;
+}
+[data-tema="claro"] .entrada-form :focus-visible {
+  outline-color: var(--acento);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-tema]) .entrada-form :focus-visible {
+    outline-color: var(--acento);
+  }
+}
+
+/* celular: poucos Brotos, menores; o cartão vai de borda a borda */
+@media (max-width: 63.99rem) {
+  .jardim-broto.so-largo {
+    display: none;
+  }
+  .jardim-broto {
+    scale: 0.8;
+  }
+  .entrada-cena {
+    padding: 56px 12px 24px;
+  }
+  .entrada-cartao {
+    border-radius: 16px;
+    padding: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jardim-broto,
+  .entrada-cartao {
+    animation: none;
+  }
+  .jardim-broto {
+    transform: rotate(0);
+  }
+}
+
+@media (forced-colors: active) {
+  .entrada,
+  .entrada-ceu,
+  .entrada-grama {
+    background: Canvas;
+  }
+  .entrada-cartao {
+    border-color: CanvasText;
+  }
+}

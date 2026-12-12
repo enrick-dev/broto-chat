@@ -2,9 +2,9 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { api, ErroApi } from '../api'
 import { vai } from '../rota'
 import { muda } from '../store'
-import { Broto, reage } from '../ui/Broto'
+import { reage } from '../ui/Broto'
 import { Botao, Campo } from '../ui/base'
-import { Icone } from '../ui/Icone'
+import { CartaoEntrada, TrioEntrada } from '../ui/CartaoEntrada'
 import { EntrarNesteComputador } from './EntrarNesteComputador'
 import { PainelServidor } from './PainelServidor'
 
@@ -115,51 +115,35 @@ export function Entrar({
     }
   }
 
+  const titulo = convite
+    ? `Entrar no ${convite.workspace}`
+    : modo === 'entrar'
+      ? 'Entrar no broto.chat'
+      : primeiroAcesso
+        ? 'Comece por aqui'
+        : 'Criar conta'
+  const expressao = foco === 'senha' ? 'timide' : foco ? 'attentif' : 'heureux'
+  const reduzido = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
   return (
-    <main className="entrar">
-      <div className="entrar-marca">
-        <Broto
-          cor="ouro"
-          tamanho={210}
-          estado={ocupado ? 'pensando' : 'parado'}
-          seguir={!foco}
-          interativo
-          agenteId="entrar"
-          expressao={foco === 'senha' ? 'timide' : foco ? 'attentif' : 'heureux'}
-          olhar={olhar}
-        />
-        <h1>broto.chat</h1>
-        <p>Seu time e seus agentes, na mesma conversa. Roda na sua máquina.</p>
-        <ul className="entrar-pontos">
-          <li>
-            <Icone nome="computador" tamanho={16} /> Cada agente com o próprio computador, que você assiste e
-            assume
-          </li>
-          <li>
-            <Icone nome="cadeado" tamanho={16} /> Senhas no cofre: os agentes usam sem ver
-          </li>
-          <li>
-            <Icone nome="caixa" tamanho={16} /> O que precisa de você, num lugar só
-          </li>
-        </ul>
-      </div>
-      <form className="entrar-form" onSubmit={envia}>
-        <PainelServidor />
-        <h2>
-          {convite
-            ? `Entrar no ${convite.workspace}`
-            : modo === 'entrar'
-              ? 'Entrar'
-              : primeiroAcesso
-                ? 'Comece por aqui'
-                : 'Criar conta'}
-        </h2>
-        {convite && (
-          <p className="discreto pequeno">
+    <CartaoEntrada
+      passo={modo}
+      cabecalho={
+        <TrioEntrada expressao={expressao} olhar={olhar} ocupado={ocupado} seguir={!foco && !reduzido} />
+      }
+      fora="Cada agente com o próprio computador. Senhas no cofre. O que precisa de você, num lugar só."
+    >
+      <form className="entrada-form" onSubmit={envia}>
+        {convite && <p className="entrada-sobretitulo">Convite</p>}
+        <h1>{titulo}</h1>
+        {convite ? (
+          <p className="entrada-suave">
             Você foi convidado para o time {convite.workspace}.{' '}
             {modo === 'cadastro' ? 'Crie a sua conta para entrar.' : 'Entre com a sua conta para aceitar.'}
           </p>
-        )}
+        ) : modo === 'entrar' ? (
+          <p className="entrada-suave">Agentes de IA trabalhando com você e com o seu time.</p>
+        ) : null}
         {modo === 'cadastro' && (
           <Campo rotulo="Seu nome">
             <input
@@ -235,7 +219,7 @@ export function Entrar({
           </p>
         )}
         {!soSso && (
-          <Botao tipo="principal" type="submit" disabled={ocupado}>
+          <Botao tipo="principal" type="submit" disabled={ocupado} className="entrada-botao">
             {modo === 'entrar' ? 'Entrar' : 'Criar e entrar'}
           </Botao>
         )}
@@ -247,14 +231,18 @@ export function Entrar({
             }}
           />
         )}
-        <button
-          type="button"
-          className="link-botao"
-          onClick={() => setModo(modo === 'entrar' ? 'cadastro' : 'entrar')}
-        >
-          {modo === 'entrar' ? 'Ainda não tem conta? Criar uma' : 'Já tem conta? Entrar'}
-        </button>
+        <p className="entrada-rodape">
+          {modo === 'entrar' ? 'Ainda não tem conta? ' : 'Já tem conta? '}
+          <button
+            type="button"
+            className="link-botao"
+            onClick={() => setModo(modo === 'entrar' ? 'cadastro' : 'entrar')}
+          >
+            {modo === 'entrar' ? 'Criar uma' : 'Entrar'}
+          </button>
+        </p>
+        <PainelServidor />
       </form>
-    </main>
+    </CartaoEntrada>
   )
 }

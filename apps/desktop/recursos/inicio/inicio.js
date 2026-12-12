@@ -2,6 +2,8 @@
 const app = window.brotoInicio
 const $ = (s) => document.querySelector(s)
 const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches
+// movimento reduzido: o Broto grande não segue o mouse
+if (reduzido) $('#abertura broto-pet')?.removeAttribute('follow')
 
 // ---- o jardim: Brotos de várias cores boiando, os de longe menores e desfocados
 
