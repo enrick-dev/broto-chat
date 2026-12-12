@@ -400,14 +400,24 @@ export class CentralMaquinas {
    */
   ligaNoServidor(m: Maquina, token: string) {
     this.filhas.get(m.id)?.kill()
+    const { cmd, env } = this.comandoNoServidor(m, token)
+    // herda o ambiente do servidor (PATH, HOME) e soma o token; não é leitura de configuração
+    const filha = Bun.spawn(cmd, { stdout: 'inherit', stderr: 'inherit', env: { ...Bun.env, ...env } })
+    this.filhas.set(m.id, filha)
+    return filha
+  }
+
+  /**
+   * O comando da máquina "neste servidor". O token vai pelo ambiente (BROTO_TOKEN), nunca nos
+   * argumentos: argumento aparece para qualquer usuário do servidor no `ps` (#550).
+   */
+  comandoNoServidor(m: Maquina, token: string): { cmd: string[]; env: Record<string, string> } {
     const raiz = join(resolve(this.o.dataDir), 'maquinas', m.id)
-    const args = ['--servidor', this.o.enderecoInterno(), '--token', token, '--raiz', raiz]
+    const args = ['--servidor', this.o.enderecoInterno(), '--raiz', raiz]
     const cmd = this.o.programaMaquina
       ? [this.o.programaMaquina, ...args]
       : [process.execPath, resolve(import.meta.dir, '../../maquina/src/main.ts'), ...args]
-    const filha = Bun.spawn(cmd, { stdout: 'inherit', stderr: 'inherit' })
-    this.filhas.set(m.id, filha)
-    return filha
+    return { cmd, env: { BROTO_TOKEN: token } }
   }
 
   /** "Docker neste servidor": um contêiner por máquina, com tela e navegador (imagem broto-maquina). */
@@ -421,26 +431,30 @@ export class CentralMaquinas {
         'falta a imagem broto-maquina: rode "docker build -f apps/maquina/Dockerfile -t broto-maquina ." na pasta do projeto',
       )
     const endereco = this.o.enderecoInterno().replace('localhost', 'host.docker.internal')
-    const p = Bun.spawnSync([
-      'docker',
-      'run',
-      '-d',
-      '--name',
-      `broto-maquina-${m.id}`,
-      '--add-host',
-      'host.docker.internal:host-gateway',
-      '--shm-size',
-      '1g',
-      '-e',
-      `BROTO_SERVIDOR=${endereco}`,
-      '-e',
-      `BROTO_TOKEN=${token}`,
-      '-v',
-      `broto-maquina-${m.id}:/dados`,
-      '--restart',
-      'unless-stopped',
-      'broto-maquina',
-    ])
+    // `-e BROTO_TOKEN` sem valor: o docker copia do próprio ambiente, e o token fica fora do `ps` (#550)
+    const p = Bun.spawnSync(
+      [
+        'docker',
+        'run',
+        '-d',
+        '--name',
+        `broto-maquina-${m.id}`,
+        '--add-host',
+        'host.docker.internal:host-gateway',
+        '--shm-size',
+        '1g',
+        '-e',
+        `BROTO_SERVIDOR=${endereco}`,
+        '-e',
+        'BROTO_TOKEN',
+        '-v',
+        `broto-maquina-${m.id}:/dados`,
+        '--restart',
+        'unless-stopped',
+        'broto-maquina',
+      ],
+      { env: { ...Bun.env, BROTO_TOKEN: token } },
+    )
     if (p.exitCode !== 0) throw new Error(`o Docker recusou: ${p.stderr.toString().slice(0, 300)}`)
   }
 
