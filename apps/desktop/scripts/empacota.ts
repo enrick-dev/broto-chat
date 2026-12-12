@@ -12,11 +12,13 @@
  * Variáveis opcionais:
  *   ELECTRON_ZIP_DIR  pasta com electron-v<versão>-<so>-<arch>.zip já baixado (sem internet)
  *   RCODESIGN         caminho do rcodesign, para assinar ad-hoc o app de Mac fora do Mac
+ *   MAC_IDENTIDADE    identidade do codesign no Mac (padrão "-", ad-hoc; ADR 0020 e 0039)
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { packager } from '@electron/packager'
 import { $ } from 'bun'
+import { AJUDANTE_NOTCH, assinaApp } from './assinaturaMac'
 
 const aqui = resolve(import.meta.dir, '..')
 const raiz = resolve(aqui, '..', '..')
@@ -113,6 +115,30 @@ writeFileSync(
   }),
 )
 
+/**
+ * O ajudante do notch (ADR 0039): Swift só compila no Mac. Um binário universal (arm64 e x86_64)
+ * serve aos dois zips do Mac. Fora do Mac o app sai sem ele, e funciona igual, só sem o notch.
+ */
+async function ajudanteNotch(): Promise<string | undefined> {
+  if (plataforma !== 'mac') return undefined
+  if (process.platform !== 'darwin') {
+    console.log('\n(ajudante do notch pulado: o Swift só compila no Mac; o app sai sem o notch)')
+    return undefined
+  }
+  passo('ajudante do notch (universal)')
+  const pasta = join(aqui, 'notch')
+  const arquiteturas = ['--arch', 'arm64', '--arch', 'x86_64']
+  await $`swift build -c release ${arquiteturas}`.cwd(pasta)
+  const bin = (await $`swift build -c release ${arquiteturas} --show-bin-path`.cwd(pasta).text()).trim()
+  const binario = join(bin, AJUDANTE_NOTCH)
+  const archs = (await $`lipo -archs ${binario}`.text()).trim().split(/\s+/)
+  for (const a of ['arm64', 'x86_64'])
+    if (!archs.includes(a)) throw new Error(`ajudante do notch sem ${a} (lipo -archs: ${archs.join(' ')})`)
+  console.log(`  ${binario} (${archs.join(' ')})`)
+  return binario
+}
+const notch = await ajudanteNotch()
+
 passo(`empacotando para ${plataforma} ${arch}`)
 const versaoElectron = pkg.devDependencies.electron as string
 const recursos = join(aqui, 'recursos')
@@ -146,6 +172,7 @@ const [saida] = await packager({
     join(recursos, 'icone.png'),
     join(recursos, 'trayTemplate.png'),
     join(recursos, 'trayTemplate@2x.png'),
+    ...(notch ? [notch] : []),
   ],
   extendInfo: {
     NSMicrophoneUsageDescription: 'Para ditar mensagens aos agentes.',
@@ -161,11 +188,13 @@ const zip = join(build, `broto.chat-${pkg.version}-${plataforma}-${arch}.zip`)
 rmSync(zip, { force: true })
 if (plataforma === 'mac') {
   const appPath = join(saida, `${pkg.productName}.app`)
-  passo('assinatura ad-hoc')
   // sem assinatura, o macOS em Apple Silicon recusa abrir; ad-hoc basta para rodar
   // (não é notarização: na primeira vez o Gatekeeper pede confirmação)
+  const identidade = process.env.MAC_IDENTIDADE || '-'
+  passo(identidade === '-' ? 'assinatura ad-hoc, de dentro para fora' : 'assinatura, de dentro para fora')
   const rcodesign = process.env.RCODESIGN
-  if (process.platform === 'darwin') await $`codesign --force --deep --sign - ${appPath}`
+  if (process.platform === 'darwin')
+    await assinaApp(appPath, { identidade, entitlements: join(recursos, 'entitlements.mac.plist') })
   else if (rcodesign && existsSync(rcodesign)) await $`${rcodesign} sign ${appPath}`
   else console.log('  sem assinador: no Mac, rode  codesign --force --deep --sign - "broto.chat.app"')
   passo('zip')

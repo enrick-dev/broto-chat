@@ -22,6 +22,8 @@ export const esquema = z.object({
   PUBLIC_URL: z.url().default('http://localhost:3000'),
   /** como as máquinas deste servidor falam com ele (padrão: http://localhost:PORT) */
   ENDERECO_INTERNO: z.url().optional(),
+  /** canal de atualização deste servidor, mostrado na tela Servidor */
+  CANAL: z.enum(['estavel', 'beta']).default('estavel'),
   /** pasta dos dados locais: banco SQLite, segredo e o "computador" de cada agente */
   DATA_DIR: z.string().default('.broto'),
   /** segredo-mestre: as chaves de cifra derivam dele; sem ele, um é gerado em DATA_DIR */
@@ -99,6 +101,11 @@ export const esquema = z.object({
   PROVEDOR_RECUO_MS: z.coerce.number().int().min(0).max(600_000).default(1000),
   /** teto da espera entre repetições, em ms (padrão 30000) */
   PROVEDOR_RECUO_MAX_MS: z.coerce.number().int().min(0).max(600_000).default(30_000),
+  /**
+   * acima de quantas ferramentas as dos apps conectados saem da lista inicial e o agente as acha
+   * por busca (ADR 0041); 0 desliga e manda todas (padrão 60)
+   */
+  FERRAMENTAS_LIMITE: z.coerce.number().int().min(0).max(10_000).default(60),
   /** intervalo do agendador de rotinas, em ms */
   AGENDADOR_MS: z.coerce.number().int().positive().default(30_000),
 })

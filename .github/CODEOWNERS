@@ -1,0 +1,7 @@
+# Quem revisa o quê. A última regra que bate vale.
+*                         @enrick-dev
+/SECURITY.md              @enrick-dev
+/.github/                 @enrick-dev
+/docs/adr/                @enrick-dev
+/apps/server/             @enrick-dev
+/packages/config/         @enrick-dev
