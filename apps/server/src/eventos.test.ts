@@ -96,10 +96,11 @@ describe('/eventos só entrega o que a pessoa vê (#593)', () => {
 
     const r = await ana('POST', `/api/w/${ws}/conversas/${dm.id}/mensagens`, { texto: 'SEGREDO-DA-DM' })
     expect(r.status).toBeLessThan(300)
+    app.central.avisa(ws, { tipo: 'escopo', conversaId: dm.id, agenteId: dm.agenteId ?? 'ag' })
     // um canal com todos: a Bia recebe esse aviso, então tudo o que veio antes já passou pela fila dela
     expect((await ana('POST', `/api/w/${ws}/conversas`, { nome: 'geral-dois' })).status).toBe(201)
 
-    const daAna = await sseAna.le('SEGREDO-DA-DM')
+    const daAna = await sseAna.le('"tipo":"escopo"')
     const daBia = await sseBia.le('geral-dois')
     await sseAna.fecha()
     await sseBia.fecha()
@@ -108,6 +109,8 @@ describe('/eventos só entrega o que a pessoa vê (#593)', () => {
     expect(daBia).toContain('geral-dois')
     expect(daBia).not.toContain('SEGREDO-DA-DM')
     expect(daBia).not.toContain(dm.id)
+    expect(daBia).not.toContain('"tipo":"escopo"')
+    expect(daAna).toContain('"tipo":"escopo"')
   })
 
   test('quem sai do time para de receber, mesmo com o SSE aberto', async () => {
@@ -164,6 +167,13 @@ describe('avisoVisivel', () => {
     expect(
       avisoVisivel({ ...a, conversa: { id: 'c-outra' } } as unknown as Aviso, restrita, participa),
     ).toBeNull()
+  })
+
+  test('escopo da conversa só para quem participa', () => {
+    const esc = (conversaId: string) => ({ tipo: 'escopo', conversaId, agenteId: 'ag-meu' }) as Aviso
+    expect(avisoVisivel(esc('c-minha'), restrita, participa)).not.toBeNull()
+    expect(avisoVisivel(esc('c-outra'), restrita, participa)).toBeNull()
+    expect(avisoVisivel(esc('c-apagada'), restrita, participa)).toBeNull()
   })
 
   test('o resto segue o escopo de agentes, como as rotas', () => {
