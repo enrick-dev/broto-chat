@@ -120,3 +120,65 @@ export async function conferirDestino(
   }
   return { ok: true, enderecos }
 }
+
+/** Resolve pelo DNS do sistema, todos os endereços (v4 e v6). */
+export const resolverDoSistema: Resolver = async (host) => {
+  const { lookup } = await import('node:dns/promises')
+  return (await lookup(host, { all: true, verbatim: true })).map((r) => r.address)
+}
+
+export interface OpcoesRede {
+  resolver?: Resolver
+  /** hosts (ou host:porta) da rede interna liberados de forma explícita */
+  excecoes?: readonly string[]
+  /** troca o fetch (testes) */
+  fetch?: (url: string, init: RequestInit) => Promise<Response>
+  /** confere cada salto além do destino (lista de sites do agente) */
+  confere?: (url: string) => void
+  maxSaltos?: number
+}
+
+const REDIRECIONA = new Set([301, 302, 303, 307, 308])
+
+/**
+ * fetch que confere o destino antes de cada salto (#527): segue o redirecionamento à mão e
+ * recusa quem aponta para a rede interna. 301/302/303 viram GET sem corpo, como no navegador.
+ * Limite conhecido: o fetch resolve o DNS de novo; um rebinding entre as duas resoluções
+ * ainda passa (fixar o IP fica para quando o fetch do Bun aceitar um lookup próprio).
+ */
+export async function buscaSegura(
+  url: string,
+  init: RequestInit = {},
+  o: OpcoesRede = {},
+): Promise<Response> {
+  const busca = o.fetch ?? ((u: string, i: RequestInit) => fetch(u, i))
+  const resolver = o.resolver ?? resolverDoSistema
+  let atual = url
+  let pedido: RequestInit = { ...init, redirect: 'manual' }
+  for (let salto = 0; ; salto++) {
+    o.confere?.(atual)
+    const d = await conferirDestino(atual, resolver, o.excecoes)
+    if (!d.ok) throw new Error(d.motivo)
+    const r = await busca(atual, pedido)
+    const destino = r.headers.get('location')
+    if (!REDIRECIONA.has(r.status) || !destino) return r
+    if (salto >= (o.maxSaltos ?? 5)) throw new Error('Redirecionamentos demais.')
+    await r.body?.cancel().catch(() => {})
+    const antes = new URL(atual)
+    atual = new URL(destino, atual).toString()
+    // credencial não segue para outra origem
+    if (new URL(atual).origin !== antes.origin && pedido.headers) {
+      const h = new Headers(pedido.headers)
+      for (const n of ['authorization', 'cookie', 'proxy-authorization']) h.delete(n)
+      pedido = { ...pedido, headers: h }
+    }
+    const metodo = (pedido.method ?? 'GET').toUpperCase()
+    if (
+      r.status === 303 ||
+      ((r.status === 301 || r.status === 302) && metodo !== 'GET' && metodo !== 'HEAD')
+    ) {
+      const { body: _corpo, ...resto } = pedido
+      pedido = { ...resto, method: 'GET' }
+    }
+  }
+}

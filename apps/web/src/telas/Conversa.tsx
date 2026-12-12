@@ -23,6 +23,7 @@ import { Icone } from '../ui/Icone'
 import { sugestoesPara } from '../ui/sugestoes'
 import { meuContexto } from './equipe/comum'
 import { PainelAgente, PainelCanal } from './PainelAgente'
+import { ResumoDeVolta } from './ResumoDeVolta'
 
 /** Duas mensagens seguidas do mesmo autor, em menos de dois minutos e sem cartões, se juntam. */
 const junta = (m: Msg, ant: Msg | undefined) =>
@@ -361,6 +362,7 @@ export function Conversa({
         </div>
 
         <div className="conversa-rodape">
+          <ResumoDeVolta />
           <PrecisaDeVoce aprovacoes={pendentes} />
           <AguardandoRespostas
             ativas={pendentes.length ? ativas.filter((e) => e.estado !== 'esperando') : ativas}

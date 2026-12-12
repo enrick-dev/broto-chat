@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync } from 'node:fs'
 import {
   ACESSOS_PADRAO,
+  type Acesso,
   type Agente,
   AJUSTES_PADRAO,
   type AjustesWorkspace,
@@ -64,10 +65,12 @@ import {
   politicaWorkspaceDe,
   QUEM_FALA_PADRAO,
   type QuemFala,
+  type ReducoesConversa,
   type RegistroProgresso,
   type ResultadoAcaoCartao,
   type Rotina,
   type RuntimeLocal,
+  reducoesValidas,
   type Sessao,
   type Setor,
   SSO_PADRAO,
@@ -1077,6 +1080,21 @@ export class Banco {
     this.roda('DELETE FROM setores WHERE id = ?', id)
   }
 
+  /**
+   * Cópia de um banco em arquivo sem migrar nem escrever nele: abre só para leitura e faz
+   * `VACUUM INTO`. É o que a cópia noturna da VPS usa, com o servidor ligado (#456). Falha se a
+   * origem não existe, em vez de criar um banco vazio.
+   */
+  static copiaDe(origem: string, destino: string) {
+    if (!existsSync(origem)) throw new Error(`banco não encontrado: ${origem}`)
+    const sql = new Database(origem, { readonly: true })
+    try {
+      sql.run(`VACUUM INTO '${destino.replaceAll("'", "''")}'`)
+    } finally {
+      sql.close()
+    }
+  }
+
   /** Uma cópia consistente do banco inteiro num arquivo novo (o banco segue em uso). */
   copia(destino: string) {
     this.sql.run(`VACUUM INTO '${destino.replaceAll("'", "''")}'`)
@@ -1448,6 +1466,82 @@ export class Banco {
 
   apagaConversa(id: Id) {
     this.roda('DELETE FROM conversas WHERE id = ?', id)
+  }
+
+  // ---- escopo da Conversa (#294)
+
+  /** Reduções desta conversa para o agente. null quando não deu para ler: vale o mais restrito. */
+  reducoesConversa(conversaId: Id, agenteId: Id): ReducoesConversa | null {
+    try {
+      const linhas = this.todos(
+        'SELECT grupo, acesso FROM conversa_escopo WHERE conversa_id = ? AND agente_id = ?',
+        conversaId,
+        agenteId,
+      )
+      return reducoesValidas(Object.fromEntries(linhas.map((l) => [s(l.grupo), s(l.acesso)])))
+    } catch {
+      return null
+    }
+  }
+
+  reducaoConversa(
+    conversaId: Id,
+    agenteId: Id,
+    grupo: string,
+  ): { acesso: Acesso; anterior: Acesso | null; pessoaId: Id | null; criadoEm: number } | null {
+    const l = this.um(
+      'SELECT * FROM conversa_escopo WHERE conversa_id = ? AND agente_id = ? AND grupo = ?',
+      conversaId,
+      agenteId,
+      grupo,
+    )
+    if (!l) return null
+    return {
+      acesso: s(l.acesso) as Acesso,
+      anterior: ou(l.anterior) as Acesso | null,
+      pessoaId: ou(l.pessoa_id),
+      criadoEm: n(l.criado_em),
+    }
+  }
+
+  /** Guarda a redução, lembrando a anterior (null: não havia) para o desfazer. */
+  reduzConversa(conversaId: Id, agenteId: Id, grupo: string, acesso: Acesso, pessoaId: Id) {
+    const antes = this.reducaoConversa(conversaId, agenteId, grupo)
+    this.roda(
+      `INSERT INTO conversa_escopo (conversa_id, agente_id, grupo, acesso, anterior, pessoa_id, criado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (conversa_id, agente_id, grupo)
+       DO UPDATE SET acesso = excluded.acesso, anterior = excluded.anterior,
+         pessoa_id = excluded.pessoa_id, criado_em = excluded.criado_em`,
+      conversaId,
+      agenteId,
+      grupo,
+      acesso,
+      antes?.acesso ?? null,
+      pessoaId,
+      Date.now(),
+    )
+  }
+
+  /** Volta a redução para a anterior (ou tira, se não havia). */
+  voltaReducaoConversa(conversaId: Id, agenteId: Id, grupo: string) {
+    const r = this.reducaoConversa(conversaId, agenteId, grupo)
+    if (!r) return
+    if (r.anterior)
+      this.roda(
+        'UPDATE conversa_escopo SET acesso = ?, anterior = NULL, pessoa_id = NULL, criado_em = 0 WHERE conversa_id = ? AND agente_id = ? AND grupo = ?',
+        r.anterior,
+        conversaId,
+        agenteId,
+        grupo,
+      )
+    else
+      this.roda(
+        'DELETE FROM conversa_escopo WHERE conversa_id = ? AND agente_id = ? AND grupo = ?',
+        conversaId,
+        agenteId,
+        grupo,
+      )
   }
 
   // ---- mensagens
