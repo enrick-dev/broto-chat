@@ -4735,6 +4735,9 @@ kbd {
 .painel-servidor .estado.fora::before {
   background: var(--erro);
 }
+.painel-servidor .endereco.suave {
+  color: var(--texto-suave);
+}
 .painel-servidor .endereco {
   overflow: hidden;
   text-overflow: ellipsis;
