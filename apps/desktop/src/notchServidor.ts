@@ -17,6 +17,9 @@ import { LIMITES_NOTCH, type PedidoNotch, type ResultadoDecisaoNotch } from '@br
 const SO_NO_APP = /^(cofre_|rodar_comando$)/
 
 const VERSAO = /^[A-Za-z0-9_-]{1,64}$/
+
+/** A versão que a ponte leva quando o pedido não tem uma: só abre o app, nunca decide. */
+export const VERSAO_AUSENTE = 'sem-versao'
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/
 
 /** Texto de uma linha, sem caractere de controle, cortado no limite do notch. */
@@ -50,7 +53,7 @@ export function pedidoDoNotch(ap: Aprovacao, nomeDoAgente: string): PedidoNotch 
   return {
     id: ap.id,
     // sem versão não há decisão no notch (só abrir); a ponte ainda pede uma no formato
-    versao: VERSAO.test(ap.versao ?? '') ? (ap.versao as string) : 'sem-versao',
+    versao: VERSAO.test(ap.versao ?? '') ? (ap.versao as string) : VERSAO_AUSENTE,
     agente,
     texto,
     risco: alto ? 'alto' : ap.risco,
@@ -121,6 +124,8 @@ export class ServidorDoNotch {
   async decide(id: Id, decisao: 'aprovada' | 'recusada', versao: string): Promise<ResultadoDecisaoNotch> {
     const ws = this.wsDoPedido.get(id)
     if (!ws) return 'mudou'
+    // sem versão o servidor recusaria com 409 e o notch recarregaria o mesmo pedido em laço
+    if (versao === VERSAO_AUSENTE || !VERSAO.test(versao)) return 'erro'
     let r: { status: number }
     try {
       r = await this.busca(this.url(`/w/${encodeURIComponent(ws)}/aprovacoes/${encodeURIComponent(id)}`), {

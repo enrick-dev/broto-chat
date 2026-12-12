@@ -135,6 +135,15 @@ describe('servidor do notch (#504)', () => {
     }
   })
 
+  test('versão ausente ou fora do formato não vai ao servidor (evita 409 em laço)', async () => {
+    const t = monta()
+    await t.s.pendentes()
+    const n = t.pedidos.length
+    expect(await t.s.decide('ap_3', 'recusada', 'sem-versao')).toBe('erro')
+    expect(await t.s.decide('ap_3', 'recusada', 'a b')).toBe('erro')
+    expect(t.pedidos.length).toBe(n)
+  })
+
   test('pedido que o notch não conhece não vai ao servidor', async () => {
     const t = monta()
     await t.s.pendentes()

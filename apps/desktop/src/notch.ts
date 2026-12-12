@@ -26,6 +26,7 @@ import {
   type ResultadoDecisaoNotch,
   VERSAO_NOTCH,
 } from '@broto/tipos'
+import { VERSAO_AUSENTE } from './notchServidor'
 
 export const RELIGA_MAX = 3
 export const RELIGA_ESPERAS_MS = [1000, 2000, 4000] as const
@@ -270,6 +271,8 @@ export class PonteNotch {
         // risco alto não se aprova no notch: só abre o app
         if (m.tipo === 'permitir' && pedido.risco === 'alto')
           return this.deps.aoAgir({ tipo: 'abrir', id: m.id })
+        // sem versão nada se decide no notch, nem recusar (o servidor daria 409 em laço)
+        if (pedido.versao === VERSAO_AUSENTE) return this.deps.aoAgir({ tipo: 'abrir', id: m.id })
         // uma decisão por pedido até o servidor responder (clique duplo, permitir e recusar)
         if (this.decidindo.has(m.id)) {
           this.deps.registra(`Notch: ${m.tipo} com outra decisão a caminho, ignorado`)

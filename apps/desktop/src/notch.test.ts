@@ -289,6 +289,23 @@ describe('ponte do notch', () => {
     expect(t.acoes).toEqual([{ tipo: 'abrir', id: 'ok_2' }])
   })
 
+  test('pedido sem versão: nem recusar decide no notch, só abre o app', () => {
+    const t = montaPonte()
+    t.ponte.liga()
+    t.ponte.envia({
+      v: 1,
+      tipo: 'pedidos',
+      lista: [{ id: 'sv_1', versao: 'sem-versao', agente: 'Lia', texto: 'Mandar?', risco: 'alto' }],
+    })
+    t.ultimo().fala(PRONTO)
+    t.ultimo().fala('{"v":1,"tipo":"recusar","id":"sv_1","versao":"sem-versao"}\n')
+    t.ultimo().fala('{"v":1,"tipo":"permitir","id":"sv_1","versao":"sem-versao"}\n')
+    expect(t.acoes).toEqual([
+      { tipo: 'abrir', id: 'sv_1' },
+      { tipo: 'abrir', id: 'sv_1' },
+    ])
+  })
+
   test('pedido que o app não mandou é ignorado', () => {
     const t = montaPonte()
     t.ponte.liga()
