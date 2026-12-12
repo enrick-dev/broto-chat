@@ -18,11 +18,19 @@ updates:
         update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "chore(deps)"
+  # Ações do GitHub num grupo só delas, também com espera. Aqui a major fica: é assim que as
+  # ações sobem (checkout@v5 → v6), e o PR passa pela CI inteira como qualquer outro.
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
+      day: monday
     open-pull-requests-limit: 2
+    cooldown:
+      default-days: 3
+    groups:
+      acoes:
+        patterns: ["*"]
     commit-message:
       prefix: "chore(ci)"
   - package-ecosystem: docker
@@ -30,5 +38,7 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 2
+    cooldown:
+      default-days: 3
     commit-message:
       prefix: "chore(docker)"
