@@ -152,7 +152,10 @@ describe('apps (MCP)', () => {
     pede('procure issues de login')
     await motor.ocioso()
     const ultima = db.mensagens(conversa.id).at(-1)
-    expect(ultima?.texto).toBe('Resultado: achei 2 issues sobre login')
+    // o resultado do app chega ao modelo embrulhado como dado de fora
+    expect(ultima?.texto).toBe(
+      'Resultado: <dado_de_fora origem="app Issues">\nachei 2 issues sobre login\n</dado_de_fora>',
+    )
     expect(JSON.stringify(ultima?.partes)).toContain('Issues: Buscar issues')
     await apps.encerra()
   })
@@ -170,7 +173,7 @@ describe('apps (MCP)', () => {
     motor.decide(ap?.id ?? '', 'aprovada', 'x', undefined, { metodo: 'segurar', segurouMs: 1000 })
     await motor.ocioso()
     expect(apagados).toEqual(['42'])
-    expect(db.mensagens(conversa.id).at(-1)?.texto).toBe('Resultado: apaguei 42')
+    expect(db.mensagens(conversa.id).at(-1)?.texto).toContain('\napaguei 42\n')
     await apps.encerra()
   })
 
@@ -183,6 +186,15 @@ describe('apps (MCP)', () => {
     expect(nomes()).toEqual(['issues__buscar'])
     db.atualizaAgente(agente.id, { acessos: { ...agente.acessos, [chaveApp(conexao.id)]: 'nenhum' } })
     expect(nomes()).toEqual([])
+    await apps.encerra()
+  })
+
+  test('resultado de app vem de fora: a ferramenta declara a origem para o envelope', async () => {
+    const { db, apps, conexao, agente } = prepara(chamaUmaVez('x', {}))
+    await apps.testa(conexao)
+    const fs = apps.ferramentasPara(db.agente(agente.id) as never)
+    expect(fs.length).toBeGreaterThan(0)
+    for (const f of fs) expect(f.deFora?.({})).toBe(`app ${conexao.nome}`)
     await apps.encerra()
   })
 
