@@ -214,7 +214,7 @@ export function ListaLateral({
             <span className="lista-item-linha">
               {rascunho ? (
                 <span className="lista-item-previa">
-                  <span style={{ color: 'var(--texto)', fontWeight: 600 }}>Rascunho:</span> {rascunho}
+                  <span className="lista-item-rascunho">Rascunho:</span> {rascunho}
                 </span>
               ) : (
                 <span className={`lista-item-previa ${pede ? 'atencao' : trabalho ? 'vivo' : ''}`}>

@@ -185,25 +185,25 @@ export function CampoRascunho({ chave, anuncia, envia, ...resto }: Props) {
     <div ref={caixa} style={{ display: 'contents' }}>
       <CampoMensagem key={k} {...resto} envia={mandou} />
       {temLinha && (
-        <p id={idLinha} className={`pequeno linha ${falhou ? 'erro-texto' : 'discreto'}`}>
+        <p id={idLinha} className={`rascunho-linha ${falhou ? 'falhou' : ''}`}>
           {falhou ? (
             <>
               {FALHOU}{' '}
-              <button type="button" className="link-botao pequeno" onClick={tentaDeNovo}>
+              <button type="button" className="link-botao" onClick={tentaDeNovo}>
                 Tentar de novo
               </button>
             </>
           ) : apagado !== null ? (
             <>
               Rascunho apagado.{' '}
-              <button type="button" className="link-botao pequeno" onClick={desfaz}>
+              <button type="button" className="link-botao" onClick={desfaz}>
                 Desfazer
               </button>
             </>
           ) : (
             <>
               {linha}{' '}
-              <button type="button" className="link-botao pequeno" onClick={apaga}>
+              <button type="button" className="link-botao" onClick={apaga}>
                 Apagar
               </button>
             </>

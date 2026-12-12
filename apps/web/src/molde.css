@@ -609,6 +609,10 @@ body {
 .lista-item-previa.vivo {
   color: var(--ao-vivo);
 }
+.lista-item-rascunho {
+  color: var(--texto);
+  font-weight: 600;
+}
 .lista-item.nao-lida .lista-item-previa {
   color: var(--texto);
 }
@@ -1562,6 +1566,24 @@ body {
 }
 .campo-pilula textarea::placeholder {
   color: var(--texto-fraco);
+}
+/* linha de baixo do campo (#683): 12px, alinhada com o texto, logo depois do botão + */
+.rascunho-linha {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0 0;
+  /* borda 1 + respiro 8 + botão + 34 + vão 8 + respiro do texto 2 */
+  padding-left: 53px;
+  color: var(--texto-suave);
+  font-size: 12px;
+}
+.rascunho-linha.falhou {
+  color: var(--erro);
+}
+.rascunho-linha .link-botao {
+  font-size: 12px;
 }
 .campo-mais,
 .campo-enviar {
