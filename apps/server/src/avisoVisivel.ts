@@ -72,9 +72,10 @@ export function avisoVisivel(a: Aviso, v: VisaoDoAviso, participa: Participa): A
   switch (a.tipo) {
     case 'mensagem':
     case 'mensagem-alterada':
-    // escopo da conversa mudou: só quem participa dela
-    case 'escopo':
       return ou(participa(a.conversaId) === true)
+    // escopo da conversa mudou: só quem participa dela e vê o agente
+    case 'escopo':
+      return ou(participa(a.conversaId) === true && v.ve(a.agenteId))
     case 'conversa': {
       const p = participa(a.conversa.id)
       if (p === true) return a

@@ -307,6 +307,8 @@ describe('avisoVisivel', () => {
     expect(avisoVisivel(esc('c-minha'), restrita, participa)).not.toBeNull()
     expect(avisoVisivel(esc('c-outra'), restrita, participa)).toBeNull()
     expect(avisoVisivel(esc('c-apagada'), restrita, participa)).toBeNull()
+    const deOutroAgente = { tipo: 'escopo', conversaId: 'c-minha', agenteId: 'ag-outro' } as Aviso
+    expect(avisoVisivel(deOutroAgente, restrita, participa)).toBeNull()
   })
 
   test('o resto segue o escopo de agentes, como as rotas', () => {
