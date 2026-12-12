@@ -23,7 +23,7 @@ describe('Novo agente sem nome (#715)', () => {
     expect(fonte).toContain('aria-invalid={faltaNome || undefined}')
     expect(fonte).toContain("aria-describedby={faltaNome ? 'novo-nome-erro' : undefined}")
     expect(fonte).toMatch(
-      /<span id="novo-nome-erro" className="erro-texto pequeno" role="alert">\s*Dê um nome para criar\.\s*<\/p>/,
+      /<span id="novo-nome-erro" className="erro-texto pequeno" role="alert">\s*Dê um nome para criar\.\s*<\/span>/,
     )
     const campo = fonte.indexOf('ref={campoNome}')
     const msg = fonte.indexOf('id="novo-nome-erro"')
