@@ -71,6 +71,7 @@ import {
   definicaoBusca,
   LIMITE_PADRAO,
   liberadasDe,
+  semReferenciasOrfas,
   separa,
   textoDaBusca,
 } from './buscaFerramentas'
@@ -1160,6 +1161,7 @@ export class Motor {
       })
     }
     const acha = (nome: string) => kit.find((f) => f.nome === nome)
+    const nomesDoKit = new Set(kit.map((f) => f.nome))
 
     const executa = async (c: Chamada): Promise<Resultado & { aguarda?: Id }> => {
       const f = acha(c.nome)
@@ -1438,7 +1440,7 @@ export class Motor {
           comLimite('A resposta do provedor', this.o.tempoProvedorMs ?? 30 * 60_000, sinal, (s) =>
             provedor.responde({
               sistema: this.sistema(agente, ws),
-              turnos: aliviaImagens(historico),
+              turnos: aliviaImagens(semReferenciasOrfas(historico, nomesDoKit)),
               ferramentas: ferramentasDaVolta(),
               modelo: cerebro.modelo,
               esforco: agente.esforco,
