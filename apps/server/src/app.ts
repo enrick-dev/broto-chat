@@ -1297,7 +1297,11 @@ export function criaApp(d: Dependencias) {
   }
   const leitor = (c: Context<{ Variables: Vars }>) =>
     leitorDe(c.get('workspace'), c.get('pessoa').id, permissoes(c))
-  const conversaDaExecucao = (id: Id) => db.execucao(id)?.conversaId ?? null
+  /** undefined quando a execução foi apagada: a entrega fica só para quem decide (#675). */
+  const conversaDaExecucao = (id: Id) => {
+    const ex = db.execucao(id)
+    return ex ? (ex.conversaId ?? null) : undefined
+  }
   /** Entregas que esta pessoa vê: agente no escopo e, se vieram de uma conversa, a conversa dela (#675). */
   const entregasPara = (c: Context<{ Variables: Vars }>) => {
     const v = visao(c)
@@ -1951,7 +1955,8 @@ export function criaApp(d: Dependencias) {
           .filter((e) => !e.conversaId || minhas.has(e.conversaId)),
         (e) => e.agenteId,
       ),
-      entregas: doEscopo(c, db.entregas(ws.id, 40), (e) => e.agenteId),
+      // entrega de conversa alheia não entra, a mesma regra da Biblioteca (#675)
+      entregas: db.entregas(ws.id, 40).filter(entregasPara(c)),
       tarefas: doEscopo(c, db.tarefas(ws.id), (t) => t.agenteId),
       paginas: notasDoEscopo(c, db.paginas(ws.id)),
       propostas: propostasDe(ws, p.id),
