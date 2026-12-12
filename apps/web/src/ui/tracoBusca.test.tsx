@@ -14,7 +14,7 @@ describe('textoDaBusca', () => {
   })
   test('apps diferentes', () => {
     expect(textoDaBusca({ consulta: 'x', liberadas: [f('a', 'Drive'), f('b', 'Planilhas')] }).resultado).toBe(
-      'liberou 2 de 2 apps',
+      'liberou 2 em 2 apps',
     )
   })
   test('nenhuma achada', () => {
@@ -59,6 +59,13 @@ describe('PassoBusca', () => {
     expect(h).toContain('aria-label="Mostrar mais 5 ferramentas"')
     expect(h).toContain('+<!-- -->5')
     expect(h).toContain('aria-label="Ferramentas liberadas"')
+    expect(h).toContain('<span>Drive</span>')
+  })
+  test('um app só: etiqueta sem o nome do app', () => {
+    const busca = { consulta: 'issue', liberadas: [f('criar_issue', 'GitHub'), f('listar_issues', 'GitHub')] }
+    const h = renderToString(<PassoBusca passo={passo({ busca })} busca={busca} />)
+    expect(h).toContain('liberou 2 do GitHub')
+    expect(h).not.toContain('<span>GitHub</span>')
   })
   test('nenhuma achada não tem etiquetas', () => {
     const busca = { consulta: 'fax', liberadas: [] }

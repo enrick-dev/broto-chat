@@ -8,15 +8,20 @@ export const MAX_ETIQUETAS = 6
 
 /**
  * Texto do passo da busca já feita: "Procurou ferramentas: <consulta> · liberou N do <app>",
- * "liberou N de K apps" com apps diferentes ou "nenhuma achada" (#647).
+ * "liberou N em K apps" com apps diferentes ou "nenhuma achada" (#647).
  */
-export function textoDaBusca(b: Busca): { texto: string; resultado: string; vazio: boolean } {
+export function textoDaBusca(b: Busca): {
+  texto: string
+  resultado: string
+  vazio: boolean
+  variosApps: boolean
+} {
   const texto = `Procurou ferramentas: ${b.consulta}`
   const n = b.liberadas.length
-  if (!n) return { texto, resultado: 'nenhuma achada', vazio: true }
+  if (!n) return { texto, resultado: 'nenhuma achada', vazio: true, variosApps: false }
   const apps = new Set(b.liberadas.map((f) => f.app))
-  const de = apps.size === 1 ? `do ${[...apps][0]}` : `de ${apps.size} apps`
-  return { texto, resultado: `liberou ${n} ${de}`, vazio: false }
+  const de = apps.size === 1 ? `do ${[...apps][0]}` : `em ${apps.size} apps`
+  return { texto, resultado: `liberou ${n} ${de}`, vazio: false, variosApps: apps.size > 1 }
 }
 
 /** As liberadas com as do app que mais aparece primeiro (empate: ordem de chegada). */

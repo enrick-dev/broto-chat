@@ -178,7 +178,7 @@ export function DetalheExecucao({ id, fecha }: { id: string; fecha: () => void }
 export function PassoBusca({ passo, busca }: { passo: Passo; busca: NonNullable<Passo['busca']> }) {
   const [todas, setTodas] = useState(false)
   const idLista = useId()
-  const { texto, resultado, vazio } = textoDaBusca(busca)
+  const { texto, resultado, vazio, variosApps } = textoDaBusca(busca)
   const ordem = etiquetasEmOrdem(busca.liberadas)
   const mostradas = todas ? ordem : ordem.slice(0, MAX_ETIQUETAS)
   const resto = ordem.length - mostradas.length
@@ -193,7 +193,13 @@ export function PassoBusca({ passo, busca }: { passo: Passo; busca: NonNullable<
           <ul className="traco-etiquetas" id={idLista} aria-label="Ferramentas liberadas">
             {mostradas.map((f) => (
               <li key={`${f.app}-${f.nome}`} className="traco-etiqueta">
-                <code>{f.nome}</code> <span>{f.app}</span>
+                <code>{f.nome}</code>
+                {variosApps && (
+                  <>
+                    {' '}
+                    <span>{f.app}</span>
+                  </>
+                )}
               </li>
             ))}
             {resto > 0 && (
