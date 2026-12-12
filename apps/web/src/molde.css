@@ -4187,6 +4187,32 @@ button.painel-linha {
   justify-content: center;
 }
 
+/* #460: servidor sem HTTPS, fixa no alto para o dono */
+.faixa-https {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--atencao) 14%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--atencao) 45%, transparent);
+}
+.faixa-https .comando-maquina {
+  flex: 1;
+  min-width: 260px;
+  width: auto;
+  padding: 4px 6px 4px 10px;
+}
+.faixa-https code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
 /* perfil: faixa de pausado, versões das instruções, limite e sites */
 .aviso-faixa {
   display: flex;

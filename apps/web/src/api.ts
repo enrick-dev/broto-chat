@@ -73,6 +73,8 @@ export interface Conta {
   pessoa: Pessoa | null
   workspaces?: WsComCargo[]
   primeiroAcesso?: boolean
+  /** o servidor está em http fora da máquina e esta pessoa é dona (#460) */
+  semHttps?: boolean
 }
 export interface Membro {
   id: string
