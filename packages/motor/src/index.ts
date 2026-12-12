@@ -26,6 +26,14 @@ export {
   permissoesDaPessoa,
   resumoMudanca,
 } from './gestao'
+export {
+  ErroHabilidade,
+  type FerramentaDaHabilidade,
+  type HabilidadeDaExecucao,
+  habilidadeDaExecucao,
+  instrucaoDaExecucao,
+  MAX_PASSOS_HABILIDADE,
+} from './habilidadeDaExecucao'
 export type { Chamada, Pedido, Provedor, Resposta, Turno } from './historico'
 export {
   type Achado,

@@ -1,0 +1,116 @@
+/**
+ * Transformar uma execução que deu certo em habilidade proposta (#590, ADR 0031). A próxima rodada
+ * segue os passos em vez de pensar de novo. Usa o mesmo formato e o mesmo filtro de segredos da
+ * gravação: argumentos nunca entram, só o nome da ferramenta e o título do passo, filtrado. Passo
+ * de risco alto, que pediu aprovação, do cofre ou de comando vira sensível e pede cartão ao rodar.
+ * Função pura: quem grava (servidor, como habilidade `proposta`) é o banco.
+ */
+import { type Execucao, filtraPassos, OCULTO, type PassoGravado, type Risco } from '@broto/tipos'
+import type { Turno } from './historico'
+
+/** O que a função precisa saber de cada ferramenta: o título do passo e o risco da chamada. */
+export interface FerramentaDaHabilidade {
+  grupo: string
+  risco: (args: Record<string, unknown>) => Risco
+  titulo: (args: Record<string, unknown>) => string
+}
+
+export interface HabilidadeDaExecucao {
+  titulo: string
+  instrucao: string
+  passos: PassoGravado[]
+  /** de onde veio, para comparar o custo da próxima rodada pela habilidade com a original */
+  origem: { execucaoId: string; tokensEntrada: number; tokensSaida: number }
+}
+
+/** Ferramentas que não são passo da tarefa: achar ferramenta, ler ou salvar habilidade, lembrar. */
+const FORA = new Set([
+  'buscar_ferramentas',
+  'usar_habilidade',
+  'salvar_habilidade',
+  'memorizar',
+  'buscar_memoria',
+])
+/** Grupos em que o próprio passo é sensível, seja qual for o título. */
+const GRUPOS_SENSIVEIS = new Set(['cofre', 'comandos'])
+const NOMES_SENSIVEIS = /^(cofre_|rodar_comando$)/
+export const MAX_PASSOS_HABILIDADE = 50
+
+export class ErroHabilidade extends Error {}
+
+/**
+ * Monta a habilidade proposta a partir de uma execução pronta. Recusa execução com erro, parada,
+ * ainda rodando ou esperando. Só entram as chamadas que deram certo; `aprovadas` são os ids das
+ * chamadas que passaram por cartão de aprovação (continuam pedindo cartão).
+ */
+export function habilidadeDaExecucao(
+  e: Pick<Execucao, 'id' | 'estado' | 'titulo' | 'pedido' | 'tokensEntrada' | 'tokensSaida'>,
+  historico: Turno[],
+  acha: (nome: string) => FerramentaDaHabilidade | undefined,
+  aprovadas: ReadonlySet<string> = new Set(),
+): HabilidadeDaExecucao {
+  if (e.estado !== 'pronta')
+    throw new ErroHabilidade('Só uma execução concluída com sucesso vira habilidade.')
+  const erros = new Set<string>()
+  for (const t of historico)
+    if (t.papel === 'ferramenta') for (const r of t.resultados) if (r.erro) erros.add(r.chamadaId)
+  const feitos = new Set<string>()
+  for (const t of historico)
+    if (t.papel === 'ferramenta') for (const r of t.resultados) if (!r.erro) feitos.add(r.chamadaId)
+
+  const brutos: { alvo: string; valor: string; sensivel: boolean }[] = []
+  for (const t of historico) {
+    if (t.papel !== 'assistente') continue
+    for (const c of t.chamadas) {
+      if (FORA.has(c.nome) || erros.has(c.id) || !feitos.has(c.id)) continue
+      const f = acha(c.nome)
+      // ferramenta que sumiu (app desligado): fica o nome, sem título nenhum
+      let titulo = ''
+      let risco: Risco = 'alto'
+      if (f) {
+        try {
+          titulo = f.titulo(c.argumentos)
+          risco = f.risco(c.argumentos)
+        } catch {
+          risco = 'alto'
+        }
+      }
+      const sensivel =
+        !f ||
+        risco === 'alto' ||
+        aprovadas.has(c.id) ||
+        GRUPOS_SENSIVEIS.has(f.grupo) ||
+        NOMES_SENSIVEIS.test(c.nome)
+      brutos.push({ alvo: c.nome, valor: titulo, sensivel })
+    }
+  }
+  if (!brutos.length) throw new ErroHabilidade('Esta execução não tem passos para virar habilidade.')
+  if (brutos.length > MAX_PASSOS_HABILIDADE)
+    throw new ErroHabilidade(`Passos demais (${brutos.length}); o máximo é ${MAX_PASSOS_HABILIDADE}.`)
+
+  // o mesmo filtro da gravação: o título vai como valor digitado e o nome da ferramenta como alvo
+  const filtrados = filtraPassos(brutos.map((b) => ({ tipo: 'digitar', alvo: b.alvo, valor: b.valor })))
+  const passos: PassoGravado[] = filtrados.map((p, i) => {
+    const sensivel = p.sensivel || Boolean(brutos[i]?.sensivel)
+    // passo sensível nunca leva o título (pode citar destino, valor ou conta)
+    return { ...p, valor: sensivel ? OCULTO : p.valor, sensivel }
+  })
+  const [titulo] = filtraPassos([{ tipo: 'digitar', alvo: 'titulo', valor: e.titulo || e.pedido }])
+  return {
+    titulo: (titulo?.valor ?? OCULTO).slice(0, 120) || 'Habilidade sem título',
+    instrucao: instrucaoDaExecucao(passos),
+    passos,
+    origem: { execucaoId: e.id, tokensEntrada: e.tokensEntrada, tokensSaida: e.tokensSaida },
+  }
+}
+
+/** Texto da habilidade: ferramenta e título; passo sensível só diz que ali há um cartão. */
+export function instrucaoDaExecucao(passos: PassoGravado[]): string {
+  return passos
+    .map((p) => {
+      const v = p.valor && !p.sensivel ? `: ${p.valor}` : ''
+      const aviso = p.sensivel ? ' (passo sensível: pede cartão de aprovação)' : ''
+      return `${p.ordem}. ${p.alvo}${v}${aviso}`
+    })
+    .join('\n')
+}
