@@ -42,6 +42,8 @@ Pacote nunca importa app. Ler o `package.json` (versão) vale em qualquer lugar.
 
 Dependência nova precisa de licença compatível com a AGPL-3.0 (`bun scripts/licencas.ts`) e de justificativa na issue.
 
+PRs do Dependabot (`.github/dependabot.yml`): toda segunda, um PR agrupado com as minor e patch do `bun.lock` (major fica de fora e sobe à mão, com issue), um com as ações do GitHub e, por mês, o da imagem Docker. Versão nova só entra depois de alguns dias publicada (7 no Bun, 3 nas ações e no Docker); correção de vulnerabilidade não espera. Eles seguem o fluxo de qualquer PR: CI inteira verde (test, typecheck, lint, auditoria e licenças), o QA confere as notas de versão do que subiu e faz o squash. Se quebrar algo, o PR fica fechado e vira issue para o dono da área.
+
 ## Onde ler antes
 
 - `docs/produto.md`: princípios, cores por papel, estrutura das telas e o Broto vivo.

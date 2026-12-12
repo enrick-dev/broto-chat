@@ -26,6 +26,11 @@ export interface OpcoesReage {
   prioridade?: Prioridade
   /** toca só neste Broto (ponteiro em cima de um card) */
   so?: HTMLElement | null
+  /**
+   * reação ao que a pessoa fez (enviar uma mensagem): passa na frente da janela entre eventos
+   * e segura os eventos do servidor até terminar, para o elogio e o riso não se perderem (#554)
+   */
+  daPessoa?: boolean
 }
 
 export interface OpcoesReator {
@@ -44,6 +49,8 @@ interface Agente {
   alvos: Map<AlvoReacao, { peso: number; ate: number }>
   porReacao: Map<string, number>
   ultimoEvento: number
+  /** até quando (ms) a reação da pessoa segura os eventos do servidor */
+  pessoaAte: number
   pendente?: { reacao: string; opcoes: OpcoesReage; timer: unknown }
 }
 
@@ -73,7 +80,7 @@ export function criarReator(op: OpcoesReator = {}) {
   function agente(id: string): Agente {
     let a = agentes.get(id)
     if (!a) {
-      a = { alvos: new Map(), porReacao: new Map(), ultimoEvento: Number.NEGATIVE_INFINITY }
+      a = { alvos: new Map(), porReacao: new Map(), ultimoEvento: Number.NEGATIVE_INFINITY, pessoaAte: 0 }
       agentes.set(id, a)
     }
     return a
@@ -83,6 +90,7 @@ export function criarReator(op: OpcoesReator = {}) {
     const a = agentes.get(agenteId)
     if (!a || a.alvos.size === 0) return false
     const prioridade = opcoes.prioridade ?? 'evento'
+    const daPessoa = opcoes.daPessoa === true
     const t0 = agora()
     const sorteio = aleatorio()
     let tocou = false
@@ -99,9 +107,11 @@ export function criarReator(op: OpcoesReator = {}) {
         continue
       }
       if (movimentoReduzido() && (prioridade === 'ocioso' || !GRUPOS_REDUZIDO.has(info.grupo))) continue
-      if (!semJanela && prioridade === 'evento' && t0 - a.ultimoEvento < ENTRE_EVENTOS_MS) {
+      const janela = semJanela ? 0 : ENTRE_EVENTOS_MS - (t0 - a.ultimoEvento)
+      const espera = Math.max(janela, a.pessoaAte - t0)
+      if (!daPessoa && prioridade === 'evento' && espera > 0) {
+        // a última pendente vence, menos a da pessoa, que nunca fica pendente
         if (a.pendente) clear(a.pendente.timer)
-        const espera = ENTRE_EVENTOS_MS - (t0 - a.ultimoEvento)
         const pendente = { reacao, opcoes, timer: undefined as unknown }
         pendente.timer = set(() => {
           if (a.pendente === pendente) a.pendente = undefined
@@ -117,6 +127,7 @@ export function criarReator(op: OpcoesReator = {}) {
       estado.peso = PESO[prioridade]
       estado.ate = t0 + info.duracao * 1000
       marcas.push([id, prioridade])
+      if (daPessoa) a.pessoaAte = Math.max(a.pessoaAte, t0 + info.duracao * 1000)
       tocou = true
     }
     // o intervalo vale entre chamadas, não entre os Brotos da mesma chamada
