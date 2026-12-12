@@ -1823,10 +1823,14 @@ export function criaApp(d: Dependencias) {
       pessoas: db.membros(ws.id),
       aprovacoes: pedidosDe(ws, p.id),
       mensagens: db.mensagensComMencao(ws.id, desde).filter((m) => minhas.has(m.conversaId)),
-      // falhas de conversa alheia não entram (#662)
-      execucoes: db
-        .execucoes(ws.id, { estados: ['falhou'], limite: 30 })
-        .filter((e) => !e.conversaId || minhas.has(e.conversaId)),
+      // falhas de conversa alheia não entram (#662); sem conversa (rotina, tarefa), só de agente do escopo (#677)
+      execucoes: doEscopo(
+        c,
+        db
+          .execucoes(ws.id, { estados: ['falhou'], limite: 30 })
+          .filter((e) => !e.conversaId || minhas.has(e.conversaId)),
+        (e) => e.agenteId,
+      ),
       entregas: doEscopo(c, db.entregas(ws.id, 40), (e) => e.agenteId),
       tarefas: doEscopo(c, db.tarefas(ws.id), (t) => t.agenteId),
       paginas: notasDoEscopo(c, db.paginas(ws.id)),
