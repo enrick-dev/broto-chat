@@ -15,9 +15,10 @@ test('fronteiras: o permitido, o próprio pacote, package.json e exceções pass
   expect(verificar('packages/motor/src/a.ts', "import type { T } from '@broto/tipos/agente'")).toEqual([])
   expect(verificar('apps/web/src/a/b.tsx', "import { y } from '../c'")).toEqual([])
   expect(verificar('apps/broto/src/main.ts', "import raiz from '../../../package.json'")).toEqual([])
+  expect(verificar('apps/web/src/telas/T.tsx', "import { valida } from '@broto/tipos/cron'")).toEqual([])
   expect(
     verificar('apps/web/src/telas/T.tsx', "import { valida } from '../../../../packages/motor/src/cron'"),
-  ).toEqual([])
+  ).toHaveLength(1)
   expect(verificar('apps/web/src/a.ts', 'const s = \'from "@broto/db" num texto\'')).toHaveLength(0)
   expect(destinoDe('apps/web/src/a.ts', 'react')).toBeUndefined()
 })

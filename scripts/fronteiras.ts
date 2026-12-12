@@ -21,11 +21,6 @@ export const PERMITIDO: Record<string, string[]> = {
 // Exceções conhecidas, arquivo importado por arquivo. Cada uma precisa de motivo e de issue para sair.
 export const EXCECOES: { de: string; para: string; motivo: string }[] = [
   {
-    de: 'apps/web/',
-    para: 'packages/motor/src/cron',
-    motivo: 'cron é função pura sem import; mudar para packages/tipos (issue aberta para o dono do motor)',
-  },
-  {
     de: 'apps/server/src/maquinas.test.ts',
     para: 'apps/maquina/src/',
     motivo: 'teste de ponta a ponta do servidor com o cliente da máquina de verdade',
