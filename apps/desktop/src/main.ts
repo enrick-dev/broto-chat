@@ -33,6 +33,7 @@ import {
   servidoresNaRede,
 } from './alcance'
 import { agendaAtualizacao, confereAoAbrir, confirma, instala, procura } from './atualiza'
+import { pastaPermitida } from './caminhos'
 import {
   abreAjustesDoSistema,
   acordado,
@@ -691,10 +692,11 @@ trata('para-todas', () => {
   avisa()
 })
 trata('troca-modo', trocaModo)
-trata('abre', (caminho: string) => {
-  // só as pastas do próprio app
+trata('abre', (caminho: unknown) => {
+  // só as pastas do próprio app, comparadas depois de resolver ../ e links (#548)
   const permitidas = [dados, registros, pastaDasCopias(), join(app.getPath('userData'), 'computador')]
-  if (permitidas.some((p) => String(caminho).startsWith(p))) return shell.openPath(String(caminho))
+  const pasta = pastaPermitida(caminho, permitidas)
+  if (pasta) return shell.openPath(pasta)
 })
 
 // ---- ciclo de vida
