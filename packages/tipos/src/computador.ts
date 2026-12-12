@@ -35,6 +35,11 @@ export interface EstadoComputador {
   atualizacao: { automatica: boolean; ultimaVerificacao: number | null; disponivel: string | null }
   naoDormir: boolean
   acordado: boolean
+  /**
+   * "Broto no notch" (só Mac, ADR 0039): `disponivel` quando o app traz o ajudante; `temNotch` se
+   * alguma tela tem notch (o padrão vem ligado só aí); `ligado` é o que vale agora.
+   */
+  notch?: { disponivel: boolean; temNotch: boolean; ligado: boolean }
   maquinas: {
     servidor: string
     workspaceId: string
@@ -59,6 +64,7 @@ export interface EstadoComputador {
 export interface AjustesApp {
   abreAoLigar?: boolean
   naoDormir?: boolean
+  notch?: boolean
   copias?: { ligadas?: boolean; hora?: number }
   atualizacao?: { automatica?: boolean }
 }

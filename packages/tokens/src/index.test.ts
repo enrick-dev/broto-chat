@@ -30,28 +30,20 @@ export const contraste = (a: string, b: string) => {
   return ((x ?? 0) + 0.05) / ((y ?? 0) + 0.05)
 }
 
-// Paleta grafite. Texto de leitura, texto-fraco no fundo e texto branco no acento passam AA (4.5:1).
-// Acento como elemento de interface e estados ficam no piso de 3:1.
+// Paleta grafite. Os três tons de texto passam AA (4.5:1) em todos os fundos onde aparecem,
+// e o texto sobre o principal e o acento também. Acento, anel de foco e estados ficam no piso de 3:1.
+const fundos = ['moldura', 'fundo', 'superficie', 'elevada', 'bolha'] as const
+const textos = ['texto', 'textoSuave', 'textoFraco'] as const
+const estados = ['atencao', 'aoVivo', 'pronto', 'risco', 'erro', 'ia', 'agendado'] as const
+
 const leitura = [
-  ['texto', 'fundo'],
-  ['texto', 'superficie'],
-  ['texto', 'elevada'],
-  ['texto', 'bolha'],
-  ['textoSuave', 'fundo'],
-  ['textoSuave', 'superficie'],
+  ...textos.flatMap((t) => fundos.map((f) => [t, f] as const)),
   ['sobrePrincipal', 'principal'],
-  ['textoFraco', 'fundo'],
   ['sobreAcento', 'acento'],
 ] as const
 
-const interface_ = [
-  ['acento', 'fundo'],
-  ['acento', 'superficie'],
-  ['acento', 'bolha'],
-] as const
-
-const fundos = ['fundo', 'superficie', 'elevada', 'bolha'] as const
-const estados = ['atencao', 'aoVivo', 'pronto', 'risco', 'erro', 'ia', 'agendado'] as const
+// o anel de foco (:focus-visible) usa aoVivo e entra junto com os estados
+const interface_ = fundos.map((f) => ['acento', f] as const)
 
 const falhas = (
   cores: typeof escuro | typeof claro,
@@ -82,5 +74,11 @@ for (const [tema, cores] of [
         3,
       ),
     ).toEqual([])
+  })
+  test(`texto fraco continua mais apagado que o suave no tema ${tema}`, () => {
+    expect(contraste(cores.textoFraco, cores.fundo)).toBeLessThan(contraste(cores.textoSuave, cores.fundo))
+  })
+  test(`no tema ${tema}, suave e fraco ficam a pelo menos 1,3:1 um do outro`, () => {
+    expect(contraste(cores.textoSuave, cores.textoFraco)).toBeGreaterThanOrEqual(1.3)
   })
 }
