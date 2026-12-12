@@ -3091,10 +3091,14 @@ export function criaApp(d: Dependencias) {
     if (!feita) throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
     if (b.sempre && b.decisao === 'aprovada' && ap.liberavel) {
       const a = db.agente(ap.agenteId)
-      // ferramenta de app: o "sempre" fica preso à impressão da definição de agora (ADR 0047)
-      const imp = a ? apps.impressaoDe(a, ap.ferramenta) : undefined
-      const chave = imp ? `${ap.ferramenta}@${imp}` : ap.ferramenta
-      if (a && !a.sempreAprovado.includes(chave)) {
+      // ferramenta de app: o "sempre" fica preso à impressão que a pessoa viu no pedido (ADR 0047);
+      // se a definição mudou até o clique, ou não há impressão do pedido, aprova só desta vez
+      const doPedido = motor.impressaoDaAprovacao(ap.id)
+      const agora = a ? apps.impressaoDe(a, ap.ferramenta) : undefined
+      const ehApp = Boolean(agora || doPedido)
+      const confere = !ehApp || (doPedido !== undefined && doPedido === agora)
+      const chave = ehApp && doPedido ? `${ap.ferramenta}@${doPedido}` : ap.ferramenta
+      if (a && confere && !a.sempreAprovado.includes(chave)) {
         const novo = db.atualizaAgente(a.id, { sempreAprovado: [...a.sempreAprovado, chave] })
         if (novo) avisa(ws.id, { tipo: 'agente', agente: novo })
       }
@@ -4748,8 +4752,15 @@ export function criaApp(d: Dependencias) {
   w.put('/conexoes/:id/ferramentas/:nome/leitura', async (c) => {
     exige(c, 'apps.conectar')
     const conexao = doWs(db.conexao(c.req.param('id')), c.get('workspace'))
-    const b = await corpo(c, z.object({ soLeitura: z.boolean() }))
+    const b = await corpo(
+      c,
+      z.object({ soLeitura: z.boolean(), impressao: z.string().trim().min(1).max(200) }),
+    )
     const nome = c.req.param('nome')
+    const atual = conexao.ferramentas.find((x) => x.nome === nome)
+    if (!atual?.impressao) throw new ErroPedido(404, 'Ferramenta não encontrada neste app.')
+    if (atual.impressao !== b.impressao)
+      throw new ErroPedido(409, 'O app mudou essa ferramenta. Confira de novo antes de marcar.')
     const feita = apps.marcaLeitura(conexao, nome, b.soLeitura)
     if (!feita) throw new ErroPedido(404, 'Ferramenta não encontrada neste app.')
     registraMudancaDaTela(c, {

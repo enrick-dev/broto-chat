@@ -231,6 +231,14 @@ export type ResultadoParada =
   | { confirmou: true; paradas: Id[]; situacao: SituacaoDoTime }
 
 export class Motor {
+  /** a impressão da definição de app que a pessoa viu no cartão (só em memória; sem ela, só desta vez) */
+  private impressaoDoPedido = new Map<string, string>()
+
+  /** A impressão da ferramenta de app no momento do pedido (#718). */
+  impressaoDaAprovacao(aprovacaoId: Id): string | undefined {
+    return this.impressaoDoPedido.get(aprovacaoId)
+  }
+
   private readonly o: OpcoesMotor
   private readonly emCurso = new Map<Id, AbortController>()
   /** workspaces com "parar tudo" em andamento (até as execuções soltarem) */
@@ -1419,6 +1427,7 @@ export class Motor {
                 liberavel: v.liberavel,
                 irreversivel: ehIrreversivel(acaoDe(f, argumentos)),
               })
+              if (f.impressao) this.impressaoDoPedido.set(ap.id, f.impressao)
               this.avisa(ws.id, { tipo: 'aprovacao', aprovacao: ap })
               this.posta(e, agente, 'Preciso do seu ok para continuar.', [
                 { tipo: 'aprovacao', aprovacaoId: ap.id },
@@ -1596,6 +1605,7 @@ export class Motor {
               liberavel: v.liberavel,
               irreversivel: ehIrreversivel(acaoDe(f, c.argumentos)),
             })
+            if (f.impressao) this.impressaoDoPedido.set(ap.id, f.impressao)
             novas.push({ tipo: 'aprovacao', aprovacaoId: ap.id })
             this.avisa(ws.id, { tipo: 'aprovacao', aprovacao: ap })
             passos = [...passos, { texto: f.titulo(c.argumentos), estado: 'esperando', em: agora() }]
