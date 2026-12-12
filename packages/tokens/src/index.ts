@@ -34,7 +34,7 @@ export const claro = {
   bolha: '#f1f1f1',
   linha: '#e3e3e3',
   texto: '#141414',
-  textoSuave: '#666666',
+  textoSuave: '#575757',
   textoFraco: '#6b6b6b',
   principal: '#141414',
   sobrePrincipal: '#ffffff',

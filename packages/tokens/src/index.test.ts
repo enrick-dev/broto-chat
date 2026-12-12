@@ -79,3 +79,7 @@ for (const [tema, cores] of [
     expect(contraste(cores.textoFraco, cores.fundo)).toBeLessThan(contraste(cores.textoSuave, cores.fundo))
   })
 }
+
+test('no tema claro, suave e fraco ficam a pelo menos 1,3:1 um do outro', () => {
+  expect(contraste(claro.textoSuave, claro.textoFraco)).toBeGreaterThanOrEqual(1.3)
+})
