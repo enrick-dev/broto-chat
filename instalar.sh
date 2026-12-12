@@ -9,11 +9,18 @@
 #   --porta N          porta do servidor (padrão 47821)
 #   --versao V         uma versão específica (padrão: a mais nova)
 #   --sem-tela         não instala a tela e o navegador dos agentes (só terminal e arquivos)
-#   --atualizar        só troca o programa pela versão nova, mantendo os dados
+#   --atualizar        só troca o programa pela versão nova, mantendo os dados; se a nova
+#                      não ligar, volta sozinho para a anterior
 #
 # Sem --tailscale nem --dominio, abre em http://IP:47821 (sem HTTPS: bom para testar, não para o time).
 # No fim aparece o endereço. Abra-o no app do broto.chat, em "Num servidor", ou no navegador.
 set -eu
+# opção que pede valor: "--porta" sozinho ou "--porta --tailscale" param com mensagem clara
+valor() {
+  case "${2:-}" in
+    '' | --*) falha "a opção $1 precisa de um valor" ;;
+  esac
+}
 
 REPO="enrick-dev/broto-chat"
 PORTA=47821
@@ -25,9 +32,9 @@ TELA=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --tailscale) TAILSCALE=1; shift ;;
-    --dominio) DOMINIO="$2"; shift 2 ;;
-    --porta) PORTA="$2"; shift 2 ;;
-    --versao) VERSAO="$2"; shift 2 ;;
+    --dominio) valor "$@"; DOMINIO="$2"; shift 2 ;;
+    --porta) valor "$@"; PORTA="$2"; shift 2 ;;
+    --versao) valor "$@"; VERSAO="$2"; shift 2 ;;
     --atualizar) SO_ATUALIZA=1; shift ;;
     --sem-tela) TELA=0; shift ;;
     *) echo "opção desconhecida: $1" >&2; exit 1 ;;
@@ -59,6 +66,38 @@ aviso_segredo() {
   echo "  Cofre, tokens e chaves só abrem com ele: uma cópia do banco sem ele não restaura o cofre."
 }
 
+# A soma SHA-256 é obrigatória: sem o SHA256SUMS da release, ou sem a linha do arquivo, não instala.
+confere_soma() {
+  curl -fsSL "$2" -o "$TMP/SHA256SUMS" 2>/dev/null || falha "não deu para baixar a soma SHA-256 ($2). Nada foi trocado."
+  ESPERADO="$(grep " \*\{0,1\}$3\$" "$TMP/SHA256SUMS" | head -1 | cut -d' ' -f1)"
+  [ -n "$ESPERADO" ] || falha "a soma SHA-256 de $3 não está no SHA256SUMS. Nada foi trocado."
+  RECEBIDO="$(sha256sum "$1" | cut -d' ' -f1)"
+  [ "$ESPERADO" = "$RECEBIDO" ] || falha "o arquivo baixado não confere (SHA-256). Nada foi trocado."
+}
+
+# Espera o /api/health responder na porta dada, por até $2 segundos.
+espera_saude() {
+  i=0
+  until curl -fsS "http://127.0.0.1:$1/api/health" >/dev/null 2>&1; do
+    i=$((i + 1))
+    [ "$i" -lt "$2" ] || return 1
+    sleep 1
+  done
+}
+
+# Atualização que não ligou: devolve a pasta anterior e religa (#581).
+volta_anterior() {
+  [ -d "$PASTA.anterior" ] || falha "a versão nova não ligou e não há anterior para voltar. Veja: journalctl -u broto-chat -n 50"
+  diz "a versão nova não ligou; voltando para a anterior"
+  $SUDO systemctl stop broto-chat || true
+  $SUDO rm -rf "$PASTA.quebrada"
+  $SUDO mv "$PASTA" "$PASTA.quebrada"
+  $SUDO mv "$PASTA.anterior" "$PASTA"
+  $SUDO systemctl restart broto-chat
+  espera_saude "$1" 60 || falha "nem a anterior ligou. Veja: journalctl -u broto-chat -n 50"
+  falha "a versão nova não ligou; a anterior voltou e está no ar. A nova ficou em $PASTA.quebrada para análise."
+}
+
 if [ -n "$VERSAO" ]; then
   URL="https://github.com/$REPO/releases/download/v$VERSAO/broto-servidor-linux-$ARQ.tar.gz"
 else
@@ -69,12 +108,7 @@ diz "baixando o broto.chat ($ARQ)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 curl -fsSL "$URL" -o "$TMP/servidor.tar.gz" || falha "não deu para baixar $URL"
-SOMAS="$(dirname "$URL")/SHA256SUMS"
-if curl -fsSL "$SOMAS" -o "$TMP/SHA256SUMS" 2>/dev/null; then
-  ESPERADO="$(grep "broto-servidor-linux-$ARQ.tar.gz" "$TMP/SHA256SUMS" | cut -d' ' -f1)"
-  RECEBIDO="$(sha256sum "$TMP/servidor.tar.gz" | cut -d' ' -f1)"
-  [ -z "$ESPERADO" ] || [ "$ESPERADO" = "$RECEBIDO" ] || falha "o arquivo baixado não confere (SHA-256)"
-fi
+confere_soma "$TMP/servidor.tar.gz" "$(dirname "$URL")/SHA256SUMS" "broto-servidor-linux-$ARQ.tar.gz"
 mkdir -p "$TMP/novo"
 tar -xzf "$TMP/servidor.tar.gz" -C "$TMP/novo"
 
@@ -90,7 +124,12 @@ $SUDO chmod 755 "$PASTA/broto-servidor" "$PASTA/broto-maquina"
 $SUDO chown -R broto:broto "$DADOS"
 
 if [ "$SO_ATUALIZA" = 1 ]; then
+  # a porta de verdade é a do serviço instalado, não o padrão
+  PORTA_SERVICO="$($SUDO sed -n 's/^PORT=//p' "$AMBIENTE" 2>/dev/null || true)"
+  [ -n "$PORTA_SERVICO" ] || PORTA_SERVICO="$PORTA"
   $SUDO systemctl restart broto-chat
+  diz "esperando a versão nova ligar"
+  espera_saude "$PORTA_SERVICO" 60 || volta_anterior "$PORTA_SERVICO"
   diz "atualizado. Os dados continuam em $DADOS."
   exit 0
 fi
@@ -196,12 +235,7 @@ if [ "$TAILSCALE" = 1 ]; then
 fi
 
 diz "esperando ligar"
-i=0
-until curl -fsS "http://127.0.0.1:$PORTA/api/health" >/dev/null 2>&1; do
-  i=$((i + 1))
-  [ "$i" -lt 60 ] || falha "não ligou. Veja: journalctl -u broto-chat -n 50"
-  sleep 1
-done
+espera_saude "$PORTA" 60 || falha "não ligou. Veja: journalctl -u broto-chat -n 50"
 
 printf '\n\033[1;32m✓ broto.chat pronto em\033[0m  %s\n\n' "$PUBLICO"
 echo "  Abra esse endereço no app do broto.chat (em \"Num servidor\") ou no navegador."
