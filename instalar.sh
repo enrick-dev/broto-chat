@@ -9,6 +9,7 @@
 #   --porta N          porta do servidor (padrão 47821)
 #   --versao V         uma versão específica (padrão: a mais nova)
 #   --sem-tela         não instala a tela e o navegador dos agentes (só terminal e arquivos)
+#   (a cópia noturna do banco é instalada sempre; ver docs/copia-na-vps.md)
 #   --atualizar        só troca o programa pela versão nova, mantendo os dados
 #
 # Sem --tailscale nem --dominio, abre em http://IP:47821 (sem HTTPS: bom para testar, não para o time).
@@ -191,6 +192,84 @@ $SUDO systemctl daemon-reload
 $SUDO systemctl enable --now broto-chat >/dev/null
 $SUDO systemctl restart broto-chat
 
+# ---- cópia noturna (#456): VACUUM INTO toda noite, as 14 mais novas ficam em $DADOS/copias
+
+$SUDO mkdir -p "$DADOS/copias"
+$SUDO chown broto:broto "$DADOS/copias"
+$SUDO chmod 700 "$DADOS/copias"
+$SUDO tee /usr/local/sbin/broto-copia >/dev/null <<'COPIA_SH'
+#!/bin/sh
+# Cópia noturna do broto.chat. Ajustes opcionais em /etc/broto-chat-copia.env (docs/copia-na-vps.md).
+set -eu
+DADOS="${DATA_DIR:-/var/lib/broto-chat}"
+BIN="${BROTO_BIN:-/opt/broto-chat/broto-servidor}"
+PASTA="${COPIAS_DIR:-$DADOS/copias}"
+MANTER="${COPIAS_MANTER:-14}"
+umask 077
+mkdir -p "$PASTA"
+NOME="broto-$(date -u +%Y-%m-%d_%H-%M-%S).db"
+"$BIN" copia "$PASTA/$NOME.parcial"
+mv "$PASTA/$NOME.parcial" "$PASTA/$NOME"
+# fica só com as mais novas (a data está no nome, então a ordem do nome é a ordem do tempo)
+ls -1 "$PASTA" | grep '^broto-.*\.db$' | sort -r | tail -n +"$((MANTER + 1))" | while read -r velha; do
+  rm -f "$PASTA/$velha"
+done
+echo "cópia pronta: $PASTA/$NOME"
+
+# envio opcional para fora, sempre cifrado (AES-256, senha em COPIA_FORA_SENHA_ARQUIVO)
+[ -n "${COPIA_FORA_PASTA:-}${COPIA_FORA_S3:-}" ] || exit 0
+[ -r "${COPIA_FORA_SENHA_ARQUIVO:-}" ] || { echo "COPIA_FORA_SENHA_ARQUIVO não existe ou não dá para ler: não envio sem cifrar" >&2; exit 1; }
+command -v openssl >/dev/null 2>&1 || { echo "precisa do openssl para cifrar" >&2; exit 1; }
+CIFRADA="$PASTA/$NOME.cifrada.tmp"
+trap 'rm -f "$CIFRADA"' EXIT
+openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$PASTA/$NOME" -out "$CIFRADA" -pass "file:$COPIA_FORA_SENHA_ARQUIVO"
+if [ -n "${COPIA_FORA_PASTA:-}" ]; then
+  mkdir -p "$COPIA_FORA_PASTA"
+  cp "$CIFRADA" "$COPIA_FORA_PASTA/$NOME.enc"
+  ls -1 "$COPIA_FORA_PASTA" | grep '^broto-.*\.db\.enc$' | sort -r | tail -n +"$((MANTER + 1))" | while read -r velha; do
+    rm -f "$COPIA_FORA_PASTA/$velha"
+  done
+fi
+if [ -n "${COPIA_FORA_S3:-}" ]; then
+  command -v aws >/dev/null 2>&1 || { echo "COPIA_FORA_S3 precisa do aws cli (serve qualquer S3 compatível, com COPIA_FORA_ENDPOINT)" >&2; exit 1; }
+  aws s3 cp --only-show-errors ${COPIA_FORA_ENDPOINT:+--endpoint-url "$COPIA_FORA_ENDPOINT"} "$CIFRADA" "${COPIA_FORA_S3%/}/$NOME.enc"
+fi
+echo "cópia cifrada enviada para fora"
+COPIA_SH
+$SUDO chmod 755 /usr/local/sbin/broto-copia
+
+$SUDO tee /etc/systemd/system/broto-chat-copia.service >/dev/null <<EOF
+[Unit]
+Description=broto.chat, cópia noturna do banco
+
+[Service]
+Type=oneshot
+User=broto
+Environment=DATA_DIR=$DADOS
+EnvironmentFile=-/etc/broto-chat-copia.env
+Environment=BROTO_BIN=$PASTA/broto-servidor
+ExecStart=/usr/local/sbin/broto-copia
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=$DADOS
+EOF
+$SUDO tee /etc/systemd/system/broto-chat-copia.timer >/dev/null <<EOF
+[Unit]
+Description=broto.chat, cópia do banco toda noite
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+$SUDO systemctl daemon-reload
+$SUDO systemctl enable --now broto-chat-copia.timer >/dev/null
+
 if [ "$TAILSCALE" = 1 ]; then
   $SUDO tailscale serve --bg --https=443 "http://127.0.0.1:$PORTA" >/dev/null
 fi
@@ -205,6 +284,7 @@ done
 
 printf '\n\033[1;32m✓ broto.chat pronto em\033[0m  %s\n\n' "$PUBLICO"
 echo "  Abra esse endereço no app do broto.chat (em \"Num servidor\") ou no navegador."
+echo "  Cópia do banco toda noite em $DADOS/copias (as 14 mais novas). Restaurar: docs/copia-na-vps.md."
 echo "  Os dados ficam em $DADOS. Para atualizar: rode de novo com --atualizar."
 aviso_segredo
 [ "$HOST" = 0.0.0.0 ] && echo "  Sem HTTPS. Para o time, use --dominio seu.dominio.com ou --tailscale."
