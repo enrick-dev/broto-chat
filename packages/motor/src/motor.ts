@@ -71,6 +71,7 @@ import {
   definicaoBusca,
   LIMITE_PADRAO,
   liberadasDe,
+  registroDaBusca,
   semReferenciasOrfas,
   separa,
   textoDaBusca,
@@ -1116,9 +1117,9 @@ export class Motor {
       passos = [...passos, { texto, estado, em: agora() }]
       salva({})
     }
-    const marcaUltimo = (estado: Passo['estado']) => {
+    const marcaUltimo = (estado: Passo['estado'], extra: Partial<Passo> = {}) => {
       const ultimo = passos[passos.length - 1]
-      if (ultimo) passos = [...passos.slice(0, -1), { ...ultimo, estado }]
+      if (ultimo) passos = [...passos.slice(0, -1), { ...ultimo, ...extra, estado }]
     }
 
     // as ferramentas desta execução: as do broto (pelo acesso) e as dos apps conectados
@@ -1141,8 +1142,23 @@ export class Motor {
     ]
     // ferramentas demais: as dos conectores ficam adiadas e o modelo as acha pela busca (ADR 0041).
     // a busca só olha este kit, já filtrado pelo acesso: o que o agente não pode usar nunca aparece
-    const { adiadas } = separa(kit, this.o.limiteFerramentas ?? LIMITE_PADRAO)
+    const { carregadas, adiadas } = separa(kit, this.o.limiteFerramentas ?? LIMITE_PADRAO)
     const adiados = new Set(adiadas.map((f) => f.nome))
+    // o que cada busca liberou, por chamada: vai para o passo dela (#648)
+    const buscas = new Map<string, NonNullable<Passo['busca']>>()
+    if (adiadas.length && !passos.some((p) => p.kit)) {
+      // uma vez por execução (numa retomada o passo já está lá); +1 é a própria busca
+      const n = adiadas.length
+      passos = [
+        ...passos,
+        {
+          texto: `${n} ferramenta${n === 1 ? '' : 's'} de apps sob demanda`,
+          estado: 'feito',
+          em: agora(),
+          kit: { carregadas: carregadas.length + 1, sobDemanda: n },
+        },
+      ]
+    }
     if (adiadas.length) {
       const def = definicaoBusca(adiadas.length)
       kit.push({
@@ -1154,8 +1170,17 @@ export class Motor {
         titulo: (a) => `Procurando ferramentas: ${String(a.consulta ?? '').slice(0, 60)}`,
         // nome e descrição vêm do servidor do app: entram no envelope como dado (#526)
         deFora: () => 'busca de ferramentas dos apps',
-        executa: async (_ctx, a) => {
-          const achadas = busca(String(a.consulta ?? ''), adiadas, Number(a.limite) || 5)
+        executa: async (c, a) => {
+          const consulta = String(a.consulta ?? '')
+          const achadas = busca(consulta, adiadas, Number(a.limite) || 5)
+          // só nome e app: a descrição vem do servidor do app e não fica no passo
+          if (c.chamadaId)
+            buscas.set(
+              c.chamadaId,
+              registroDaBusca(consulta, achadas, (g) =>
+                g.startsWith('app:') ? (db.conexao(g.slice(4))?.nome ?? g.slice(4)) : g,
+              ),
+            )
           return { texto: textoDaBusca(achadas), referencias: achadas.map((f) => f.nome) }
         },
       })
@@ -1198,7 +1223,8 @@ export class Motor {
           marcaUltimo('esperando')
           return { chamadaId: c.id, nome: c.nome, conteudo: '', aguarda: r.aguarda }
         }
-        marcaUltimo('feito')
+        const registro = buscas.get(c.id)
+        marcaUltimo('feito', registro ? { busca: registro } : {})
         const bruto = typeof r === 'string' ? r : r.texto
         // o que vem de fora vai limpo e embrulhado como dado, nunca como instrução
         const conteudo = f.deFora ? envelope(f.deFora(c.argumentos), bruto) : bruto
