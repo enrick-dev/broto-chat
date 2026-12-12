@@ -27,6 +27,19 @@ const iguais = (a: string, b: string) => {
   return x.length === y.length && timingSafeEqual(x, y)
 }
 
+/** Só o workspace dono do domínio do e-mail liga o SSO numa conta (#688). */
+export const SO_DO_DOMINIO =
+  'Só o workspace que provou o domínio do seu e-mail pode ligar o SSO na sua conta.'
+
+class ErroLigar extends Error {
+  constructor(
+    readonly status: 401 | 403,
+    mensagem: string,
+  ) {
+    super(mensagem)
+  }
+}
+
 /** O nome do segredo do cliente OIDC no cofre de segredos do workspace. */
 export const SEGREDO_SSO = 'sso:segredo'
 
@@ -68,6 +81,12 @@ export function rotasSso<E extends Env>({ app, db, cifra, publico, seguro, avisa
    *   a senha); conta nova é criada se o provisionamento estiver ligado.
    * Depois vira membro e recebe cargos e setores pelos grupos do provedor.
    */
+  /** Só o workspace que provou o domínio do e-mail da conta responde por ela no SSO (#688). */
+  const donoDaConta = (ws: Workspace, email: string) => {
+    const d = dominioDe(email.trim().toLowerCase())
+    return !!d && db.donoDoDominioSso(d) === ws.id
+  }
+
   const entra = async (
     ws: Workspace,
     quem: { email: string; nome: string; grupos: string[]; via: string; origem: string; sujeito: string },
@@ -76,6 +95,9 @@ export function rotasSso<E extends Env>({ app, db, cifra, publico, seguro, avisa
     const email = quem.email.trim().toLowerCase()
     const ligada = db.pessoaDoSso(ws.id, quem.origem, quem.sujeito)
     let pessoa: Pessoa | null = ligada ? db.pessoa(ligada) : null
+    // a ligação só vale enquanto o domínio da conta for deste workspace (solto ou passado a outro, cai)
+    if (pessoa && !donoDaConta(ws, pessoa.email))
+      throw new Error(`o domínio de ${pessoa.email} não é mais deste workspace`)
     if (!pessoa) {
       const dominio = dominioDe(email)
       if (!sso.dominios.includes(dominio)) throw new Error(`${email} não é de um domínio deste workspace`)
@@ -132,12 +154,14 @@ export function rotasSso<E extends Env>({ app, db, cifra, publico, seguro, avisa
   }
 
   /**
-   * A própria pessoa, logada, liga o SSO na conta dela (#688). O e-mail do provedor tem de ser o
-   * da conta: assim um login começado por outra pessoa não liga a identidade errada.
+   * A própria pessoa, logada, liga o SSO na conta dela (#688). Só o workspace que provou o
+   * domínio do e-mail da conta pode ligar (quem controla o provedor afirma qualquer e-mail), e o
+   * e-mail do provedor tem de ser o da conta.
    */
   const liga = (ws: Workspace, pessoaId: Id, quem: { email: string; origem: string; sujeito: string }) => {
     const p = db.pessoa(pessoaId)
     if (!p || !db.cargo(ws.id, p.id)) throw new Error('Você não está neste workspace.')
+    if (!donoDaConta(ws, p.email)) throw new Error(SO_DO_DOMINIO)
     if (p.email.toLowerCase() !== quem.email.trim().toLowerCase())
       throw new Error(`o provedor confirmou ${quem.email}, mas a sua conta é ${p.email}`)
     if (!quem.origem || !quem.sujeito) throw new Error('o provedor não mandou quem é você')
@@ -151,10 +175,17 @@ export function rotasSso<E extends Env>({ app, db, cifra, publico, seguro, avisa
       dados: { email: p.email },
     })
   }
-  /** Quem pede para ligar: precisa estar logado (senha e 2FA já passaram). */
+  /**
+   * Quem pede para ligar: logado (senha e 2FA já passaram), membro, com e-mail de um domínio que
+   * este workspace provou, e pedindo da própria tela (POST com cookie Lax e Sec-Fetch-Site).
+   */
   const quemLiga = (c: Context, ws: Workspace) => {
+    const site = c.req.header('sec-fetch-site')
+    if (site && site !== 'same-origin') throw new ErroLigar(403, 'Peça pela tela do broto.')
     const p = pessoaDoPedido(c, db)
-    return p && db.cargo(ws.id, p.id) ? p : null
+    if (!p || !db.cargo(ws.id, p.id)) throw new ErroLigar(401, 'Entre com sua senha antes de ligar o SSO.')
+    if (!donoDaConta(ws, p.email)) throw new ErroLigar(403, SO_DO_DOMINIO)
+    return p
   }
   const ligadoNaTela = (ws: Id) => `${publico}/w/${ws}?sso=ligado`
 
@@ -200,21 +231,24 @@ export function rotasSso<E extends Env>({ app, db, cifra, publico, seguro, avisa
     return c.body(saml.generateServiceProviderMetadata(null, null))
   })
 
-  app.get('/api/sso/:ws/saml/inicio', async (c) => {
-    const ws = db.workspace(c.req.param('ws'))
-    if (!ws || !samlPronto(ws)) return c.redirect(erroNaTela('SSO por SAML não está ligado.'))
+  /** O endereço do provedor SAML; com pessoaId, a volta liga o SSO na conta dela. */
+  const comecaSaml = async (ws: Workspace, pessoaId?: Id) => {
     let relay = ws.id
-    if (c.req.query('ligar')) {
-      const p = quemLiga(c, ws)
-      if (!p) return c.redirect(erroNaTela('Entre com sua senha antes de ligar o SSO.'))
+    if (pessoaId) {
       const t = aleatorio(24)
       const agora = Date.now()
       for (const [k, v] of ligandoSaml) if (v.ate < agora) ligandoSaml.delete(k)
-      ligandoSaml.set(t, { workspaceId: ws.id, pessoaId: p.id, ate: agora + 10 * 60_000 })
+      ligandoSaml.set(t, { workspaceId: ws.id, pessoaId, ate: agora + 10 * 60_000 })
       relay = `ligar:${t}`
     }
+    return samlDo(ws).getAuthorizeUrlAsync(relay, undefined, {})
+  }
+
+  app.get('/api/sso/:ws/saml/inicio', async (c) => {
+    const ws = db.workspace(c.req.param('ws'))
+    if (!ws || !samlPronto(ws)) return c.redirect(erroNaTela('SSO por SAML não está ligado.'))
     try {
-      return c.redirect(await samlDo(ws).getAuthorizeUrlAsync(relay, undefined, {}))
+      return c.redirect(await comecaSaml(ws))
     } catch (e) {
       return c.redirect(erroNaTela(`Não deu para falar com o provedor: ${(e as Error).message}`))
     }
@@ -270,52 +304,72 @@ export function rotasSso<E extends Env>({ app, db, cifra, publico, seguro, avisa
     )
   })
 
+  /** O endereço do provedor OIDC, com o state preso a este navegador; com pessoaId, a volta liga. */
+  const comecaOidc = async (c: Context, ws: Workspace, pessoaId?: Id) => {
+    const sso = ws.ajustes.sso
+    const d = await descobre(sso.emissor)
+    const { verificador, desafio } = await pkce()
+    const nonce = aleatorio(16)
+    const state = pendentes.guarda({
+      workspaceId: ws.id,
+      verificador,
+      nonce,
+      ...(pessoaId ? { pessoaId } : {}),
+    })
+    // o state volta só para este navegador (#688)
+    setCookie(c, COOKIE_SSO, state, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: seguro,
+      path: '/api/sso',
+      maxAge: 600,
+    })
+    const u = new URL(d.authorization_endpoint)
+    u.search = new URLSearchParams({
+      response_type: 'code',
+      client_id: sso.clienteId,
+      redirect_uri: volta(ws.id),
+      scope: 'openid email profile',
+      state,
+      nonce,
+      code_challenge: desafio,
+      code_challenge_method: 'S256',
+      ...(c.req.query('email') ? { login_hint: String(c.req.query('email')) } : {}),
+    }).toString()
+    return u.toString()
+  }
+  const oidcPronto = (ws: Workspace | null) =>
+    !!ws?.ajustes.sso.ativo && !!ws.ajustes.sso.emissor && !!ws.ajustes.sso.clienteId
+
   app.get('/api/sso/:ws/inicio', async (c) => {
     const ws = db.workspace(c.req.param('ws'))
-    const sso = ws?.ajustes.sso
     // um só começo para a tela: o protocolo decide o caminho
-    if (ws && sso?.protocolo === 'saml') return c.redirect(`${publico}/api/sso/${ws.id}/saml/inicio`)
-    if (!ws || !sso?.ativo || !sso.emissor || !sso.clienteId)
-      return c.redirect(erroNaTela('SSO não está ligado.'))
+    if (ws && ws.ajustes.sso.protocolo === 'saml')
+      return c.redirect(`${publico}/api/sso/${ws.id}/saml/inicio`)
+    if (!ws || !oidcPronto(ws)) return c.redirect(erroNaTela('SSO não está ligado.'))
     try {
-      const d = await descobre(sso.emissor)
-      const { verificador, desafio } = await pkce()
-      const nonce = aleatorio(16)
-      let pessoaId: Id | undefined
-      if (c.req.query('ligar')) {
-        const p = quemLiga(c, ws)
-        if (!p) return c.redirect(erroNaTela('Entre com sua senha antes de ligar o SSO.'))
-        pessoaId = p.id
-      }
-      const state = pendentes.guarda({
-        workspaceId: ws.id,
-        verificador,
-        nonce,
-        ...(pessoaId ? { pessoaId } : {}),
-      })
-      // o state volta só para este navegador (#688)
-      setCookie(c, COOKIE_SSO, state, {
-        httpOnly: true,
-        sameSite: 'Lax',
-        secure: seguro,
-        path: '/api/sso',
-        maxAge: 600,
-      })
-      const u = new URL(d.authorization_endpoint)
-      u.search = new URLSearchParams({
-        response_type: 'code',
-        client_id: sso.clienteId,
-        redirect_uri: volta(ws.id),
-        scope: 'openid email profile',
-        state,
-        nonce,
-        code_challenge: desafio,
-        code_challenge_method: 'S256',
-        ...(c.req.query('email') ? { login_hint: String(c.req.query('email')) } : {}),
-      }).toString()
-      return c.redirect(u.toString())
+      return c.redirect(await comecaOidc(c, ws))
     } catch (e) {
       return c.redirect(erroNaTela(`Não deu para falar com o provedor: ${(e as Error).message}`))
+    }
+  })
+
+  /**
+   * Ligar o SSO na própria conta (#688): só por POST da tela do broto (o cookie de sessão é Lax e
+   * não vai num POST de outro site; Sec-Fetch-Site confere a origem). Devolve o endereço do
+   * provedor para a tela abrir.
+   */
+  app.post('/api/sso/:ws/ligar', async (c) => {
+    const ws = db.workspace(c.req.param('ws'))
+    if (!ws) return c.json({ erro: 'Workspace não encontrado.' }, 404)
+    const saml = ws.ajustes.sso.protocolo === 'saml'
+    if (saml ? !samlPronto(ws) : !oidcPronto(ws)) return c.json({ erro: 'SSO não está ligado.' }, 400)
+    try {
+      const p = quemLiga(c, ws)
+      return c.json({ url: saml ? await comecaSaml(ws, p.id) : await comecaOidc(c, ws, p.id) })
+    } catch (e) {
+      if (e instanceof ErroLigar) return c.json({ erro: e.message }, e.status)
+      return c.json({ erro: `Não deu para falar com o provedor: ${(e as Error).message}` }, 502)
     }
   })
 

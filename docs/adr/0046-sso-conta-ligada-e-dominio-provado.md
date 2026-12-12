@@ -19,7 +19,13 @@ começou o login.
   o sujeito é o `sub` ou o `NameID`. Trocar o provedor faz os vínculos antigos pararem de valer.
 - O SSO entra numa conta só se ela está ligada àquela identidade, ou se foi criada pelo próprio SSO ou SCIM
   desse workspace (`dona`). Conta que já existia não entra pelo e-mail: a pessoa entra com a senha e liga o
-  SSO em Ajustes da conta (`/api/sso/:ws/inicio?ligar=1`), e o e-mail do provedor tem que ser o dela.
+  SSO em Ajustes da conta, e o e-mail do provedor tem que ser o dela.
+- Só o workspace que provou o domínio do e-mail da conta liga SSO nela: quem controla o provedor afirma
+  qualquer e-mail, então ser membro não basta. A ligação começa só por `POST /api/sso/:ws/ligar` da tela
+  do broto (cookie de sessão Lax, `Sec-Fetch-Site` de outro site recusado), que devolve o endereço do
+  provedor; nunca por `GET`.
+- A ligação vale enquanto o domínio do e-mail da conta continuar provado por esse workspace: domínio solto
+  ou provado por outro faz o SSO deixar de entrar nela, até ser provado de novo.
 - Domínio do SSO é provado por DNS: registro TXT `_broto-chat.<dominio>` com
   `broto-chat-verificacao=<token>`. Um domínio provado pertence a um workspace só. Sem domínio provado não há
   criação de conta, exigência de SSO nem descoberta pelo e-mail.

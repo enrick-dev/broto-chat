@@ -315,12 +315,34 @@ describe('SSO só entra em conta ligada a ele (#688)', () => {
     expect(decodeURIComponent(recusa.headers.get('location') ?? '')).toContain('ligue o SSO')
 
     // sem sessão não liga
-    const semSessao = await app.app.request(`/api/sso/${ws}/inicio?ligar=1`)
-    expect(decodeURIComponent(semSessao.headers.get('location') ?? '')).toContain('Entre com sua senha')
+    const semSessao = await app.app.request(`/api/sso/${ws}/ligar`, { method: 'POST' })
+    expect(semSessao.status).toBe(401)
+    // ligar por GET (link ou navegação de outro site) não existe mais: vira login comum e é recusado
+    const porGet = await eu('GET', `/api/sso/${ws}/inicio?ligar=1`)
+    const idaGet = new URL(porGet.onde)
+    desafio = idaGet.searchParams.get('code_challenge') ?? ''
+    proximo = {
+      sub: 'u-rita',
+      email: 'rita@acme.com',
+      email_verified: true,
+      nonce: idaGet.searchParams.get('nonce'),
+    }
+    const naoLigou = await eu(
+      'GET',
+      `/api/sso/${ws}/volta?code=abc&state=${idaGet.searchParams.get('state')}`,
+    )
+    expect(naoLigou.onde).toContain('ligue o SSO')
+    // POST vindo de outro site é recusado mesmo com a sessão
+    const deFora = await app.app.request(`/api/sso/${ws}/ligar`, {
+      method: 'POST',
+      headers: { cookie: eu.cookie(), 'sec-fetch-site': 'cross-site' },
+    })
+    expect(deFora.status).toBe(403)
 
     // com a sessão da Rita (aberta no cadastro), mas o provedor confirma outra pessoa: não liga
-    const outra = await eu('GET', `/api/sso/${ws}/inicio?ligar=1`)
-    const ida1 = new URL(outra.onde)
+    const outra = await eu('POST', `/api/sso/${ws}/ligar`)
+    expect(outra.status).toBe(200)
+    const ida1 = new URL(outra.dados.url)
     desafio = ida1.searchParams.get('code_challenge') ?? ''
     proximo = {
       sub: 'u-ze',
@@ -331,8 +353,8 @@ describe('SSO só entra em conta ligada a ele (#688)', () => {
     const errada = await eu('GET', `/api/sso/${ws}/volta?code=abc&state=${ida1.searchParams.get('state')}`)
     expect(errada.onde).toContain('mas a sua conta é rita@acme.com')
 
-    const liga = await eu('GET', `/api/sso/${ws}/inicio?ligar=1`)
-    const ida = new URL(liga.onde)
+    const liga = await eu('POST', `/api/sso/${ws}/ligar`)
+    const ida = new URL(liga.dados.url)
     desafio = ida.searchParams.get('code_challenge') ?? ''
     proximo = {
       sub: 'u-rita',
@@ -358,6 +380,17 @@ describe('SSO só entra em conta ligada a ele (#688)', () => {
     expect(v.headers.get('set-cookie') ?? '').not.toContain('broto_sessao=')
   })
 
+  test('workspace que não provou o domínio da conta não liga o SSO nela, nem com ela membro', async () => {
+    // Rita (acme.com) entra no workspace do Mal, que controla o provedor e afirma o e-mail dela
+    const rita = banco.pessoaPorEmail('rita@acme.com')
+    banco.adicionaMembro(wsMal, rita?.id ?? '', 'membro')
+    const r = await eu('POST', `/api/sso/${wsMal}/ligar`)
+    expect(r.status).toBe(403)
+    expect(r.dados.erro).toContain('Só o workspace que provou o domínio')
+    // o próprio Mal (fora.dev, não provado) também não liga
+    expect((await mal('POST', `/api/sso/${wsMal}/ligar`)).status).toBe(403)
+  })
+
   test('volta sem o cookie do navegador que começou não entra nem gasta o state (login CSRF)', async () => {
     const a = await comeca()
     proximo = { sub: 'u-rita', email: 'rita@acme.com', email_verified: true, nonce: a.nonce }
@@ -371,5 +404,28 @@ describe('SSO só entra em conta ligada a ele (#688)', () => {
     desafio = new URL(a.ida).searchParams.get('code_challenge') ?? ''
     const certo = await volta(a.state, a.preso)
     expect(certo.headers.get('location')).toContain(`/w/${ws}`)
+  })
+
+  test('domínio solto derruba a ligação; provado de novo, ela volta a valer', async () => {
+    const sso = (await eu('GET', `/api/w/${ws}`)).dados.workspace.ajustes.sso
+    const entraRita = async () => {
+      const a = await comeca()
+      proximo = { sub: 'u-rita', email: 'rita@acme.com', email_verified: true, nonce: a.nonce }
+      return volta(a.state, a.preso)
+    }
+    expect(
+      (await eu('PATCH', `/api/w/${ws}`, { ajustes: { sso: { ...sso, dominios: ['outro.com'] } } })).status,
+    ).toBe(200)
+    const caiu = await entraRita()
+    expect(decodeURIComponent(caiu.headers.get('location') ?? '')).toContain('não é mais deste workspace')
+    expect(caiu.headers.get('set-cookie') ?? '').not.toContain('broto_sessao=')
+    // o Zé, criado por este SSO (dona), também não entra
+    const a = await comeca()
+    proximo = { sub: 'u-ze', email: 'ze@acme.com', email_verified: true, nonce: a.nonce }
+    expect((await volta(a.state, a.preso)).headers.get('set-cookie') ?? '').not.toContain('broto_sessao=')
+
+    await eu('PATCH', `/api/w/${ws}`, { ajustes: { sso } })
+    expect((await prova(eu, ws, 'acme.com')).dados.provado).toBe(true)
+    expect((await entraRita()).headers.get('location')).toContain(`/w/${ws}`)
   })
 })

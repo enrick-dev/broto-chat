@@ -357,8 +357,12 @@ describe('SSO por SAML 2.0', () => {
     // acme.com exige SSO? aqui não: então a senha ainda vale e abre a sessão
     const cookie = (cookieDoCaio ?? '').match(/broto_sessao=[^;]+/)?.[0] ?? ''
     expect(cookie).not.toBe('')
-    const r = await app.app.request(`/api/sso/${ws}/saml/inicio?ligar=1`, { headers: { cookie } })
-    const ida = new URL(r.headers.get('location') ?? '')
+    const r = await app.app.request(`/api/sso/${ws}/ligar`, {
+      method: 'POST',
+      headers: { cookie, 'sec-fetch-site': 'same-origin' },
+    })
+    expect(r.status).toBe(200)
+    const ida = new URL(((await r.json()) as { url: string }).url)
     const relay = ida.searchParams.get('RelayState') ?? ''
     expect(relay).toStartWith('ligar:')
     const pedido = inflateRawSync(Buffer.from(ida.searchParams.get('SAMLRequest') ?? '', 'base64')).toString()
