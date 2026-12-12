@@ -401,14 +401,21 @@ function Servidor({ e, pc }: { e: EstadoComputador; pc: Ponte }) {
                 {e.tailscale.ligado && e.tailscale.nome ? ` Este computador é ${e.tailscale.nome}.` : ''}
               </small>
               {!e.tailscale.instalado && tipo === 'tailscale' && (
-                <a
-                  className="botao botao-secundario botao-p"
-                  href={e.tailscale.download}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Icone nome="download" tamanho={14} /> Baixar o Tailscale
-                </a>
+                <>
+                  <ol className="passos-tailscale">
+                    <li>Baixe e instale o Tailscale neste Mac.</li>
+                    <li>Abra o Tailscale e entre na sua conta.</li>
+                    <li>Volte aqui e escolha esta opção de novo.</li>
+                  </ol>
+                  <a
+                    className="botao botao-secundario botao-p"
+                    href={e.tailscale.download}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Icone nome="download" tamanho={14} /> Baixar o Tailscale
+                  </a>
+                </>
               )}
               {e.tailscale.instalado && !e.tailscale.ligado && tipo === 'tailscale' && (
                 <small className="atencao-texto">Abra o Tailscale e entre na sua conta antes.</small>
