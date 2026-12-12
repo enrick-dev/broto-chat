@@ -35,7 +35,7 @@ import {
   type Setor,
   type Workspace,
 } from '@broto/tipos'
-import { proxima, valida } from './cron'
+import { proxima, valida } from '@broto/tipos/cron'
 
 /**
  * O que acontece fora do banco quando a gestão muda algo: mandar o e-mail do convite, fechar e
