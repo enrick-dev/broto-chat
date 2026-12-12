@@ -20,6 +20,9 @@ on:
       - apps/desktop/recursos/entitlements.mac.plist
       - .github/workflows/notch.yml
 
+permissions:
+  contents: read
+
 concurrency:
   group: notch-${{ github.ref }}
   cancel-in-progress: true

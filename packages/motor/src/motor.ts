@@ -63,8 +63,17 @@ const IDIOMA_RESPOSTA: Record<Idioma, string> = {
   es: 'Responde en español.',
 }
 
+import { proxima } from '@broto/tipos/cron'
 import type { Apps } from './apps'
-import { proxima } from './cron'
+import {
+  BUSCAR_FERRAMENTAS,
+  busca,
+  definicaoBusca,
+  LIMITE_PADRAO,
+  liberadasDe,
+  separa,
+  textoDaBusca,
+} from './buscaFerramentas'
 import {
   CURAR_A_CADA_MS,
   CURAR_A_PARTIR,
@@ -131,6 +140,8 @@ export interface OpcoesMotor {
   repeticao?: PoliticaRepete
   /** espera da repetição (testes) */
   dorme?: (ms: number, sinal?: AbortSignal) => Promise<void>
+  /** acima de quantas ferramentas as dos conectores ficam adiadas e vão pela busca (0 desliga; padrão 60) */
+  limiteFerramentas?: number
   /** quanto uma ferramenta pode levar (padrão 10 min) */
   tempoFerramentaMs?: number
   /** busca por similaridade na memória (modelo de embedding local); sem isso, só busca textual */
@@ -1106,6 +1117,25 @@ export class Motor {
       }).filter((f) => agente.maquinaId || !DA_MAQUINA.has(f.nome)),
       ...(this.o.apps?.ferramentasPara(agente) ?? []),
     ]
+    // ferramentas demais: as dos conectores ficam adiadas e o modelo as acha pela busca (ADR 0041).
+    // a busca só olha este kit, já filtrado pelo acesso: o que o agente não pode usar nunca aparece
+    const { adiadas } = separa(kit, this.o.limiteFerramentas ?? LIMITE_PADRAO)
+    const adiados = new Set(adiadas.map((f) => f.nome))
+    if (adiadas.length) {
+      const def = definicaoBusca(adiadas.length)
+      kit.push({
+        ...def,
+        grupo: 'ferramentas',
+        nivel: 'ler',
+        categoria: 'conhecimento',
+        risco: () => 'baixo',
+        titulo: (a) => `Procurando ferramentas: ${String(a.consulta ?? '').slice(0, 60)}`,
+        executa: async (_ctx, a) => {
+          const achadas = busca(String(a.consulta ?? ''), adiadas, Number(a.limite) || 5)
+          return { texto: textoDaBusca(achadas), referencias: achadas.map((f) => f.nome) }
+        },
+      })
+    }
     const acha = (nome: string) => kit.find((f) => f.nome === nome)
 
     const executa = async (c: Chamada): Promise<Resultado & { aguarda?: Id }> => {
@@ -1148,7 +1178,13 @@ export class Motor {
         if (ef) db.fechaEfeito(ef.id, 'feito', conteudo)
         return typeof r === 'string'
           ? { chamadaId: c.id, nome: c.nome, conteudo: r }
-          : { chamadaId: c.id, nome: c.nome, conteudo: r.texto, ...(r.imagem ? { imagem: r.imagem } : {}) }
+          : {
+              chamadaId: c.id,
+              nome: c.nome,
+              conteudo: r.texto,
+              ...(r.imagem ? { imagem: r.imagem } : {}),
+              ...(r.referencias ? { referencias: r.referencias } : {}),
+            }
       } catch (erro) {
         marcaUltimo('falhou')
         if (ef) db.fechaEfeito(ef.id, 'falhou', (erro as Error).message)
@@ -1273,11 +1309,20 @@ export class Motor {
         trocaParaReserva(erro as Error)
         provedor = this.provedor(cerebro)
       }
-      const ferramentas = kit.map(({ nome, descricao, parametros }) => ({
-        nome,
-        descricao,
-        parametros,
-      }))
+      // a lista de cada volta: o Anthropic recebe todas, com as adiadas marcadas (a lista não muda
+      // e o cache de prompt segue valendo); os outros, só as carregadas mais as já liberadas
+      const ferramentasDaVolta = () => {
+        const nativo = cerebro.provedor === 'anthropic'
+        const liberadas = nativo ? null : liberadasDe(historico)
+        return kit
+          .filter((f) => nativo || !adiados.has(f.nome) || liberadas?.has(f.nome))
+          .map(({ nome, descricao, parametros }) => ({
+            nome,
+            descricao,
+            parametros,
+            ...(nativo && adiados.has(nome) ? { adiada: true } : {}),
+          }))
+      }
       this.estado(ws.id, agente.id, 'pensando', e.titulo)
 
       // provedores com programa próprio (Claude Code) recebem as ferramentas do broto pela ponte
@@ -1288,7 +1333,8 @@ export class Motor {
           execucaoId: e.id,
           // arquivos e comandos o Claude Code já faz na pasta do agente, com as ferramentas dele
           ferramentas: kit
-            .filter((f) => f.grupo !== 'arquivos' && f.grupo !== 'comandos')
+            // a lista da ponte segue inteira por enquanto (#551); a busca não faz sentido lá
+            .filter((f) => f.grupo !== 'arquivos' && f.grupo !== 'comandos' && f.nome !== BUSCAR_FERRAMENTAS)
             .map(({ nome, descricao, parametros }) => ({ nome, descricao, parametros })),
           chama: async (nome, argumentos) => {
             const f = acha(nome)
@@ -1368,7 +1414,7 @@ export class Motor {
             provedor.responde({
               sistema: this.sistema(agente, ws),
               turnos: aliviaImagens(historico),
-              ferramentas,
+              ferramentas: ferramentasDaVolta(),
               modelo: cerebro.modelo,
               esforco: agente.esforco,
               pasta,
