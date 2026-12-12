@@ -13,6 +13,30 @@ const GRUPOS = [
   { chave: 'feito', rotulo: 'Feito', icone: 'feito' },
 ] as const
 
+type Chave = (typeof GRUPOS)[number]['chave']
+
+/**
+ * O que cada grupo lista. Aprovações saem de "Esperando você": o cartão "Precisa de você", logo
+ * abaixo, já decide ali; o grupo só conta quantas estão nos pedidos abaixo.
+ */
+export function separa(resumo: Resumo) {
+  const esperando = resumo.grupos.esperando
+  const aprovacoes = esperando.filter((i) => i.tipo === 'aprovacao').length
+  const lista: Record<Chave, ItemResumo[]> = {
+    esperando: esperando.filter((i) => i.tipo !== 'aprovacao'),
+    falhou: resumo.grupos.falhou,
+    feito: resumo.grupos.feito,
+  }
+  return { lista, aprovacoes }
+}
+
+/** O que o leitor de tela ouve quando o resumo aparece: só a contagem. */
+export function anuncio(resumo: Resumo) {
+  const n = resumo.total
+  const esp = resumo.grupos.esperando.length
+  return `${n} ${n === 1 ? 'novidade' : 'novidades'} enquanto você esteve fora${esp ? `, ${esp} esperando você` : ''}`
+}
+
 /** Um id por navegador, para o servidor saber de quando foi a última visita neste aparelho. */
 export function dispositivo(guarda: Pick<Storage, 'getItem' | 'setItem'> = localStorage) {
   const atual = guarda.getItem('broto:dispositivo')
@@ -47,10 +71,16 @@ export function ResumoDeVoltaVista({
   aoDispensar: () => void
 }) {
   const [aberto, setAberto] = useState(true)
+  // Feito começa recolhido: o que precisa da pessoa vem primeiro
+  const [feitoAberto, setFeitoAberto] = useState(false)
   if (!resumo.mostrar || resumo.total === 0) return null
-  const sobra = GRUPOS.reduce((n, g) => n + Math.max(0, resumo.grupos[g.chave].length - POR_GRUPO), 0)
+  const { lista, aprovacoes } = separa(resumo)
+  const sobra = GRUPOS.reduce((n, g) => n + Math.max(0, lista[g.chave].length - POR_GRUPO), 0)
   return (
     <section className="pilha-cartao resumo-volta" aria-label="Enquanto você esteve fora">
+      <p className="so-leitor" role="status" aria-live="polite">
+        {anuncio(resumo)}
+      </p>
       <div className="resumo-volta-topo">
         <button
           type="button"
@@ -79,31 +109,56 @@ export function ResumoDeVoltaVista({
       {aberto && (
         <>
           {GRUPOS.map((g) => {
-            const itens = resumo.grupos[g.chave]
-            if (!itens.length) return null
+            const itens = lista[g.chave]
+            const abaixo = g.chave === 'esperando' ? aprovacoes : 0
+            const conta = itens.length + abaixo
+            if (!conta) return null
+            const recolhe = g.chave === 'feito'
+            const mostra = !recolhe || feitoAberto
+            const rotulo = (
+              <>
+                <Icone nome={g.icone} tamanho={13} className={`resumo-volta-icone ${g.chave}`} />
+                <strong>{g.rotulo}</strong>
+                <span className="discreto pequeno">
+                  {conta}
+                  {abaixo > 0 && (itens.length ? ` · ${abaixo} nos pedidos abaixo` : ' · nos pedidos abaixo')}
+                </span>
+              </>
+            )
             return (
               <div key={g.chave}>
-                <p className="pilha-linha">
-                  <Icone nome={g.icone} tamanho={13} />
-                  <strong>{g.rotulo}</strong>
-                  <span className="discreto pequeno">{itens.length}</span>
-                </p>
-                <ul className="resumo-volta-itens">
-                  {itens.slice(0, POR_GRUPO).map((i) => (
-                    <li key={i.chave}>
-                      <button
-                        type="button"
-                        className="pilha-linha resumo-volta-item"
-                        onClick={() => aoAbrir(i)}
-                      >
-                        <span className="pilha-texto">{i.titulo}</span>
-                        <span className="discreto pequeno">
-                          {i.autor} · {quando(i.em)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                {recolhe ? (
+                  <button
+                    type="button"
+                    className="pilha-linha resumo-volta-grupo"
+                    aria-expanded={feitoAberto}
+                    onClick={() => setFeitoAberto((v) => !v)}
+                  >
+                    {rotulo}
+                    <span className="espaco" />
+                    <Icone nome={feitoAberto ? 'baixo' : 'cima'} tamanho={13} />
+                  </button>
+                ) : (
+                  <p className="pilha-linha">{rotulo}</p>
+                )}
+                {mostra && itens.length > 0 && (
+                  <ul className="resumo-volta-itens">
+                    {itens.slice(0, POR_GRUPO).map((i) => (
+                      <li key={i.chave}>
+                        <button
+                          type="button"
+                          className="pilha-linha resumo-volta-item"
+                          onClick={() => aoAbrir(i)}
+                        >
+                          <span className="pilha-texto">{i.titulo}</span>
+                          <span className="discreto pequeno">
+                            {i.autor} · {quando(i.em)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )
           })}

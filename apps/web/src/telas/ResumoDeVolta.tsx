@@ -3,12 +3,12 @@ import { api, type ResumoDeVolta as Resumo } from '../api'
 import { vai } from '../rota'
 import { useEstado } from '../store'
 import { destinoDe, dispositivo, ResumoDeVoltaVista } from './ResumoDeVoltaVista'
+import { cacheDeResumo } from './resumoCache'
 
 /** De quanto em quanto tempo a aba visível avisa que a pessoa está aqui. */
 const PULSO = 5 * 60_000
 
-// cada workspace pede o resumo uma vez por página aberta
-const pedidos = new Set<string>()
+const cache = cacheDeResumo()
 
 /** Busca o resumo ao abrir, marca a visita e mantém a visita viva enquanto a aba está à vista. */
 export function ResumoDeVolta() {
@@ -25,15 +25,7 @@ export function ResumoDeVolta() {
     }
     let vivo = true
     const marca = () => api.resumoVisita(ws, id).catch(() => {})
-    if (!pedidos.has(ws)) {
-      pedidos.add(ws)
-      // o resumo é um extra: se falhar, a conversa segue sem ele
-      api
-        .resumo(ws, id)
-        .then((r) => vivo && setResumo(r))
-        .catch(() => {})
-        .finally(marca)
-    }
+    cache.pega(ws, () => api.resumo(ws, id), marca).then((r) => vivo && setResumo(r))
     const pulso = setInterval(() => {
       if (document.visibilityState === 'visible') marca()
     }, PULSO)
@@ -46,14 +38,20 @@ export function ResumoDeVolta() {
   if (!resumo) return null
   const fecha = () => {
     setResumo(null)
+    cache.dispensa(ws)
     try {
       api.resumoDispensa(ws, dispositivo()).catch(() => {})
     } catch {}
   }
+  // com a Caixa ainda carregando, busca o destino nela antes de ir
+  const abre = async (chave: string) => {
+    const itens = caixa?.itens ?? (await api.caixa(ws).catch(() => null))?.itens
+    vai(destinoDe(ws, itens?.find((x) => x.chave === chave)?.alvo))
+  }
   return (
     <ResumoDeVoltaVista
       resumo={resumo}
-      aoAbrir={(i) => vai(destinoDe(ws, caixa?.itens.find((x) => x.chave === i.chave)?.alvo))}
+      aoAbrir={(i) => void abre(i.chave)}
       aoVerCaixa={() => vai(`/w/${ws}`)}
       aoDispensar={fecha}
     />

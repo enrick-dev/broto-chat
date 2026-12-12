@@ -1268,13 +1268,23 @@ body {
   margin: 0;
   padding: 0 0 0 20px;
 }
-.resumo-volta-item {
+.resumo-volta-item,
+.resumo-volta-grupo {
   width: 100%;
   border: 0;
   background: transparent;
   color: var(--texto);
   text-align: left;
   cursor: pointer;
+}
+.resumo-volta-icone.esperando {
+  color: var(--atencao);
+}
+.resumo-volta-icone.falhou {
+  color: var(--erro);
+}
+.resumo-volta-icone.feito {
+  color: var(--pronto);
 }
 .resumo-volta-item:hover .pilha-texto,
 .resumo-volta-item:focus-visible .pilha-texto {
