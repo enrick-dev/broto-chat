@@ -31,6 +31,7 @@ import {
 } from '@broto/tipos'
 import { avisoDeEstouro, LIMITES_COMANDO, rodaComLimites } from './comando'
 import { htmlParaTexto } from './conteudoDeFora'
+import { buscaSegura, type OpcoesRede } from './destinoSeguro'
 import { FERRAMENTAS_GESTAO } from './ferramentasGestao'
 import type { GanchosGestao } from './gestao'
 import type { DefinicaoFerramenta } from './historico'
@@ -65,6 +66,8 @@ export interface Contexto {
   /** limites de tempo e de saída dos comandos (padrão seguro quando falta) */
   comandos?: { segundos: number; maxSaidaKb: number }
   /** busca por similaridade nas lembranças (embedding local); null se desligada ou indisponível */
+  /** resolução de nomes, exceções da rede interna e fetch (testes); padrão: DNS do sistema, sem exceção */
+  rede?: Omit<OpcoesRede, 'confere'>
   buscaSimilar?: (lembrancas: { id: string; texto: string }[], consulta: string) => Promise<string[] | null>
 }
 
@@ -315,13 +318,16 @@ export const FERRAMENTAS: Ferramenta[] = [
     async executa(ctx, a) {
       const url = texto(a.url)
       if (!/^https?:\/\//.test(url)) throw new Error('use um endereço http ou https')
-      confereSite(ctx, url)
-      const r = await fetch(url, {
-        signal: ctx.sinal
-          ? AbortSignal.any([ctx.sinal, AbortSignal.timeout(20_000)])
-          : AbortSignal.timeout(20_000),
-        headers: { 'user-agent': 'broto.chat' },
-      })
+      const r = await buscaSegura(
+        url,
+        {
+          signal: ctx.sinal
+            ? AbortSignal.any([ctx.sinal, AbortSignal.timeout(20_000)])
+            : AbortSignal.timeout(20_000),
+          headers: { 'user-agent': 'broto.chat' },
+        },
+        rede(ctx),
+      )
       const corpo = await r.text()
       // só o que uma pessoa veria: sem script, style, comentários nem texto escondido
       const limpo = (r.headers.get('content-type') ?? '').includes('html') ? htmlParaTexto(corpo) : corpo
@@ -350,15 +356,18 @@ export const FERRAMENTAS: Ferramenta[] = [
     async executa(ctx, a) {
       const metodo = texto(a.metodo, 'POST').toUpperCase()
       if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(metodo)) throw new Error('método inválido')
-      confereSite(ctx, texto(a.url))
-      const r = await fetch(texto(a.url), {
-        method: metodo,
-        headers: { 'content-type': 'application/json' },
-        ...(a.corpo ? { body: texto(a.corpo) } : {}),
-        signal: ctx.sinal
-          ? AbortSignal.any([ctx.sinal, AbortSignal.timeout(20_000)])
-          : AbortSignal.timeout(20_000),
-      })
+      const r = await buscaSegura(
+        texto(a.url),
+        {
+          method: metodo,
+          headers: { 'content-type': 'application/json' },
+          ...(a.corpo ? { body: texto(a.corpo) } : {}),
+          signal: ctx.sinal
+            ? AbortSignal.any([ctx.sinal, AbortSignal.timeout(20_000)])
+            : AbortSignal.timeout(20_000),
+        },
+        rede(ctx),
+      )
       return `HTTP ${r.status}\n${(await r.text()).slice(0, 4000)}`
     },
   },
@@ -1225,9 +1234,30 @@ export function siteLiberado(sites: string[] | null, url: string) {
       .toLowerCase()
       .replace(/^https?:\/\//, '')
       .replace(/\/.*$/, '')
+      .replace(/:\d+$/, '')
       .replace(/^\*\./, '')
     return x !== '' && (host === x || host.endsWith(`.${x}`))
   })
+}
+
+/**
+ * Rede do agente (#527): cada salto passa pela lista de sites e pela conferência de destino.
+ * Um host interno escrito na lista de sites do agente (ex.: localhost:11434) vale como exceção
+ * explícita; a lista vazia ou nula nunca libera a rede interna.
+ */
+function rede(ctx: Contexto): OpcoesRede {
+  const doAgente = (ctx.agente.sitesLiberados ?? []).map((d) =>
+    d
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/.*$/, ''),
+  )
+  return {
+    ...ctx.rede,
+    excecoes: [...(ctx.rede?.excecoes ?? []), ...doAgente.filter(Boolean)],
+    confere: (u) => confereSite(ctx, u),
+  }
 }
 
 function confereSite(ctx: Contexto, url: string) {
