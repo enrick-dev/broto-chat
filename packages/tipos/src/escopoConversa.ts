@@ -8,6 +8,12 @@ import { acessoEfetivo, GRUPOS_FERRAMENTAS } from './index'
 
 const ORDEM: Record<Acesso, number> = { nenhum: 0, ler: 1, escrever: 2 }
 
+/** Por quanto tempo quem reduziu pode desfazer pela tela. */
+export const DESFAZER_ESCOPO_MS = 10_000
+
+/** É um acesso de verdade? Só chaves próprias de ORDEM (nada de toString, constructor, __proto__). */
+export const ehAcesso = (x: unknown): x is Acesso => typeof x === 'string' && Object.hasOwn(ORDEM, x)
+
 /** O menor dos dois acessos. */
 export const menorAcesso = (a: Acesso, b: Acesso): Acesso => (ORDEM[a] <= ORDEM[b] ? a : b)
 
@@ -50,13 +56,17 @@ export function podeAmpliar(atual: Acesso, novo: Acesso, doAgente: Acesso): bool
   return ORDEM[novo] > ORDEM[atual] && ORDEM[novo] <= ORDEM[doAgente]
 }
 
-/** Limpa reduções vindas do banco: grupo conhecido, acesso válido. */
+/**
+ * Limpa reduções vindas do banco: só grupos conhecidos. Acesso inválido num grupo conhecido vira
+ * nenhum (falha fechada), como a leitura que falha.
+ */
 export function reducoesValidas(bruto: unknown): ReducoesConversa {
   if (!bruto || typeof bruto !== 'object' || Array.isArray(bruto)) return {}
   const grupos = new Set(GRUPOS_FERRAMENTAS.map((g) => g.id))
   const out: ReducoesConversa = {}
   for (const [grupo, acesso] of Object.entries(bruto as Record<string, unknown>)) {
-    if (grupos.has(grupo) && typeof acesso === 'string' && acesso in ORDEM) out[grupo] = acesso as Acesso
+    if (!Object.hasOwn(bruto, grupo) || !grupos.has(grupo)) continue
+    out[grupo] = ehAcesso(acesso) ? acesso : 'nenhum'
   }
   return out
 }
@@ -78,8 +88,10 @@ export function escopoConversa(
       naoPode.push({ grupo: g.id, nome: g.nome, acesso: 'nenhum', doAgente, motivo: 'escopo-ilegivel' })
       continue
     }
-    const pedido = reducoes[g.id]
-    const acesso = pedido ? menorAcesso(doAgente, pedido) : doAgente
+    // não confia em quem chamou: pedido inválido vale nenhum
+    const pedido: unknown = Object.hasOwn(reducoes, g.id) ? reducoes[g.id] : undefined
+    const acesso =
+      pedido === undefined ? doAgente : menorAcesso(doAgente, ehAcesso(pedido) ? pedido : 'nenhum')
     if (acesso !== 'nenhum') {
       pode.push({ grupo: g.id, nome: g.nome, acesso, doAgente, motivo: null })
       continue

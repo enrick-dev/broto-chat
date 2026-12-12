@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test'
-import { escopoConversa, menorAcesso, podeAmpliar, podeReduzir, reducoesValidas } from './escopoConversa'
+import {
+  ehAcesso,
+  escopoConversa,
+  menorAcesso,
+  podeAmpliar,
+  podeReduzir,
+  reducoesValidas,
+} from './escopoConversa'
 
 const agente = { id: 'seiva', acessos: { arquivos: 'escrever', comandos: 'nenhum', web: 'ler' } as const }
 
@@ -44,10 +51,32 @@ test('reduzir e ampliar respeitam o teto do agente', () => {
   expect(podeAmpliar('ler', 'ler', 'escrever')).toBe(false)
 })
 
-test('reduções do banco: grupo desconhecido e acesso inválido saem', () => {
+test('reduções do banco: grupo desconhecido sai, acesso inválido vira nenhum', () => {
   expect(reducoesValidas({ arquivos: 'ler', inventado: 'nenhum', web: 'tudo', comandos: 3 })).toEqual({
     arquivos: 'ler',
+    web: 'nenhum',
+    comandos: 'nenhum',
   })
   expect(reducoesValidas(null)).toEqual({})
   expect(reducoesValidas(['arquivos'])).toEqual({})
+})
+
+test('chaves embutidas do objeto não passam como acesso', () => {
+  for (const x of ['toString', 'constructor', '__proto__', 'hasOwnProperty', 'valueOf'])
+    expect(ehAcesso(x)).toBe(false)
+  expect(ehAcesso('ler')).toBe(true)
+  const r = reducoesValidas({ arquivos: 'toString', web: 'constructor', comandos: '__proto__' })
+  expect(r).toEqual({ arquivos: 'nenhum', web: 'nenhum', comandos: 'nenhum' })
+  const bruto = JSON.parse('{"__proto__": "escrever", "toString": "escrever"}')
+  expect(reducoesValidas(bruto)).toEqual({})
+})
+
+test('escopoConversa não confia no pedido: inválido vale nenhum', () => {
+  const sujo = { arquivos: 'toString', web: 'constructor' } as unknown as Record<string, 'ler'>
+  const e = escopoConversa(agente, null, sujo)
+  expect(e.pode.some((i) => !ehAcesso(i.acesso))).toBe(false)
+  expect(item(e, 'arquivos')).toMatchObject({ acesso: 'nenhum', motivo: 'tirado-na-conversa' })
+  expect(item(e, 'web')).toMatchObject({ acesso: 'nenhum', motivo: 'tirado-na-conversa' })
+  // herdado do protótipo não conta como pedido
+  expect(item(escopoConversa(agente, null, {}), 'arquivos')?.acesso).toBe('escrever')
 })
