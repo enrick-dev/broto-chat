@@ -40,11 +40,17 @@ fila.sync {
 }
 sistema.comeca()
 
-while let linha = readLine(strippingNewline: true) {
-  let encerrado: Bool = fila.sync {
-    for resposta in ajudante.recebe(linha) { manda(resposta) }
-    return ajudante.encerrado
+// o stdin é lido numa thread própria: a principal fica com o laço de eventos, por onde chegam
+// os avisos do macOS (movimento reduzido, economia de energia)
+let leitor = Thread {
+  while let linha = readLine(strippingNewline: true) {
+    let encerrado: Bool = fila.sync {
+      for resposta in ajudante.recebe(linha) { manda(resposta) }
+      return ajudante.encerrado
+    }
+    if encerrado { break }
   }
-  if encerrado { break }
+  exit(0)
 }
-exit(0)
+leitor.start()
+RunLoop.main.run()

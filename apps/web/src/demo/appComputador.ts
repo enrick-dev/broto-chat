@@ -139,7 +139,7 @@ if (new URLSearchParams(location.search).has('app')) {
       muda: async (a) => {
         if (a.abreAoLigar !== undefined) e.abreAoLigar = a.abreAoLigar
         if (a.naoDormir !== undefined) e.naoDormir = a.naoDormir
-        if (a.notch !== undefined) e.notch.ligado = a.notch
+        if (a.notch !== undefined && e.notch) e.notch.ligado = a.notch
         if (a.copias) Object.assign(e.copias, a.copias)
         if (a.atualizacao) Object.assign(e.atualizacao, a.atualizacao)
         avisa()

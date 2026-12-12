@@ -10,6 +10,7 @@ public let versaoNotch = 1
 public let linhaMaxNotch = 64 * 1024
 
 public enum LimitesNotch {
+  public static let versao = 64
   public static let nome = 80
   public static let texto = 280
   public static let passo = 140
@@ -31,6 +32,8 @@ public struct Agente: Equatable {
 
 public struct Pedido: Equatable {
   public let id: String
+  /// a versão do pedido que o notch mostra: volta no permitir e no recusar (#557)
+  public let versao: String
   public let agente: String
   /// o mesmo texto do cartão no app
   public let texto: String
@@ -56,8 +59,8 @@ public enum Entrada: Equatable {
 /// Ajudante → app.
 public enum Saida: Equatable {
   case pronto(versoes: [Int])
-  case permitir(id: String)
-  case recusar(id: String)
+  case permitir(id: String, versao: String)
+  case recusar(id: String, versao: String)
   case abrir(id: String?)
   case erro(motivo: MotivoErro, recebida: Int?)
 }
@@ -97,6 +100,17 @@ private func ehId(_ x: Any?) -> String? {
   return ok ? s : nil
 }
 
+/// A versão do pedido: letras, números, _ e -, até 64.
+private func ehVersao(_ x: Any?) -> String? {
+  guard let s = x as? String else { return nil }
+  let u = Array(s.utf8)
+  guard !u.isEmpty, u.count <= LimitesNotch.versao else { return nil }
+  let ok = u.allSatisfy { c in
+    (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) || c == 0x5F || c == 0x2D
+  }
+  return ok ? s : nil
+}
+
 /// Texto curto de uma linha, sem caractere de controle.
 private func texto(_ x: Any?, max: Int) -> String? {
   guard let s = x as? String else { return nil }
@@ -128,12 +142,12 @@ private func agente(_ x: Any) -> Agente? {
 }
 
 private func pedido(_ x: Any) -> Pedido? {
-  guard let o = x as? Obj, soCampos(o, ["id", "agente", "texto", "risco"]),
-    let id = ehId(o["id"]), let ag = texto(o["agente"], max: LimitesNotch.nome),
+  guard let o = x as? Obj, soCampos(o, ["id", "versao", "agente", "texto", "risco"]),
+    let id = ehId(o["id"]), let versao = ehVersao(o["versao"]), let ag = texto(o["agente"], max: LimitesNotch.nome),
     let t = texto(o["texto"], max: LimitesNotch.texto),
     let r = o["risco"] as? String, let risco = Risco(rawValue: r)
   else { return nil }
-  return Pedido(id: id, agente: ag, texto: t, risco: risco)
+  return Pedido(id: id, versao: versao, agente: ag, texto: t, risco: risco)
 }
 
 private func execucao(_ x: Any) -> Execucao? {
@@ -221,8 +235,8 @@ public func leSaida(_ linha: String) -> Leitura<Saida> {
       m = vs.count == a.count ? .pronto(versoes: vs) : nil
     } else { m = nil }
   case "permitir", "recusar":
-    if soCampos(o, ["v", "tipo", "id"]), let id = ehId(o["id"]) {
-      m = tipo == "permitir" ? .permitir(id: id) : .recusar(id: id)
+    if soCampos(o, ["v", "tipo", "id", "versao"]), let id = ehId(o["id"]), let versao = ehVersao(o["versao"]) {
+      m = tipo == "permitir" ? .permitir(id: id, versao: versao) : .recusar(id: id, versao: versao)
     } else { m = nil }
   case "abrir":
     if soCampos(o, ["v", "tipo", "id"]), o.keys.contains("id") {
@@ -261,10 +275,10 @@ public func escreve(_ s: Saida) -> String {
   switch s {
   case .pronto(let versoes):
     corpo = "\"tipo\":\"pronto\",\"versoes\":[\(versoes.map(String.init).joined(separator: ","))]"
-  case .permitir(let id):
-    corpo = "\"tipo\":\"permitir\",\"id\":\(json(id))"
-  case .recusar(let id):
-    corpo = "\"tipo\":\"recusar\",\"id\":\(json(id))"
+  case .permitir(let id, let versao):
+    corpo = "\"tipo\":\"permitir\",\"id\":\(json(id)),\"versao\":\(json(versao))"
+  case .recusar(let id, let versao):
+    corpo = "\"tipo\":\"recusar\",\"id\":\(json(id)),\"versao\":\(json(versao))"
   case .abrir(let id):
     corpo = "\"tipo\":\"abrir\",\"id\":\(id.map(json) ?? "null")"
   case .erro(let motivo, let recebida):

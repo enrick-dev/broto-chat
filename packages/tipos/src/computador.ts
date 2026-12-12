@@ -39,7 +39,7 @@ export interface EstadoComputador {
    * "Broto no notch" (só Mac, ADR 0039): `disponivel` quando o app traz o ajudante; `temNotch` se
    * alguma tela tem notch (o padrão vem ligado só aí); `ligado` é o que vale agora.
    */
-  notch: { disponivel: boolean; temNotch: boolean; ligado: boolean }
+  notch?: { disponivel: boolean; temNotch: boolean; ligado: boolean }
   maquinas: {
     servidor: string
     workspaceId: string

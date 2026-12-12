@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./comando": "./src/comando.ts",
-    "./cron": "./src/cron.ts"
+    "./cron": "./src/cron.ts",
+    "./versoes": "./src/versoes.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."
