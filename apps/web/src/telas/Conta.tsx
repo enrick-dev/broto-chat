@@ -8,7 +8,7 @@ import {
   type Preferencias,
   type Sessao,
 } from '@broto/tipos'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type Membro } from '../api'
 import { vai } from '../rota'
 import { fechaWorkspace, muda, mudaPrefs, recarrega, useEstado } from '../store'
@@ -16,6 +16,7 @@ import { Botao, Etiqueta, Interruptor, iniciais, quando, Segmentado } from '../u
 import { Escolha, HoraEscolha } from '../ui/Escolha'
 import { Icone } from '../ui/Icone'
 import { Modal } from '../ui/Modal'
+import { avisoTokens, mensagemDeErro, pedeCodigo, rotuloApagar, senhaTrocada } from './contaSeguranca'
 
 /** Uma linha de ajuste: título e explicação à esquerda, o controle à direita. */
 export function Linha({
@@ -87,6 +88,7 @@ export function ContaSecao() {
   const pessoa = useEstado((e) => e.conta?.pessoa)
   const [nome, setNome] = useState(pessoa?.nome ?? '')
   const [erro, setErro] = useState('')
+  const [versaoSessoes, setVersaoSessoes] = useState(0)
   if (!pessoa) return null
   const salva = async (d: Parameters<typeof api.mudaConta>[0]) => {
     setErro('')
@@ -164,25 +166,78 @@ export function ContaSecao() {
           </Linha>
         </div>
       </section>
-      <Senha />
+      <Senha aoTrocar={() => setVersaoSessoes((v) => v + 1)} />
       <DoisFatores />
-      <Sessoes />
+      <Sessoes key={versaoSessoes} />
     </>
   )
 }
 
-function Senha() {
+/** Campo do código de 6 números do app autenticador, o mesmo no ligar, desligar e trocar senha. */
+function CampoCodigo({
+  valor,
+  muda,
+  ref,
+}: {
+  valor: string
+  muda: (v: string) => void
+  ref?: React.Ref<HTMLInputElement>
+}) {
+  return (
+    <input
+      ref={ref}
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      value={valor}
+      onChange={(e) => muda(e.target.value.replace(/\D/g, '').slice(0, 6))}
+      placeholder="Código do app"
+      aria-label="Código do app autenticador"
+      className="campo-codigo"
+    />
+  )
+}
+
+function Senha({ aoTrocar }: { aoTrocar: () => void }) {
+  const doisFatores = useEstado((e) => Boolean(e.conta?.pessoa?.doisFatores))
   const [aberta, setAberta] = useState(false)
   const [atual, setAtual] = useState('')
   const [nova, setNova] = useState('')
+  const [codigo, setCodigo] = useState('')
+  const [tokens, setTokens] = useState(0)
+  const [apagarTokens, setApagarTokens] = useState(false)
+  const [enviando, setEnviando] = useState(false)
   const [msg, setMsg] = useState<{ papel: string; texto: string } | null>(null)
+  const refCodigo = useRef<HTMLInputElement>(null)
+  // quantos tokens pessoais seguem valendo, para avisar antes de trocar
+  useEffect(() => {
+    if (!aberta) return
+    api
+      .sessoes()
+      .then((l) => setTokens(l.filter((s) => s.tipo === 'token').length))
+      .catch(() => setTokens(0))
+  }, [aberta])
+  const fecha = () => {
+    setAberta(false)
+    setAtual('')
+    setNova('')
+    setCodigo('')
+    setApagarTokens(false)
+  }
+  const pronto = atual && nova.length >= 8 && (!doisFatores || codigo.length === 6)
   return (
     <section className="grupo-ajustes">
       <h3>Segurança</h3>
       <div className="lista-ajustes">
         <Linha titulo="Senha" texto="Trocar a senha fecha as suas outras sessões no navegador.">
           {!aberta && (
-            <Botao pequeno tipo="secundario" onClick={() => setAberta(true)}>
+            <Botao
+              pequeno
+              tipo="secundario"
+              onClick={() => {
+                setMsg(null)
+                setAberta(true)
+              }}
+            >
               Trocar
             </Botao>
           )}
@@ -193,14 +248,24 @@ function Senha() {
             onSubmit={async (e) => {
               e.preventDefault()
               setMsg(null)
+              setEnviando(true)
               try {
-                await api.mudaSenha(atual, nova)
-                setMsg({ papel: 'pronto', texto: 'Senha trocada.' })
-                setAtual('')
-                setNova('')
-                setAberta(false)
+                const r = await api.mudaSenha(atual, nova, {
+                  ...(doisFatores ? { codigo } : {}),
+                  ...(apagarTokens ? { apagarTokens: true } : {}),
+                })
+                setMsg({ papel: 'pronto', texto: senhaTrocada(r) })
+                fecha()
+                aoTrocar()
               } catch (x) {
-                setMsg({ papel: 'erro', texto: (x as Error).message })
+                setMsg({ papel: 'erro', texto: mensagemDeErro(x) })
+                // código errado ou repetido: limpa e volta para o campo do código
+                if (pedeCodigo(x)) {
+                  setCodigo('')
+                  refCodigo.current?.focus()
+                }
+              } finally {
+                setEnviando(false)
               }
             }}
           >
@@ -221,16 +286,28 @@ function Senha() {
               aria-label="Nova senha"
               minLength={8}
             />
-            <Botao pequeno tipo="principal" type="submit" disabled={!atual || nova.length < 8}>
+            {doisFatores && <CampoCodigo ref={refCodigo} valor={codigo} muda={setCodigo} />}
+            {tokens > 0 && (
+              <span className="linha aviso-tokens">
+                <span className="item-sub">{avisoTokens(tokens)}</span>
+                <Interruptor rotulo={rotuloApagar(tokens)} ligado={apagarTokens} muda={setApagarTokens} />
+                <span className="pequeno">{rotuloApagar(tokens)}</span>
+              </span>
+            )}
+            <Botao pequeno tipo="principal" type="submit" disabled={!pronto || enviando}>
               Salvar
             </Botao>
-            <Botao pequeno tipo="fantasma" onClick={() => setAberta(false)}>
+            <Botao pequeno tipo="fantasma" onClick={fecha}>
               Cancelar
             </Botao>
           </form>
         )}
       </div>
-      {msg && <p className={`papel-texto-${msg.papel} pequeno`}>{msg.texto}</p>}
+      {msg && (
+        <p className={`papel-texto-${msg.papel} pequeno`} role={msg.papel === 'erro' ? 'alert' : 'status'}>
+          {msg.texto}
+        </p>
+      )}
     </section>
   )
 }
@@ -241,9 +318,18 @@ function DoisFatores() {
   const [codigo, setCodigo] = useState('')
   const [senha, setSenha] = useState('')
   const [desligando, setDesligando] = useState(false)
+  const [codigoOff, setCodigoOff] = useState('')
+  const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState('')
+  const refCodigo = useRef<HTMLInputElement>(null)
   if (!pessoa) return null
   const ligado = Boolean(pessoa.doisFatores)
+  const fechaDesligar = () => {
+    setDesligando(false)
+    setSenha('')
+    setCodigoOff('')
+    setErro('')
+  }
   return (
     <section className="grupo-ajustes">
       <div className="lista-ajustes">
@@ -286,7 +372,7 @@ function DoisFatores() {
                 setNovo(null)
                 setCodigo('')
               } catch (x) {
-                setErro((x as Error).message)
+                setErro(mensagemDeErro(x))
               }
             }}
           >
@@ -325,32 +411,50 @@ function DoisFatores() {
             onSubmit={async (e) => {
               e.preventDefault()
               setErro('')
+              setEnviando(true)
               try {
-                atualizaPessoa(await api.desligaDoisFatores(senha))
-                setDesligando(false)
-                setSenha('')
+                atualizaPessoa(await api.desligaDoisFatores(senha, codigoOff))
+                fechaDesligar()
               } catch (x) {
-                setErro((x as Error).message)
+                setErro(mensagemDeErro(x))
+                // código errado ou repetido: limpa e volta para o campo do código
+                if (pedeCodigo(x)) {
+                  setCodigoOff('')
+                  refCodigo.current?.focus()
+                }
+              } finally {
+                setEnviando(false)
               }
             }}
           >
             <input
               type="password"
+              autoComplete="current-password"
               value={senha}
               onChange={(e) => setSenha(e.target.value)}
               placeholder="Sua senha, para confirmar"
               aria-label="Sua senha"
             />
-            <Botao pequeno tipo="perigo" type="submit" disabled={!senha}>
+            <CampoCodigo ref={refCodigo} valor={codigoOff} muda={setCodigoOff} />
+            <Botao
+              pequeno
+              tipo="perigo"
+              type="submit"
+              disabled={!senha || codigoOff.length !== 6 || enviando}
+            >
               Desligar
             </Botao>
-            <Botao pequeno tipo="fantasma" onClick={() => setDesligando(false)}>
+            <Botao pequeno tipo="fantasma" onClick={fechaDesligar}>
               Cancelar
             </Botao>
           </form>
         )}
       </div>
-      {erro && <p className="erro-texto pequeno">{erro}</p>}
+      {erro && (
+        <p className="erro-texto pequeno" role="alert">
+          {erro}
+        </p>
+      )}
     </section>
   )
 }
