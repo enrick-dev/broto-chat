@@ -14,8 +14,9 @@ const db = new Banco(join(c.DATA_DIR, 'broto.db'))
 const cifra = await criaCifra(segredoMestre(c.DATA_DIR, c.BROTO_SECRET))
 const erros = new RegistroErros()
 const { app, motor, apps, maquinas, religaMaquinas } = criaApp({ config: c, db, cifra, erros })
-// erro que escapou de tudo: vai para o log; promessa rejeitada entra no relatório local (#537)
-// e o servidor segue; exceção síncrona derruba como antes (o estado pode estar quebrado)
+// erro que escapou de tudo vai para o log. Promessa rejeitada não derruba o servidor e fica
+// no registro sem workspace, fora do relatório de qualquer dono (#537). Exceção síncrona
+// derruba como antes, porque o estado pode estar quebrado.
 process.on('uncaughtException', (e) => {
   console.error('erro não tratado, encerrando:', descreveErro(e))
   process.exit(1)

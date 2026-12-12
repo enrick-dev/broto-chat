@@ -41,11 +41,12 @@ Os contadores ficam na memória e zeram quando o servidor reinicia.
 
 ## Relatório de erros
 
-O servidor guarda na memória os últimos 100 erros, com os repetidos somados (`vezes`). Nada sai sozinho: o relatório só existe quando o dono baixa.
+O servidor guarda na memória os erros recentes, separados por workspace: até 100 por workspace, com os repetidos somados (`vezes`). Cada dono só vê os erros do próprio workspace. Nada sai sozinho: o relatório só existe quando o dono baixa.
 
-- Erro 5xx de uma rota entra como `origem: "servidor"`, com o método e a rota (o padrão, sem token).
-- Promessa rejeitada sem tratamento entra como `servidor` em `promessa` e o servidor segue. Exceção síncrona fora de tudo vai para o log e encerra o processo, como antes.
-- O app web conta um erro seu em `POST /api/erros` (precisa de sessão), com `tipo`, `mensagem`, `pilha` e `onde` (a tela). Entra como `origem: "web"`.
+- Erro 5xx de uma rota de workspace (`/api/w/<workspace>/…`) entra como `origem: "servidor"`, com o método e a rota (o padrão, sem token). Erro 5xx fora de um workspace vai só para o log.
+- O app web conta um erro seu em `POST /api/w/<workspace>/erros` (precisa de sessão e de ser do workspace), com `tipo`, `mensagem`, `pilha` e `onde` (a tela). Entra como `origem: "web"`. Cada conta manda no máximo 30 por minuto; passou disso, recebe 429.
+- Promessa rejeitada sem tratamento vai para o log e o servidor segue. Ela não pertence a nenhum workspace, então não entra no relatório de ninguém.
+- Exceção síncrona fora de tudo vai para o log e derruba o servidor, como antes, porque o estado pode ter ficado quebrado. Quem cuida do serviço (systemd, Docker) sobe de novo.
 
 Antes de guardar, cada texto passa pela mesma limpeza do log e também troca e-mails por `[e-mail]`, o nome de usuário de caminhos (`/Users/…`, `/home/…`, `C:\Users\…`) por `[pessoa]` e o que estiver entre aspas por `[texto]` (fica só o que parece nome de código, como `'nome'`), para não levar conteúdo de mensagem.
 
@@ -55,4 +56,4 @@ Para baixar, o dono do workspace abre:
 curl -b "<cookie da sessão>" -o relatorio.json http://localhost:3000/api/w/<workspace>/erros/relatorio
 ```
 
-O arquivo traz versão, sistema (`so`, `arquitetura`) e os erros, do mais recente ao mais antigo. A pessoa decide se manda para alguém. Os erros zeram quando o servidor reinicia.
+O arquivo traz versão, sistema (`so`, `arquitetura`) e os erros do workspace, do mais recente ao mais antigo. A pessoa decide se manda para alguém. Os erros zeram quando o servidor reinicia.

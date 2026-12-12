@@ -181,13 +181,20 @@ export function semDadosPessoais(texto: string, max = 4000): string {
   return limpo.length > max ? `${limpo.slice(0, max)}…` : limpo
 }
 
-/** Erros recentes deste processo, na memória, repetidos somados. Nada sai daqui sozinho. */
+/**
+ * Erros recentes deste processo, na memória, separados por workspace (#537): cada dono só vê os
+ * do seu. Repetidos somados; nada sai daqui sozinho. Erro sem workspace (promessa rejeitada)
+ * não entra no relatório de ninguém.
+ */
 export class RegistroErros {
-  private itens = new Map<string, RegistroErro>()
+  private porWs = new Map<string, Map<string, RegistroErro>>()
 
-  constructor(private readonly maximo = 100) {}
+  constructor(
+    private readonly maximo = 100,
+    private readonly maxWorkspaces = 500,
+  ) {}
 
-  registra(origem: OrigemErro, erro: unknown, onde?: string): RegistroErro {
+  registra(origem: OrigemErro, erro: unknown, onde?: string, workspace?: string): RegistroErro {
     const e =
       erro instanceof Error
         ? { tipo: erro.name, mensagem: erro.message, pilha: erro.stack }
@@ -198,13 +205,24 @@ export class RegistroErros {
     const mensagem = semDadosPessoais(String(e.mensagem ?? ''), 500)
     const pilha = typeof e.pilha === 'string' ? semDadosPessoais(e.pilha) : undefined
     const local = onde ? semDadosPessoais(onde, 200) : undefined
+    const balde = workspace ?? ''
+    let itens = this.porWs.get(balde)
+    if (itens) this.porWs.delete(balde)
+    else itens = new Map()
+    // o workspace mais recente vai para o fim; o que ficou parado mais tempo sai primeiro
+    this.porWs.set(balde, itens)
+    while (this.porWs.size > this.maxWorkspaces) {
+      const velho = this.porWs.keys().next().value
+      if (velho === undefined) break
+      this.porWs.delete(velho)
+    }
     const chave = `${origem}\t${tipo}\t${mensagem}\t${local ?? ''}`
     const agora = new Date().toISOString()
-    const antes = this.itens.get(chave)
+    const antes = itens.get(chave)
     if (antes) {
-      this.itens.delete(chave)
+      itens.delete(chave)
       const novo = { ...antes, ts: agora, vezes: antes.vezes + 1 }
-      this.itens.set(chave, novo)
+      itens.set(chave, novo)
       return novo
     }
     const novo: RegistroErro = {
@@ -217,28 +235,29 @@ export class RegistroErros {
       ...(local ? { onde: local } : {}),
       vezes: 1,
     }
-    this.itens.set(chave, novo)
-    // o mais antigo sai quando passa do máximo
-    while (this.itens.size > this.maximo) {
-      const primeiro = this.itens.keys().next().value
+    itens.set(chave, novo)
+    // o mais antigo sai quando passa do máximo (por workspace: um não empurra o outro)
+    while (itens.size > this.maximo) {
+      const primeiro = itens.keys().next().value
       if (primeiro === undefined) break
-      this.itens.delete(primeiro)
+      itens.delete(primeiro)
     }
     return novo
   }
 
-  lista(): RegistroErro[] {
-    return [...this.itens.values()].reverse()
+  /** Erros de um workspace (sem workspace: os do próprio servidor), do mais recente ao mais antigo. */
+  lista(workspace?: string): RegistroErro[] {
+    return [...(this.porWs.get(workspace ?? '')?.values() ?? [])].reverse()
   }
 
-  /** O relatório que a pessoa baixa: versão, sistema e os erros, do mais recente ao mais antigo. */
-  relatorio(versao: string) {
+  /** O relatório que o dono baixa: versão, sistema e só os erros do workspace dele. */
+  relatorio(versao: string, workspace: string) {
     return {
       app: 'broto.chat',
       versao,
       geradoEm: new Date().toISOString(),
       sistema: { so: process.platform, arquitetura: process.arch },
-      erros: this.lista(),
+      erros: this.lista(workspace),
     }
   }
 }
