@@ -123,4 +123,69 @@ describe('trocar o endereço de uma conexão (#678)', () => {
     expect(banco.segredo(ws, `conexao:${id}:token`)).not.toBeNull()
     expect(banco.conexao(id)?.url).toBe(a.url)
   }, 20_000)
+
+  test('a auditoria não guarda segredo do endereço', async () => {
+    const id = await criaComToken()
+    const url = 'https://ana:senha-da-url@127.0.0.1:1/mcp?api_key=chave-da-url&modo=x'
+    const r = await pede('PATCH', `/api/w/${ws}/conexoes/${id}`, { url })
+    expect(r.status).toBe(200)
+    expect(banco.conexao(id)?.url).toBe(url)
+    const m = banco.mudancas(ws, { alvoId: id, alvoTipo: 'conexao' })[0]
+    const texto = JSON.stringify(m)
+    expect(texto).not.toContain('senha-da-url')
+    expect(texto).not.toContain('chave-da-url')
+    expect(m?.depois.url).toBe('https://127.0.0.1:1/mcp?api_key=[oculto]&modo=[oculto]')
+  }, 20_000)
+})
+
+describe('conexão de comando local (stdio)', () => {
+  const criaStdio = async () => {
+    const r = await pede('POST', `/api/w/${ws}/conexoes`, {
+      app: 'mcp',
+      nome: 'Local',
+      transporte: 'stdio',
+      url: '/caminho/que/nao/existe/broto-mcp',
+      args: ['--porta', '1'],
+      autenticacao: 'token',
+      token: 'segredo-local',
+    })
+    expect(r.status).toBe(201)
+    return r.dados.conexao.id as string
+  }
+
+  test('outros args: o token some e a conexão pede para entrar', async () => {
+    const id = await criaStdio()
+    const args = [
+      '--token',
+      'tok-no-arg',
+      '--api-key=chave-no-arg',
+      'GITHUB_TOKEN=ghtok-no-arg',
+      '--porta',
+      '2',
+    ]
+    const r = await pede('PATCH', `/api/w/${ws}/conexoes/${id}`, { args })
+    expect(r.status).toBe(200)
+    expect(r.dados.estado).toBe('precisa-entrar')
+    expect(banco.segredo(ws, `conexao:${id}:token`)).toBeNull()
+    expect(banco.conexao(id)?.args).toEqual(args)
+
+    const m = banco.mudancas(ws, { alvoId: id, alvoTipo: 'conexao' })[0]
+    const texto = JSON.stringify(m)
+    for (const s of ['tok-no-arg', 'chave-no-arg', 'ghtok-no-arg']) expect(texto).not.toContain(s)
+    expect(m?.depois.args).toEqual([
+      '--token',
+      '[oculto]',
+      '--api-key=[oculto]',
+      'GITHUB_TOKEN=[oculto]',
+      '--porta',
+      '2',
+    ])
+    expect(m?.depois.credenciais).toBe('apagadas')
+  }, 20_000)
+
+  test('mesmo comando e mesmos args: o token fica', async () => {
+    const id = await criaStdio()
+    await pede('PATCH', `/api/w/${ws}/conexoes/${id}`, { args: ['--porta', '1'], nome: 'Local 2' })
+    expect(banco.segredo(ws, `conexao:${id}:token`)).not.toBeNull()
+  }, 20_000)
 })

@@ -30,6 +30,53 @@ export function redige(texto: string): string {
   return saida
 }
 
+/**
+ * Endereço para a auditoria: sem usuário e senha, e com o valor de cada parâmetro trocado por
+ * [oculto] (o nome fica). Endereço que não é URL passa por redige.
+ */
+export function urlSemSegredo(url: string): string {
+  try {
+    const u = new URL(url)
+    u.username = ''
+    u.password = ''
+    const base = redige(`${u.origin}${u.pathname}`)
+    const nomes = [...u.searchParams.keys()]
+    if (!nomes.length) return base
+    // os nomes passam por redige um a um; o valor nunca entra
+    return `${base}?${nomes.map((n) => `${redige(encodeURIComponent(n))}=${OCULTO}`).join('&')}`
+  } catch {
+    return redige(url)
+  }
+}
+
+const OPCAO_SENSIVEL =
+  /^--?(?:token|api[_-]?key|apikey|senha|password|passwd|secret|segredo|auth|authorization)$/i
+const OPCAO_SENSIVEL_COM_VALOR =
+  /^(--?(?:token|api[_-]?key|apikey|senha|password|passwd|secret|segredo|auth|authorization)=).+$/i
+const CHAVE_SENSIVEL =
+  /^([A-Za-z0-9_.-]*(?:token|key|secret|segredo|senha|password|passwd|auth)[A-Za-z0-9_.-]*=).+$/i
+
+/** Argumentos de comando para a auditoria: o valor depois de opção sensível vira [oculto]. */
+export function argsSemSegredo(args: readonly string[]): string[] {
+  const saida: string[] = []
+  let proximoOculto = false
+  for (const arg of args) {
+    if (proximoOculto) {
+      saida.push(OCULTO)
+      proximoOculto = false
+      continue
+    }
+    if (OPCAO_SENSIVEL.test(arg)) {
+      saida.push(arg)
+      proximoOculto = true
+      continue
+    }
+    const opcao = OPCAO_SENSIVEL_COM_VALOR.exec(arg) ?? CHAVE_SENSIVEL.exec(arg)
+    saida.push(opcao ? `${opcao[1]}${OCULTO}` : redige(arg))
+  }
+  return saida
+}
+
 /** Texto seguro de um erro qualquer: mensagem e pilha, já sem segredo. */
 export function descreveErro(erro: unknown): string {
   if (erro instanceof Error) return redige(erro.stack ?? `${erro.name}: ${erro.message}`)

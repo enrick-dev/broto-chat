@@ -33,6 +33,7 @@ import {
   type Aprovacao,
   type Aviso,
   agentesVisiveis,
+  argsSemSegredo,
   CATALOGO_APPS,
   type CargoTime,
   type CategoriaAcao,
@@ -89,6 +90,7 @@ import {
   somaUsoPorPessoa,
   TIPOS_DE_PASSO,
   TODAS_PERMISSOES,
+  urlSemSegredo,
   VERSAO_PRECOS,
   type Workspace,
 } from '@broto/tipos'
@@ -4376,7 +4378,9 @@ export function criaApp(d: Dependencias) {
     }
     await guardaCredenciais(conexao, b)
     await apps.fecha(conexao.id)
-    const semCredencial = destinoNovo && conexao.autenticacao !== 'nenhuma' && !b.token
+    // em oauth, um token colado não substitui a entrada: a conexão pede para entrar de novo
+    const semCredencial =
+      destinoNovo && conexao.autenticacao !== 'nenhuma' && !(b.token && conexao.autenticacao === 'token')
     let nova = db.atualizaConexao(conexao.id, {
       ...(b.nome ? { nome: b.nome } : {}),
       ...(b.url ? { url: b.url } : {}),
@@ -4402,8 +4406,8 @@ export function criaApp(d: Dependencias) {
     const muda = {
       ...(b.nome && b.nome !== conexao.nome ? { nome: b.nome } : {}),
       ...(b.ligada !== undefined ? { ligada: b.ligada } : {}),
-      ...(mudouUrl ? { url: b.url } : {}),
-      ...(mudouArgs ? { args: b.args } : {}),
+      ...(mudouUrl && b.url ? { url: urlSemSegredo(b.url) } : {}),
+      ...(mudouArgs && b.args ? { args: argsSemSegredo(b.args) } : {}),
       ...(destinoNovo ? { credenciais: b.token ? 'trocadas' : 'apagadas' } : {}),
     }
     if (Object.keys(muda).length)
@@ -4415,8 +4419,8 @@ export function criaApp(d: Dependencias) {
         antes: {
           ...('nome' in muda ? { nome: conexao.nome } : {}),
           ...('ligada' in muda ? { ligada: conexao.estado !== 'desligada' } : {}),
-          ...(mudouUrl ? { url: conexao.url } : {}),
-          ...(mudouArgs ? { args: conexao.args } : {}),
+          ...(mudouUrl ? { url: urlSemSegredo(conexao.url) } : {}),
+          ...(mudouArgs ? { args: argsSemSegredo(conexao.args) } : {}),
         },
         depois: muda,
       })
