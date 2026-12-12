@@ -1,7 +1,7 @@
 {
   "name": "broto.chat",
   "short_name": "broto",
-  "description": "Seu time de agentes, no seu computador e no celular.",
+  "description": "Seu time de agentes, no seu computador.",
   "lang": "pt-BR",
   "id": "/",
   "start_url": "/",

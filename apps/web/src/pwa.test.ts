@@ -9,6 +9,7 @@ describe('PWA (#475)', () => {
   test('manifesto instalável', () => {
     expect(m.display).toBe('standalone')
     expect(m.start_url).toBe('/')
+    expect(m.description).not.toMatch(/celular|iphone|android/i)
     const tamanhos = m.icons.map((i: { sizes: string }) => i.sizes)
     expect(tamanhos).toContain('192x192')
     expect(tamanhos).toContain('512x512')
@@ -20,7 +21,7 @@ describe('PWA (#475)', () => {
     const h = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
     expect(h).toContain(`name="theme-color" content="${escuro.fundo}"`)
   })
-  test('index liga manifesto e ícone do iPhone', () => {
+  test('index liga manifesto e ícone da Apple', () => {
     const h = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
     expect(h).toContain('rel="manifest"')
     expect(h).toContain('rel="apple-touch-icon"')
