@@ -84,6 +84,7 @@ import {
   SISTEMA_AVALIADOR,
   SISTEMA_CURADORIA,
 } from './curadoria'
+import { aplicaReducoes } from './escopo'
 import {
   acaoDe,
   type Contexto,
@@ -105,7 +106,6 @@ import {
   type Turno,
 } from './historico'
 import type { Embeddings } from './indiceMemoria'
-import { aplicaReducoes } from './escopo'
 import { comLimite } from './limite'
 import {
   DOBRA_A_PARTIR,
@@ -1135,9 +1135,7 @@ export class Motor {
         }
     if (!acessoDaVez.maquinaId) delete ctx.maquina
     const kit = [
-      ...disponiveis(acessoDaVez.acessos).filter(
-        (f) => acessoDaVez.maquinaId || !DA_MAQUINA.has(f.nome),
-      ),
+      ...disponiveis(acessoDaVez.acessos).filter((f) => acessoDaVez.maquinaId || !DA_MAQUINA.has(f.nome)),
       ...(this.o.apps?.ferramentasPara(acessoDaVez) ?? []),
     ]
     // ferramentas demais: as dos conectores ficam adiadas e o modelo as acha pela busca (ADR 0041).
