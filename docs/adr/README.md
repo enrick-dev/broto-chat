@@ -50,3 +50,4 @@ Uma decisão por arquivo, numerada, nunca apagada: quando muda, entra um ADR nov
 | [0043](0043-assinatura-developer-id-e-notarizacao-do-mac.md) | App de Mac: Developer ID, notarização e conferência da assinatura na atualização (proposto, espera a conta da Apple) |
 | [0044](0044-conexoes-por-comando-so-neste-computador.md) | Conexões por comando local (stdio) só quando o servidor é deste computador, ou com `CONEXOES_STDIO` |
 | [0046](0046-sso-conta-ligada-e-dominio-provado.md) | SSO só entra em conta ligada a ele e em domínio provado por DNS (proposto) |
+| [0047](0047-confianca-em-ferramentas-de-apps-mcp.md) | Confiança em ferramentas de apps MCP: anotações não decidem e a definição fica presa por impressão (proposto) |

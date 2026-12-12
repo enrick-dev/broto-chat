@@ -609,6 +609,10 @@ body {
 .lista-item-previa.vivo {
   color: var(--ao-vivo);
 }
+.lista-item-rascunho {
+  color: var(--texto);
+  font-weight: 600;
+}
 .lista-item.nao-lida .lista-item-previa {
   color: var(--texto);
 }
@@ -1563,6 +1567,24 @@ body {
 .campo-pilula textarea::placeholder {
   color: var(--texto-fraco);
 }
+/* linha de baixo do campo (#683): 12px, alinhada com o texto, logo depois do botão + */
+.rascunho-linha {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0 0;
+  /* borda 1 + respiro 8 + botão + 34 + vão 8 + respiro do texto 2 */
+  padding-left: 53px;
+  color: var(--texto-suave);
+  font-size: 12px;
+}
+.rascunho-linha.falhou {
+  color: var(--erro);
+}
+.rascunho-linha .link-botao {
+  font-size: 12px;
+}
 .campo-mais,
 .campo-enviar {
   flex: none;
@@ -1993,7 +2015,9 @@ button.painel-linha {
   background: var(--superficie);
   font-size: 13px;
   font-weight: 500;
-  transition: border-color 0.12s;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
 }
 /* a linha inteira é o campo (a escolha dentro é fantasma): hover e foco seguem os campos */
 .linha-modelo:hover {
@@ -2001,6 +2025,7 @@ button.painel-linha {
 }
 .linha-modelo:focus-within {
   border-color: var(--texto-suave);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--texto) 8%, transparent);
 }
 .linha-modelo select {
   width: auto;
@@ -5711,6 +5736,62 @@ html[data-app="mac"] .app-topo :is(button, a, input, nav, [role="button"], .topo
   flex-wrap: wrap;
   border-top: 1px solid var(--linha);
   padding-top: 12px;
+}
+
+/* passo da busca de ferramentas: o que liberou, em etiquetas (#647) */
+.traco-busca {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.traco-lista li:has(> .traco-busca) > svg {
+  align-self: flex-start;
+  margin-top: 3px;
+}
+.traco-etiquetas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.traco-lista .traco-etiquetas li {
+  display: inline-flex;
+}
+.traco-etiqueta {
+  align-items: baseline;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 1px 6px;
+  border-radius: var(--raio-chip);
+  background: var(--elevada);
+  color: var(--texto-suave);
+}
+.traco-etiqueta code {
+  font-family: var(--fonte-codigo);
+  font-size: 11px;
+}
+.traco-etiqueta span {
+  color: var(--texto-fraco);
+  font-weight: 500;
+}
+.traco-mais {
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 0 6px;
+  border-radius: var(--raio-chip);
+  border: 1px dashed var(--linha-campo);
+  background: none;
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+.traco-mais:hover {
+  color: var(--texto);
+  border-color: var(--texto-fraco);
 }
 
 /* braço direito: propostas, desfazer e histórico de mudanças */

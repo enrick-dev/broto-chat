@@ -7,26 +7,21 @@ import {
   podeNoCanal,
 } from '@broto/tipos'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, ErroApi } from '../api'
 import { vai } from '../rota'
 import { muda, ouveAvisos, pega, useEstado } from '../store'
 import { Broto, reage } from '../ui/Broto'
-import {
-  AguardandoRespostas,
-  Bolha,
-  CampoMensagem,
-  PrecisaDeVoce,
-  precisaSeparador,
-  Separador,
-} from '../ui/Chat'
+import { AguardandoRespostas, Bolha, PrecisaDeVoce, precisaSeparador, Separador } from '../ui/Chat'
 import { Icone } from '../ui/Icone'
 import { nomeDoAutor } from '../ui/pecas'
 import { sugestoesPara } from '../ui/sugestoes'
+import { CampoRascunho } from './CampoRascunho'
 import { CartaoComPonteiro } from './CartaoComPonteiro'
 import { meuContexto } from './equipe/comum'
 import { anuncio, decideRolagem, marcou, minha, primeiraNova, resumoChegadas, rotuloBotao } from './lugar'
 import { PainelAgente, PainelCanal } from './PainelAgente'
 import { ResumoDeVolta } from './ResumoDeVolta'
+import { rascunhos } from './rascunhoNoAparelho'
 
 /** Duas mensagens seguidas do mesmo autor, em menos de dois minutos e sem cartões, se juntam. */
 const junta = (m: Msg, ant: Msg | undefined) =>
@@ -73,7 +68,16 @@ export function Conversa({
   const [chegaram, setChegaram] = useState<Msg[]>([])
   const [longe, setLonge] = useState(false)
   const [lendoResposta, setLendoResposta] = useState(false)
+  // a única região de status da conversa (#671): o leitor de tela lê só o que vai aqui
   const [anunciado, setAnunciado] = useState('')
+  const relogioAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // avisos pontuais (ex.: "Rascunho recuperado"): limpa antes para o mesmo texto ser lido de novo
+  const avisa = (t: string) => {
+    clearTimeout(relogioAviso.current)
+    setAnunciado('')
+    relogioAviso.current = setTimeout(() => setAnunciado(t), 50)
+  }
+  useEffect(() => () => clearTimeout(relogioAviso.current), [])
   const abriu = useRef(false)
   // a resposta longa que já abriu no começo: não abre de novo a cada edição, reação ou aprovação
   const abertaNoInicio = useRef<string | null>(null)
@@ -122,7 +126,12 @@ export function Conversa({
         setNovasDesde(primeiraNova(ms, naoLidas, euAgora))
         setAprovacoes(aps)
       })
-      .catch((e) => setErro(e.message))
+      .catch((e) => {
+        // conversa apagada ou sem acesso: o rascunho dela some deste aparelho
+        const semAcesso = e instanceof ErroApi && (e.status === 403 || e.status === 404)
+        if (semAcesso) rascunhos.apagaDaConversa(ws, id)
+        setErro(e.message)
+      })
     api.lida(ws, id).catch(() => {})
     muda((e) =>
       e.painel
@@ -539,7 +548,9 @@ export function Conversa({
               Peça a quem cuida {canal ? 'do canal' : 'dele'}.
             </p>
           ) : (
-            <CampoMensagem
+            <CampoRascunho
+              chave={{ pessoa: eu, ws, conversa: id, thread: null }}
+              anuncia={avisa}
               para={nomeConversa}
               agente={agente}
               onDigitando={setDigitando}
@@ -570,6 +581,7 @@ export function Conversa({
         <Thread
           conversaId={id}
           threadId={thread}
+          anuncia={avisa}
           aprovacoes={aprovacoes}
           canal={variasVozes}
           fecha={() => vai(`/w/${ws}/c/${id}`)}
@@ -588,17 +600,20 @@ export function Conversa({
 function Thread({
   conversaId,
   threadId,
+  anuncia,
   aprovacoes,
   canal,
   fecha,
 }: {
   conversaId: string
   threadId: string
+  anuncia: (t: string) => void
   aprovacoes: Aprovacao[]
   canal: boolean
   fecha: () => void
 }) {
   const ws = useEstado((e) => e.ws) as string
+  const eu = useEstado((e) => e.conta?.pessoa?.id) ?? ''
   const comoFiz = useEstado((e) => e.painel?.workspace.ajustes.comoFizAberto ?? false)
   const [ms, setMs] = useState<Msg[]>([])
   useEffect(() => {
@@ -631,7 +646,9 @@ function Thread({
         ))}
       </div>
       <div className="conversa-rodape">
-        <CampoMensagem
+        <CampoRascunho
+          chave={{ pessoa: eu, ws, conversa: conversaId, thread: threadId }}
+          anuncia={anuncia}
           para="a thread"
           placeholder="Responder na thread"
           envia={async (t) => {
