@@ -222,6 +222,9 @@ export class Motor {
   private relogio: ReturnType<typeof setInterval> | null = null
   private readonly resumindo = new Set<string>()
   private batimento: ReturnType<typeof setInterval> | null = null
+  /** timers soltos (voltar a "parado", juntar mensagens): encerra() cancela todos */
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>()
+  private encerrado = false
   /** identifica este processo no lease: outro servidor não pega o que está rodando aqui */
   readonly workerId: string
   private readonly leaseMs: number
@@ -265,7 +268,14 @@ export class Motor {
   /** Põe na fila e acorda o processador. */
   enfileira(e?: Execucao) {
     if (e) this.avisa(e.workspaceId, { tipo: 'execucao', execucao: e })
-    queueMicrotask(() => this.processa())
+    queueMicrotask(() => {
+      if (this.encerrado) return
+      try {
+        this.processa()
+      } catch (e) {
+        console.error('[motor] falha ao processar a fila:', e instanceof Error ? e.message : e)
+      }
+    })
   }
 
   /**
@@ -277,7 +287,7 @@ export class Motor {
     const espera = d.tipo === 'mensagem' ? this.juntaMs : 0
     const r = this.db.criaEvento({ ...d, prontoEm: d.prontoEm ?? agora() + espera })
     if (r.novo) {
-      if (espera) setTimeout(() => this.enfileira(), espera + 5).unref?.()
+      if (espera) this.depois(espera + 5, () => this.enfileira())
       else this.enfileira()
     }
     return r
@@ -535,10 +545,10 @@ export class Motor {
     const a = this.db.defineEstado(agenteId, estado, atividade)
     if (a) this.avisa(ws, { tipo: 'agente', agente: a })
     if (estado === 'respondeu' || estado === 'falhou') {
-      setTimeout(() => {
+      this.depois(8000, () => {
         const atual = this.db.agente(agenteId)
         if (atual?.estado === estado) this.estado(ws, agenteId, 'parado')
-      }, 8000).unref?.()
+      })
     }
   }
 
@@ -2121,7 +2131,29 @@ export class Motor {
     return ap
   }
 
+  /**
+   * Roda fn depois de ms, sem segurar o processo. Depois de encerra() não roda mais, e um erro
+   * (banco já fechado, por exemplo) fica registrado em vez de derrubar o processo.
+   */
+  private depois(ms: number, fn: () => void) {
+    if (this.encerrado) return
+    const t = setTimeout(() => {
+      this.timers.delete(t)
+      if (this.encerrado) return
+      try {
+        fn()
+      } catch (e) {
+        console.error('[motor] tarefa atrasada falhou:', e instanceof Error ? e.message : e)
+      }
+    }, ms)
+    t.unref?.()
+    this.timers.add(t)
+  }
+
   encerra() {
+    this.encerrado = true
+    for (const t of this.timers) clearTimeout(t)
+    this.timers.clear()
     if (this.relogio) clearInterval(this.relogio)
     if (this.batimento) clearInterval(this.batimento)
     for (const c of this.emCurso.values()) c.abort()
