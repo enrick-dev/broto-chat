@@ -17,7 +17,7 @@ import { confereAssinatura } from './assinaturaApp'
 import { registra } from './computador'
 import { config, salva } from './config'
 import { confereSoma } from './verifica'
-import { aceitaDeNovo, recusa, recusasValendo, valeInstalar } from './versoes'
+import { aceitaDeNovo, desfeitaDepoisDeTentar, recusa, recusasValendo, valeInstalar } from './versoes'
 
 export const REPO = 'enrick-dev/broto-chat'
 const plataforma = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux'
@@ -37,7 +37,7 @@ export function tentaDeNovo(versao: string) {
     atualizacao: {
       ...a,
       recusadas: aceitaDeNovo(a.recusadas, versao),
-      desfeita: a.desfeita?.para === versao.replace(/^v/, '') ? null : a.desfeita,
+      desfeita: desfeitaDepoisDeTentar(a.desfeita, versao),
     },
   })
   registra({ tipo: 'atualizacao', texto: `A versão ${versao} pode ser instalada de novo` })

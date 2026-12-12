@@ -43,3 +43,8 @@ export function aceitaDeNovo(recusadas: readonly string[], versao: string) {
 export function recusasValendo(recusadas: readonly string[], atual: string) {
   return recusadas.map(limpa).filter((x) => maisNova(x, atual))
 }
+
+/** O aviso de volta depois de tentar `versao` de novo: some se ela era a versão que falhou (`de`). */
+export function desfeitaDepoisDeTentar<T extends { de: string }>(desfeita: T | null, versao: string) {
+  return desfeita && limpa(desfeita.de) === limpa(versao) ? null : desfeita
+}

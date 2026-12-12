@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { aceitaDeNovo, maisNova, recusa, recusasValendo, valeInstalar } from './versoes'
+import {
+  aceitaDeNovo,
+  desfeitaDepoisDeTentar,
+  maisNova,
+  recusa,
+  recusasValendo,
+  valeInstalar,
+} from './versoes'
 
 describe('maisNova', () => {
   test('compara major, minor e patch', () => {
@@ -39,5 +46,18 @@ describe('versão recusada depois de voltar (#686)', () => {
   })
   test('recusas antigas somem quando o app já passou delas', () => {
     expect(recusasValendo(['0.3.0', '0.5.0'], '0.4.0')).toEqual(['0.5.0'])
+  })
+})
+
+describe('aviso de volta ao tentar de novo (#686)', () => {
+  const desfeita = { de: '0.3.0', para: '0.2.5', em: 1, avisada: true }
+
+  test('some quando a versão tentada de novo é a que falhou', () => {
+    expect(desfeitaDepoisDeTentar(desfeita, 'v0.3.0')).toBeNull()
+  })
+
+  test('fica quando a versão tentada é outra (inclusive a de volta)', () => {
+    expect(desfeitaDepoisDeTentar(desfeita, '0.2.5')).toBe(desfeita)
+    expect(desfeitaDepoisDeTentar(null, '0.3.0')).toBeNull()
   })
 })

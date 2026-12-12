@@ -600,11 +600,18 @@ trata('muda', (a: AjustesApp) => {
           },
         }
       : {}),
-    ...(a.atualizacao && typeof a.atualizacao.automatica === 'boolean'
-      ? { atualizacao: { ...c.atualizacao, automatica: a.atualizacao.automatica } }
-      : {}),
-    ...(a.atualizacao?.desfeitaAvisada === true && c.atualizacao.desfeita
-      ? { atualizacao: { ...c.atualizacao, desfeita: { ...c.atualizacao.desfeita, avisada: true } } }
+    ...(a.atualizacao
+      ? {
+          atualizacao: {
+            ...c.atualizacao,
+            ...(typeof a.atualizacao.automatica === 'boolean'
+              ? { automatica: a.atualizacao.automatica }
+              : {}),
+            ...(a.atualizacao.desfeitaAvisada === true && c.atualizacao.desfeita
+              ? { desfeita: { ...c.atualizacao.desfeita, avisada: true } }
+              : {}),
+          },
+        }
       : {}),
   })
   if (typeof a.notch === 'boolean') aplicaNotch()
