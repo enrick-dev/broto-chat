@@ -50,6 +50,7 @@ import {
   destinoDoPedido,
   type Evento,
   EXPRESSOES_BROTO,
+  type Execucao,
   escopoDe,
   filtraPassos,
   GRUPOS_FERRAMENTAS,
@@ -109,7 +110,7 @@ import {
   novoTokenPessoal,
   pessoaDoPedido,
 } from './auth'
-import { avisoVisivel, MUDA_VISAO, type VisaoDoAviso } from './avisoVisivel'
+import { aprovacaoPara, avisoVisivel, execucaoPara, MUDA_VISAO, type VisaoDoAviso } from './avisoVisivel'
 import type { Cifra } from './cifra'
 import { criaEnviador } from './email'
 import { recusaEnderecoLocal } from './enderecoLocal'
@@ -1129,6 +1130,39 @@ export function criaApp(d: Dependencias) {
   }
   const contexto = (c: Context<{ Variables: Vars }>) => contextoDe(c.get('workspace'), c.get('pessoa').id)
 
+  /**
+   * Para cortar execuções e pedidos de conversas alheias (#662): participa da conversa? decide os
+   * pedidos do agente? A mesma regra no /eventos e nas rotas.
+   */
+  const leitorDe = (ws: Workspace, pessoaId: Id, perms: Set<Permissao>) => {
+    const conversas = new Map<Id, boolean | null>()
+    const participa = (id: Id) => {
+      if (!conversas.has(id)) {
+        const conv = db.conversa(id)
+        conversas.set(
+          id,
+          !conv || conv.workspaceId !== ws.id
+            ? null
+            : db.participantes(id).some((x) => x.tipo === 'pessoa' && x.id === pessoaId),
+        )
+      }
+      return conversas.get(id) ?? null
+    }
+    const setores = db.setores(ws.id)
+    const decide = (agenteId: Id) => {
+      const a = db.agente(agenteId)
+      return a ? podeAprovar(pessoaId, a, setores, perms) : perms.has('agentes.aprovar')
+    }
+    return {
+      participa,
+      decide,
+      execucao: (e: Execucao) => execucaoPara(e, participa),
+      aprovacao: (ap: Aprovacao) => aprovacaoPara(ap, participa, decide),
+    }
+  }
+  const leitor = (c: Context<{ Variables: Vars }>) =>
+    leitorDe(c.get('workspace'), c.get('pessoa').id, permissoes(c))
+
   /** Os pedidos de ok que esta pessoa decide (responsável, setor ou permissão). */
   const pedidosDe = (ws: Workspace, pessoaId: Id) => {
     const perms = permissoesDe(contextoDe(ws, pessoaId))
@@ -1302,6 +1336,7 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const p = c.get('pessoa')
     const v = visao(c)
+    const l = leitor(c)
     return c.json({
       workspace: { ...ws, ajustes: { ...ws.ajustes, sso: ssoPublico(ws.ajustes.sso, permissoes(c)) } },
       cargo: c.get('cargo'),
@@ -1313,7 +1348,10 @@ export function criaApp(d: Dependencias) {
       meuUso: usoDaPessoa(ws, p.id),
       agentes: v.agentes,
       conversas: db.conversasDe(ws.id, p.id),
-      aprovacoes: db.aprovacoes(ws.id, 'pendente').filter((a) => v.ve(a.agenteId)),
+      aprovacoes: db
+        .aprovacoes(ws.id, 'pendente')
+        .filter((a) => v.ve(a.agenteId))
+        .map(l.aprovacao),
       propostas: db.propostas(ws.id, 'aberta').filter((x) => v.ve(x.agenteId)),
       habilidades: doEscopo(c, db.habilidades(ws.id), (h) => h.agenteId),
       conexoes: db.conexoes(ws.id),
@@ -1705,10 +1743,15 @@ export function criaApp(d: Dependencias) {
   w.get('/inicio', (c) => {
     const ws = c.get('workspace')
     const inicioDoDia = new Date().setHours(0, 0, 0, 0)
+    const l = leitor(c)
     return c.json({
       aprovacoes: pedidosDe(ws, c.get('pessoa').id),
-      ativas: db.execucoes(ws.id, { estados: ['rodando', 'na_fila', 'esperando'] }),
-      entregas: db.entregas(ws.id, 6),
+      ativas: doEscopo(
+        c,
+        db.execucoes(ws.id, { estados: ['rodando', 'na_fila', 'esperando'] }),
+        (e) => e.agenteId,
+      ).map(l.execucao),
+      entregas: doEscopo(c, db.entregas(ws.id, 6), (e) => e.agenteId),
       rotinas: db
         .rotinas(ws.id)
         .filter(
@@ -1756,7 +1799,10 @@ export function criaApp(d: Dependencias) {
       pessoas: db.membros(ws.id),
       aprovacoes: pedidosDe(ws, p.id),
       mensagens: db.mensagensComMencao(ws.id, desde).filter((m) => minhas.has(m.conversaId)),
-      execucoes: db.execucoes(ws.id, { estados: ['falhou'], limite: 30 }),
+      // falhas de conversa alheia não entram (#662)
+      execucoes: db
+        .execucoes(ws.id, { estados: ['falhou'], limite: 30 })
+        .filter((e) => !e.conversaId || minhas.has(e.conversaId)),
       entregas: db.entregas(ws.id, 40),
       tarefas: db.tarefas(ws.id),
       paginas: db.paginas(ws.id),
@@ -1936,7 +1982,7 @@ export function criaApp(d: Dependencias) {
     const semana = Date.now() - 7 * 86_400_000
     return c.json({
       agente: a,
-      execucoes: db.execucoes(ws.id, { agenteId: a.id, limite: 20 }),
+      execucoes: db.execucoes(ws.id, { agenteId: a.id, limite: 20 }).map(leitor(c).execucao),
       rotinas: db.rotinas(ws.id).filter((r) => r.agenteId === a.id),
       uso: db.uso(ws.id, semana).find((u) => u.agenteId === a.id) ?? { execucoes: 0, entrada: 0, saida: 0 },
     })
@@ -2471,13 +2517,17 @@ export function criaApp(d: Dependencias) {
   w.get('/execucoes', (c) => {
     const estados = c.req.query('estados')?.split(',').filter(Boolean) as never
     const lista = db.execucoes(c.get('workspace').id, { ...(estados ? { estados } : {}), limite: 100 })
-    return c.json(doEscopo(c, lista, (e) => e.agenteId))
+    return c.json(doEscopo(c, lista, (e) => e.agenteId).map(leitor(c).execucao))
   })
 
   /** Por que uma execução rodou e o que ela fez: eventos da caixa, passos, efeitos e pedidos. */
   w.get('/execucoes/:id/detalhe', (c) => {
     const e = doWs(db.execucao(c.req.param('id')), c.get('workspace'))
     if (!visao(c).ve(e.agenteId)) throw new ErroPedido(404, 'Não encontrado.')
+    // o detalhe é o trabalho inteiro: de conversa alheia, só quem decide os pedidos do agente (#662)
+    const l = leitor(c)
+    if (e.conversaId && l.participa(e.conversaId) !== true && !l.decide(e.agenteId))
+      throw new ErroPedido(404, 'Não encontrado.')
     return c.json({
       execucao: e,
       eventos: db.eventosDaExecucao(e.id),
@@ -2604,7 +2654,13 @@ export function criaApp(d: Dependencias) {
   w.get('/aprovacoes', (c) => {
     const estado = c.req.query('estado') as Aprovacao['estado'] | undefined
     const v = visao(c)
-    return c.json(db.aprovacoes(c.get('workspace').id, estado).filter((a) => v.ve(a.agenteId)))
+    const l = leitor(c)
+    return c.json(
+      db
+        .aprovacoes(c.get('workspace').id, estado)
+        .filter((a) => v.ve(a.agenteId) || l.decide(a.agenteId))
+        .map(l.aprovacao),
+    )
   })
 
   w.post('/aprovacoes/:id', async (c) => {
@@ -2862,7 +2918,8 @@ export function criaApp(d: Dependencias) {
   w.get('/rotinas/:id/execucoes', (c) => {
     const ws = c.get('workspace')
     const r = doWs(db.rotina(c.req.param('id')), ws)
-    return c.json(db.execucoes(ws.id, { rotinaId: r.id, limite: 30 }))
+    if (!visao(c).ve(r.agenteId)) throw new ErroPedido(404, 'Não encontrado.')
+    return c.json(db.execucoes(ws.id, { rotinaId: r.id, limite: 30 }).map(leitor(c).execucao))
   })
 
   w.post('/rotinas/:id/rodar', (c) => {
@@ -3014,6 +3071,7 @@ export function criaApp(d: Dependencias) {
 
   w.get('/agentes/:id/memorias', (c) => {
     const a = doWs(db.agente(c.req.param('id')), c.get('workspace'))
+    if (!visao(c).ve(a.id)) throw new ErroPedido(404, 'Não encontrado.')
     return c.json(db.memorias(a.id))
   })
 
@@ -3725,6 +3783,7 @@ export function criaApp(d: Dependencias) {
     const ws = c.get('workspace')
     const m = doWs(db.maquina(c.req.param('id')), ws)
     const a = doWs(db.agente(c.req.param('agente')), ws)
+    if (!visao(c).ve(a.id)) throw new ErroPedido(404, 'Não encontrado.')
     if (!maquinas.ligada(m.id)) throw new ErroPedido(409, 'A máquina está desligada.')
     const t = await maquinas.tela(m.id, a.id).catch((e) => {
       throw new ErroPedido(409, (e as Error).message)
@@ -3737,7 +3796,9 @@ export function criaApp(d: Dependencias) {
   w.get('/maquinas/:id/tela/:agente', (c) => {
     const ws = c.get('workspace')
     const m = doWs(db.maquina(c.req.param('id')), ws)
-    return c.json(maquinas.estadoTela(m.id, c.req.param('agente')))
+    const a = doWs(db.agente(c.req.param('agente')), ws)
+    if (!visao(c).ve(a.id)) throw new ErroPedido(404, 'Não encontrado.')
+    return c.json(maquinas.estadoTela(m.id, a.id))
   })
 
   /** Quem está usando a tela do agente. O título da conversa só vai para quem participa dela. */
@@ -3746,6 +3807,7 @@ export function criaApp(d: Dependencias) {
     const eu = c.get('pessoa')
     const m = doWs(db.maquina(c.req.param('id')), ws)
     const a = doWs(db.agente(c.req.param('agente')), ws)
+    if (!visao(c).ve(a.id)) throw new ErroPedido(404, 'Não encontrado.')
     const JANELA = 120_000
     const vazio = { agora: Date.now(), janelaMs: JANELA, atual: null, ultimo: null, recentes: [] }
     if (!maquinas.ligada(m.id)) return c.json(vazio)
@@ -4937,6 +4999,7 @@ export function criaApp(d: Dependencias) {
             ve: v.ve,
             setores: new Set(v.setores.map((x) => x.id)),
             auditoria: permissoes(c).has('auditoria.ver'),
+            decide: leitor(c).decide,
           },
         }
       }
