@@ -46,7 +46,7 @@ function servidorDeTeste() {
   return { s, apagados }
 }
 
-function prepara(roteiro: Provedor) {
+function prepara(roteiro: Provedor, extra: Partial<ConstructorParameters<typeof Motor>[0]> = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'broto-apps-'))
   pastas.push(dataDir)
   const db = new Banco()
@@ -80,6 +80,7 @@ function prepara(roteiro: Provedor) {
     claudeBin: 'claude',
     provedorDe: () => roteiro,
     apps,
+    ...extra,
   })
   const conexao = db.criaConexao({
     workspaceId: w.id,
@@ -183,6 +184,39 @@ describe('apps (MCP)', () => {
     expect(nomes()).toEqual(['issues__buscar'])
     db.atualizaAgente(agente.id, { acessos: { ...agente.acessos, [chaveApp(conexao.id)]: 'nenhum' } })
     expect(nomes()).toEqual([])
+    await apps.encerra()
+  })
+
+  test('busca de ferramentas: com "ler", a de escrita nunca aparece nem entra na lista', async () => {
+    const vistas: string[][] = []
+    const achadas: string[] = []
+    const roteiro: Provedor = {
+      async responde(p) {
+        vistas.push(p.ferramentas.map((f) => f.nome))
+        const ultimo = p.turnos.at(-1)
+        if (ultimo?.papel === 'ferramenta') {
+          achadas.push(...(ultimo.resultados[0]?.referencias ?? []))
+          return { texto: 'fim', chamadas: [], uso: { entrada: 1, saida: 1 } }
+        }
+        return {
+          texto: '',
+          chamadas: [
+            { id: 'b1', nome: 'buscar_ferramentas', argumentos: { consulta: 'apagar buscar issue' } },
+          ],
+          uso: { entrada: 1, saida: 1 },
+        }
+      },
+    }
+    // limite 1: as ferramentas do app ficam adiadas
+    const { db, apps, motor, conexao, agente, pede } = prepara(roteiro, { limiteFerramentas: 1 })
+    db.atualizaAgente(agente.id, { acessos: { [chaveApp(conexao.id)]: 'ler' } })
+    await apps.testa(conexao)
+    const e = pede('ache e apague a issue 42')
+    await motor.ocioso()
+    expect(db.execucao(e.id)?.estado).toBe('pronta')
+    expect(achadas).toEqual(['issues__buscar'])
+    expect(vistas.flat()).not.toContain('issues__apagar')
+    expect(vistas[0]).not.toContain('issues__buscar')
     await apps.encerra()
   })
 

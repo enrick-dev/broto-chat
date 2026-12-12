@@ -1,4 +1,4 @@
-import type { Chamada, Pedido, Provedor, Resposta, Turno } from '../historico'
+import type { Chamada, DefinicaoFerramenta, Pedido, Provedor, Resposta, Resultado, Turno } from '../historico'
 
 /**
  * Anthropic Messages API, com ferramentas e cache de prompt. Três pontos de cache: o fim das
@@ -13,12 +13,7 @@ export function anthropic(chave: string, base = 'https://api.anthropic.com'): Pr
         max_tokens: p.esforco === 'alto' ? 8000 : 4000,
         system: [{ type: 'text', text: p.sistema, cache_control: CACHE }],
         messages: comCache(traduz(p.turnos)),
-        tools: p.ferramentas.map((f, i, todas) => ({
-          name: f.nome,
-          description: f.descricao,
-          input_schema: f.parametros,
-          ...(i === todas.length - 1 ? { cache_control: CACHE } : {}),
-        })),
+        tools: ferramentas(p.ferramentas),
       }
       const r = await fetch(`${base}/v1/messages`, {
         method: 'POST',
@@ -58,7 +53,34 @@ export function anthropic(chave: string, base = 'https://api.anthropic.com'): Pr
   }
 }
 
-function traduz(turnos: Turno[]) {
+/**
+ * As ferramentas como a API quer. As adiadas vão com `defer_loading` (ficam fora do contexto até
+ * a busca devolver um tool_reference) e não podem levar `cache_control`: o ponto de cache fica na
+ * última carregada. Como a lista é a mesma em todas as voltas, o prefixo cacheado não muda.
+ */
+export function ferramentas(lista: DefinicaoFerramenta[]) {
+  const ultima = lista.findLastIndex((f) => !f.adiada)
+  return lista.map((f, i) => ({
+    name: f.nome,
+    description: f.descricao,
+    input_schema: f.parametros,
+    ...(f.adiada ? { defer_loading: true } : {}),
+    ...(i === ultima ? { cache_control: CACHE } : {}),
+  }))
+}
+
+/** Resultado de uma busca de ferramentas: tool_reference, que a API expande nas definições. */
+function conteudoDe(r: Resultado) {
+  if (r.referencias?.length) return r.referencias.map((nome) => ({ type: 'tool_reference', tool_name: nome }))
+  if (r.imagem)
+    return [
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: r.imagem } },
+      { type: 'text', text: r.conteudo },
+    ]
+  return r.conteudo
+}
+
+export function traduz(turnos: Turno[]) {
   return turnos.map((t) => {
     if (t.papel === 'usuario') return { role: 'user', content: t.texto }
     if (t.papel === 'assistente') {
@@ -73,12 +95,7 @@ function traduz(turnos: Turno[]) {
       content: t.resultados.map((r) => ({
         type: 'tool_result',
         tool_use_id: r.chamadaId,
-        content: r.imagem
-          ? [
-              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: r.imagem } },
-              { type: 'text', text: r.conteudo },
-            ]
-          : r.conteudo,
+        content: conteudoDe(r),
         is_error: r.erro ?? false,
       })),
     }
