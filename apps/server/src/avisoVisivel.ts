@@ -94,7 +94,7 @@ export function avisoVisivel(
   a: Aviso,
   v: VisaoDoAviso,
   participa: Participa,
-  conversaDaExecucao: ConversaDaExecucao = () => null,
+  conversaDaExecucao: ConversaDaExecucao,
 ): Aviso | null {
   const ou = (ok: boolean) => (ok ? a : null)
   const doAgente = (id: Id | null) => id === null || v.ve(id)
