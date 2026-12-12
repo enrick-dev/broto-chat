@@ -45,36 +45,125 @@ jobs:
             apps/desktop/build/*.tar.gz
             apps/desktop/build/*.cdx.json
 
+  # Mac: com os segredos da Apple, assina com Developer ID e notariza (ADR 0043); sem eles, ad-hoc
+  # (ADR 0020). Os segredos ficam no ambiente lancamento-mac, que só entra em tags v* e pede a
+  # aprovação do Enrick. O teste de fumaça (workflow_dispatch) não entra nele. Toda action deste
+  # job fica presa por SHA, e nenhuma action de terceiros vê um segredo.
   mac:
     runs-on: macos-latest
     continue-on-error: true
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'lancamento-mac' || '' }}
+    permissions:
+      contents: read
+    env:
+      # Team ID da conta Apple (variável do ambiente, não é segredo). Com ela, uma tag sem os
+      # segredos falha em vez de sair ad-hoc: depois da troca, nunca se volta ao ad-hoc sem querer.
+      MAC_TEAM_ID: ${{ vars.MAC_TEAM_ID }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
+      - name: assinatura da Apple ligada?
+        id: apple
+        env:
+          TEM_CERT: ${{ secrets.MAC_CERT_P12_BASE64 != '' && secrets.ASC_KEY_P8_BASE64 != '' }}
+        run: |
+          if [ "$TEM_CERT" = "true" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "ativa=true" >> "$GITHUB_OUTPUT"
+            echo "Developer ID e notarização (ADR 0043)"
+          elif [ -n "$MAC_TEAM_ID" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::error::há MAC_TEAM_ID mas faltam os segredos da Apple: numa tag o Mac não sai ad-hoc"
+            exit 1
+          else
+            echo "ativa=false" >> "$GITHUB_OUTPUT"
+            echo "assinatura ad-hoc (ADR 0020)"
+          fi
+      # keychain só deste job, com senha aleatória gerada aqui; o último passo o apaga sempre
+      - name: importa o certificado Developer ID
+        if: steps.apple.outputs.ativa == 'true'
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_SENHA: ${{ secrets.MAC_CERT_SENHA }}
+        run: |
+          set +x
+          umask 077
+          KC="$RUNNER_TEMP/broto-assinatura.keychain-db"
+          P12="$RUNNER_TEMP/broto-cert.p12"
+          KC_SENHA="$(openssl rand -hex 32)"
+          printf '%s' "$MAC_CERT_P12_BASE64" | base64 -D -o "$P12"
+          security create-keychain -p "$KC_SENHA" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KC_SENHA" "$KC"
+          security import "$P12" -k "$KC" -P "$MAC_CERT_SENHA" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_SENHA" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$P12"
+          IDENTIDADE="$(security find-identity -v -p codesigning "$KC" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
+          if [ -z "$IDENTIDADE" ]; then
+            echo "::error::o certificado não tem uma identidade Developer ID Application"
+            exit 1
+          fi
+          if [ -n "$MAC_TEAM_ID" ] && [[ "$IDENTIDADE" != *"($MAC_TEAM_ID)" ]]; then
+            echo "::error::o certificado não é do time $MAC_TEAM_ID"
+            exit 1
+          fi
+          echo "MAC_IDENTIDADE=$IDENTIDADE" >> "$GITHUB_ENV"
+      # o empacota.ts compila o ajudante do notch e assina de dentro para fora (ADR 0039), com a
+      # MAC_IDENTIDADE quando há certificado e ad-hoc ("-") quando não há
       - working-directory: apps/desktop
         run: |
           PLATAFORMA=mac ARCH=arm64 bun run scripts/empacota.ts
           PLATAFORMA=mac ARCH=x64 bun run scripts/empacota.ts
-      # o empacota.ts já compila o ajudante do notch e assina de dentro para fora (ADR 0039);
+      # a Apple notariza cada zip, com o ajudante do notch dentro; recusado, o Mac não é publicado
+      - name: notariza e grampeia
+        if: steps.apple.outputs.ativa == 'true'
+        working-directory: apps/desktop
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set +x
+          umask 077
+          export ASC_KEY_P8="$RUNNER_TEMP/broto-asc.p8"
+          trap 'rm -f "$ASC_KEY_P8"' EXIT
+          printf '%s' "$ASC_KEY_P8_BASE64" | base64 -D -o "$ASC_KEY_P8"
+          bun run scripts/notarizaMac.ts
       # aqui se confere o que vai no zip, nos dois apps
       - name: confere o ajudante do notch e a assinatura
         working-directory: apps/desktop/build/pacote
+        env:
+          ATIVA: ${{ steps.apple.outputs.ativa }}
         run: |
           for app in broto.chat-darwin-*/broto.chat.app; do
-            lipo -archs "$app/Contents/Resources/broto-notch" | grep -q 'x86_64 arm64'
-            codesign -dv "$app/Contents/Resources/broto-notch" 2>&1 | grep -q 'runtime'
+            notch="$app/Contents/Resources/broto-notch"
+            lipo -archs "$notch" | grep -q 'x86_64 arm64'
+            codesign -dv "$notch" 2>&1 | grep -q 'runtime'
             codesign --verify --deep --strict "$app"
+            if [ "$ATIVA" = "true" ]; then
+              # o app e o ajudante do mesmo time, notarizados e com o ticket grampeado
+              TIME="$(codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+              test -n "$TIME" && test "$TIME" != "not set"
+              test "$(codesign -dv "$notch" 2>&1 | sed -n 's/^TeamIdentifier=//p')" = "$TIME"
+              if [ -n "$MAC_TEAM_ID" ]; then test "$TIME" = "$MAC_TEAM_ID"; fi
+              spctl --assess --type execute "$app"
+              xcrun stapler validate "$app"
+            fi
             echo "ok: $app"
           done
-      - uses: actions/upload-artifact@v7
+      - name: apaga o keychain e os arquivos da assinatura
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/broto-assinatura.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/broto-cert.p12" "$RUNNER_TEMP/broto-asc.p8"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mac
           path: apps/desktop/build/*.zip

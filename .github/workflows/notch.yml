@@ -9,7 +9,7 @@ on:
       - apps/desktop/src/notch*.ts
       - packages/tipos/src/notch.ts
       - apps/desktop/scripts/assinaturaMac*.ts
-      - apps/desktop/recursos/entitlements.mac.plist
+      - apps/desktop/recursos/entitlements.mac*.plist
       - .github/workflows/notch.yml
   pull_request:
     paths:
@@ -17,7 +17,7 @@ on:
       - apps/desktop/src/notch*.ts
       - packages/tipos/src/notch.ts
       - apps/desktop/scripts/assinaturaMac*.ts
-      - apps/desktop/recursos/entitlements.mac.plist
+      - apps/desktop/recursos/entitlements.mac*.plist
       - .github/workflows/notch.yml
 
 permissions:

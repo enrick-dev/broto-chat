@@ -92,6 +92,14 @@ export function levaEntitlements(p: Peca): boolean {
   return basename(p.caminho) !== AJUDANTE_NOTCH
 }
 
+/**
+ * Os entitlements de cada assinatura: o ad-hoc desliga a validação de biblioteca (não há Team ID);
+ * o Developer ID a deixa ligada (ADR 0043).
+ */
+export function entitlementsPara(recursos: string, identidade: string): string {
+  return join(recursos, identidade === '-' ? 'entitlements.mac.plist' : 'entitlements.mac.devid.plist')
+}
+
 export interface OpcoesAssinatura {
   /** "-" é ad-hoc; um "Developer ID Application: …" quando houver conta (ADR 0020). */
   identidade: string

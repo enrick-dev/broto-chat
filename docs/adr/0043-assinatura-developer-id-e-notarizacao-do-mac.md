@@ -103,7 +103,9 @@ Antes de trocar o app, além do SHA-256:
    atualização é recusada e fica registrada.
 5. Transição única: o app ad-hoc de hoje não tem Team ID para comparar. Ele aceita a primeira versão
    com Developer ID se ela passar nos itens 1 e 3 e o Team ID for o que vem fixo no código
-   (constante em `packages/config`). Daí em diante, vale o item 2.
+   (constante `TEAM_ID_BROTO` em `apps/desktop/src/assinaturaApp.ts`: o app de computador não
+   depende de `packages/config`, e uma constante no código só muda com revisão). Daí em diante,
+   vale o item 2.
 
 Com isso, um zip trocado no GitHub não passa sem a chave da Apple. Isso fecha o item 3 do
 contexto.
@@ -120,3 +122,17 @@ contexto.
   `spctl`, sem chamar a Apple (testes sem rede).
 - Implementação, depois do sim: segredos e ambiente (Enrick), passos do `lancamento.yml` (Caio),
   conferência no `atualiza.ts` com testes (Caio, com revisão de segurança do Téo).
+
+## Implementação (#484)
+
+O código já está pronto e desligado: sem os segredos, o job `mac` segue ad-hoc como hoje. Para
+ligar, depois da conta:
+
+1. No GitHub, criar o ambiente `lancamento-mac` (só tags `v*`, aprovação do Enrick) com os cinco
+   segredos da tabela e a variável `MAC_TEAM_ID`.
+2. Pôr o mesmo Team ID em `TEAM_ID_BROTO` (`apps/desktop/src/assinaturaApp.ts`) e lançar uma
+   versão ainda ad-hoc com ele: é ela que aceita a primeira versão com Developer ID.
+3. Lançar a versão seguinte: o job importa o certificado, assina com
+   `entitlements.mac.devid.plist`, notariza com `scripts/notarizaMac.ts` e confere tudo.
+
+Com a `MAC_TEAM_ID` definida, uma tag sem os segredos falha em vez de sair ad-hoc.
