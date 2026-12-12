@@ -11,10 +11,11 @@
  *   desiste em silêncio e o app segue sem notch. A contagem zera quando o ajudante fica 60 s de pé.
  * - Linha inválida ou de versão desconhecida é registrada e ignorada; nada aqui trava o app.
  *
- * Fica desligado até o passo 5 (ajuste "Broto no notch"): nada no app liga a ponte ainda.
+ * O ajuste "Broto no notch" (Ajustes › Este computador, passo 5) liga e desliga a ponte: vem
+ * ligado só em Mac com notch, e desligar encerra o ajudante.
  */
 
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import {
   type EntradaNotch,
   escreveNotch,
@@ -338,6 +339,44 @@ export function processoDoAjudante(caminho: string): ProcessoNotch {
       filho.stdin.end()
       filho.kill()
     },
+  }
+}
+
+// ---- o ajuste "Broto no notch" (passo 5)
+
+/**
+ * Se o notch fica ligado: só no Mac com o ajudante no app. Sem escolha da pessoa (null), vem
+ * ligado só quando a tela tem notch; a escolha dela vale depois, nos dois sentidos.
+ */
+export function notchLigado(o: {
+  plataforma: string
+  temAjudante: boolean
+  escolha: boolean | null
+  temNotch: boolean
+}): boolean {
+  if (o.plataforma !== 'darwin' || !o.temAjudante) return false
+  return o.escolha ?? o.temNotch
+}
+
+/**
+ * Pergunta ao ajudante se alguma tela tem notch (`--tem-notch`, responde 1 ou 0 e sai). Sem
+ * ambiente, sem shell e com prazo curto: qualquer falha conta como sem notch.
+ */
+export async function perguntaTemNotch(
+  caminho: string,
+  roda: (
+    caminho: string,
+    args: string[],
+    opcoes: { timeout: number; env: Record<string, string> },
+  ) => Promise<string> = (c, a, o) =>
+    new Promise((ok, falha) =>
+      execFile(c, a, { ...o, encoding: 'utf8' }, (erro, saida) => (erro ? falha(erro) : ok(saida))),
+    ),
+): Promise<boolean> {
+  try {
+    return (await roda(caminho, ['--tem-notch'], { timeout: 3000, env: {} })).trim() === '1'
+  } catch {
+    return false
   }
 }
 

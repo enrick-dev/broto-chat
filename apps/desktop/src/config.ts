@@ -36,6 +36,8 @@ export interface ConfigApp {
   copias: { ligadas: boolean; hora: number; ultima: number | null; outraPasta: string | null }
   atualizacao: { automatica: boolean; ultimaVerificacao: number | null; disponivel: string | null }
   naoDormir: boolean
+  /** "Broto no notch" (só Mac): null até a pessoa escolher, e aí vale o padrão (ligado só com notch) */
+  notch: boolean | null
   maquinas: MaquinaDoApp[]
 }
 
@@ -46,6 +48,7 @@ const PADRAO: ConfigApp = {
   copias: { ligadas: true, hora: 3, ultima: null, outraPasta: null },
   atualizacao: { automatica: true, ultimaVerificacao: null, disponivel: null },
   naoDormir: true,
+  notch: null,
   maquinas: [],
 }
 
