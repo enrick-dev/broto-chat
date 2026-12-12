@@ -151,6 +151,7 @@ import {
   RegistroErros,
   tokenMetricasCerto,
 } from './observabilidade'
+import { PedidosDeSenha, rotasSenha } from './recuperaSenha'
 import { rotasSso, SEGREDO_SSO, workspacesDoDominio } from './rotasSso'
 import {
   type EstadoVersao,
@@ -921,6 +922,19 @@ export function criaApp(d: Dependencias) {
 
   rotasSso({ app, db, cifra, publico: cfg.PUBLIC_URL, seguro, avisa: (ws, a) => avisa(ws, a) })
   rotasScim({ app, db, publico: cfg.PUBLIC_URL, avisa: (ws, a) => avisa(ws, a) })
+  // esqueci a senha (#710): link por e-mail, de uso único, que vence em 30 min
+  const pedidosDeSenha = new PedidosDeSenha()
+  rotasSenha({
+    app,
+    db,
+    enviador,
+    publico: cfg.PUBLIC_URL,
+    pedidos: pedidosDeSenha,
+    ip: ipDe,
+    tentativas: cfg.LIMITE_TENTATIVAS,
+    janelaMs,
+    erro: (texto, dados) => log.error(texto, dados),
+  })
 
   /** A pessoa do pedido, ou 401. */
   const eu = (c: Parameters<typeof pessoaDoPedido>[0]) => {
@@ -999,6 +1013,8 @@ export function criaApp(d: Dependencias) {
     const recusa = await confereDeNovo(c, p, b.atual, 'A senha atual não confere.', b.codigo ?? '')
     if (recusa) return recusa
     db.atualizaPessoa(p.id, { senhaHash: await hashSenha(b.nova) })
+    // um link de "esqueci a senha" pedido antes não vale mais (#710)
+    pedidosDeSenha.esquece(p.id)
     // quem tinha a senha antiga em outro navegador sai
     db.fechaOutrasSessoes(p.id, hashDaSessao(c))
     // tokens pessoais ficam (scripts seguem rodando), a não ser que a pessoa peça; a tela avisa
