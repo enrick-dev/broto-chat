@@ -169,8 +169,94 @@ describe('aprovações: casos de negação', () => {
     expect(r.dados.decididaOnde).toBe('notch')
     const ev = banco
       .eventos(ws, 200)
-      .find((e) => e.tipo === 'aprovacao.recusada' && (e.dados as { aprovacaoId?: string })?.aprovacaoId === ap.id)
+      .find(
+        (e) =>
+          e.tipo === 'aprovacao.recusada' && (e.dados as { aprovacaoId?: string })?.aprovacaoId === ap.id,
+      )
     expect(ev?.dados).toMatchObject({ onde: 'notch', metodo: 'toque' })
+  })
+
+  test('notch não aprova risco alto, ação que não volta, cofre nem comando: 403 (#655)', async () => {
+    const base = await geraPedido('@Seiva rode `echo base-notch`')
+    // o pedido real é rodar_comando: aprovar pelo notch é 403
+    const casos: Array<{ ferramenta: string; risco: 'baixo' | 'medio' | 'alto'; irreversivel?: boolean }> = [
+      { ferramenta: 'web_buscar', risco: 'alto' },
+      { ferramenta: 'email_enviar', risco: 'baixo', irreversivel: true },
+      { ferramenta: 'cofre_usar', risco: 'baixo' },
+      { ferramenta: 'rodar_comando', risco: 'baixo' },
+    ]
+    for (const c of casos) {
+      const ap = banco.criaAprovacao({
+        workspaceId: ws,
+        execucaoId: base.execucaoId,
+        agenteId: base.agenteId,
+        conversaId: base.conversaId,
+        ferramenta: c.ferramenta,
+        argumentos: {},
+        chamadaId: `notch-${c.ferramenta}`,
+        titulo: `Pedido ${c.ferramenta}`,
+        resumo: '',
+        risco: c.risco,
+        motivo: 'teste',
+        liberavel: false,
+        irreversivel: c.irreversivel ?? false,
+      })
+      const r = await dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, {
+        decisao: 'aprovada',
+        onde: 'notch',
+        metodo: 'segurar',
+        segurouMs: 2000,
+      })
+      expect(r.status).toBe(403)
+      expect(banco.aprovacao(ap.id)?.estado).toBe('pendente')
+      expect(banco.aprovacao(ap.id)?.decididaOnde ?? null).toBeNull()
+    }
+    const real = await dona('POST', `/api/w/${ws}/aprovacoes/${base.id}`, {
+      decisao: 'aprovada',
+      onde: 'notch',
+    })
+    expect(real.status).toBe(403)
+    expect(banco.aprovacao(base.id)?.estado).toBe('pendente')
+    // recusar pelo notch passa
+    const rec = await dona('POST', `/api/w/${ws}/aprovacoes/${base.id}`, {
+      decisao: 'recusada',
+      onde: 'notch',
+    })
+    expect(rec.status).toBe(200)
+  })
+
+  test('pedido baixo aprovado pelo notch grava onde notch e aparece na trilha (#655)', async () => {
+    const base = await geraPedido('@Seiva rode `echo baixo-notch`')
+    const ap = banco.criaAprovacao({
+      workspaceId: ws,
+      execucaoId: base.execucaoId,
+      agenteId: base.agenteId,
+      conversaId: base.conversaId,
+      ferramenta: 'web_buscar',
+      argumentos: {},
+      chamadaId: 'notch-baixo',
+      titulo: 'Buscar na web',
+      resumo: '',
+      risco: 'baixo',
+      motivo: 'teste',
+      liberavel: false,
+    })
+    const r = await dona('POST', `/api/w/${ws}/aprovacoes/${ap.id}`, {
+      decisao: 'aprovada',
+      onde: 'notch',
+      metodo: 'toque',
+    })
+    expect(r.status).toBe(200)
+    expect(r.dados.estado).toBe('aprovada')
+    expect(r.dados.decididaOnde).toBe('notch')
+    const ev = banco
+      .eventos(ws, 200)
+      .find(
+        (e) =>
+          e.tipo === 'aprovacao.aprovada' && (e.dados as { aprovacaoId?: string })?.aprovacaoId === ap.id,
+      )
+    expect(ev?.dados).toMatchObject({ onde: 'notch', metodo: 'toque' })
+    await dona('POST', `/api/w/${ws}/aprovacoes/${base.id}`, { decisao: 'recusada' })
   })
 
   test('lugar desconhecido é 400 e o pedido segue pendente', async () => {

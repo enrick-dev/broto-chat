@@ -33,6 +33,7 @@ import {
   type Aprovacao,
   type Aviso,
   agentesVisiveis,
+  aprovaSoNoApp,
   CATALOGO_APPS,
   type CargoTime,
   type CategoriaAcao,
@@ -2728,6 +2729,9 @@ export function criaApp(d: Dependencias) {
         versao: z.string().trim().min(1).max(64).optional(),
       }),
     )
+    // o notch só aprova o que é baixo e volta; o resto se aprova no app (#655)
+    if (b.onde === 'notch' && b.decisao === 'aprovada' && aprovaSoNoApp(ap))
+      throw new ErroPedido(403, 'Esse pedido só se aprova no app.')
     if (b.versao && ap.estado === 'pendente' && b.versao !== ap.versao) {
       motor.decide(ap.id, b.decisao, c.get('pessoa').id, b.onde, { metodo: b.metodo, versao: b.versao })
       throw new ErroPedido(409, 'Esse pedido mudou. Abra de novo para decidir.')
