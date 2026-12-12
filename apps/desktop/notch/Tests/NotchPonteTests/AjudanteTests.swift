@@ -3,7 +3,7 @@ import XCTest
 @testable import NotchPonte
 
 private let pedidos =
-  "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"agente\":\"Lia\",\"texto\":\"Mandar o e-mail?\",\"risco\":\"baixo\"},{\"id\":\"ok_2\",\"agente\":\"Max\",\"texto\":\"Apagar a pasta\",\"risco\":\"alto\"}]}"
+  "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"versao\":\"v1a\",\"agente\":\"Lia\",\"texto\":\"Mandar o e-mail?\",\"risco\":\"baixo\"},{\"id\":\"ok_2\",\"versao\":\"v1b\",\"agente\":\"Max\",\"texto\":\"Apagar a pasta\",\"risco\":\"alto\"}]}"
 
 final class AjudanteTests: XCTestCase {
   func testComecaDizendoAVersao() {
@@ -37,12 +37,24 @@ final class AjudanteTests: XCTestCase {
     XCTAssertEqual(a.recebe("lixo"), ["{\"v\":1,\"tipo\":\"erro\",\"motivo\":\"invalida\"}\n"])
   }
 
-  func testPermitirRecusarEAbrirComOId() {
+  func testPermitirRecusarEAbrirComOIdEAVersao() {
     let a = Ajudante()
     _ = a.recebe(pedidos)
-    XCTAssertEqual(a.acao(.permitir("ok_1")), "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\"}\n")
-    XCTAssertEqual(a.acao(.recusar("ok_2")), "{\"v\":1,\"tipo\":\"recusar\",\"id\":\"ok_2\"}\n")
+    XCTAssertEqual(
+      a.acao(.permitir("ok_1")), "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\",\"versao\":\"v1a\"}\n")
+    XCTAssertEqual(
+      a.acao(.recusar("ok_2")), "{\"v\":1,\"tipo\":\"recusar\",\"id\":\"ok_2\",\"versao\":\"v1b\"}\n")
     XCTAssertEqual(a.acao(.abrir(nil)), "{\"v\":1,\"tipo\":\"abrir\",\"id\":null}\n")
+  }
+
+  func testDecideSobreAVersaoQueEstaNaTela() {
+    let a = Ajudante()
+    _ = a.recebe(pedidos)
+    _ = a.recebe(
+      "{\"v\":1,\"tipo\":\"pedidos\",\"lista\":[{\"id\":\"ok_1\",\"versao\":\"v2a\",\"agente\":\"Lia\",\"texto\":\"Mandar para todos?\",\"risco\":\"baixo\"}]}"
+    )
+    XCTAssertEqual(
+      a.acao(.permitir("ok_1")), "{\"v\":1,\"tipo\":\"permitir\",\"id\":\"ok_1\",\"versao\":\"v2a\"}\n")
   }
 
   func testRiscoAltoSoAbreOApp() {
