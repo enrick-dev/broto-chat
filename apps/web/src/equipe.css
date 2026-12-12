@@ -225,6 +225,7 @@
   transform: none;
 }
 .caixinha:disabled {
+  border-color: var(--linha);
   opacity: 0.4;
   cursor: default;
 }
@@ -813,6 +814,10 @@ label.linha-marcavel:hover {
 }
 .opcao-radio input:checked {
   border-color: var(--ao-vivo);
+}
+.opcao-radio input:disabled {
+  border-color: var(--linha);
+  cursor: default;
 }
 .opcao-radio input:checked::after {
   transform: scale(1);

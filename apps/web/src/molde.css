@@ -4960,8 +4960,10 @@ textarea:focus {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--texto) 8%, transparent);
   background: var(--fundo);
 }
+/* desabilitado volta para a linha leve: o 3:1 não vale para o que não se pode mexer */
 input:disabled,
 textarea:disabled {
+  border-color: var(--linha);
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -5056,6 +5058,7 @@ details > summary::-webkit-details-marker {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--texto) 8%, transparent);
 }
 .escolha:disabled {
+  border-color: var(--linha);
   opacity: 0.55;
   cursor: not-allowed;
 }
