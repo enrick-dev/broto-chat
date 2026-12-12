@@ -77,7 +77,10 @@ describe('sorteia', () => {
     const pesado = { ...temperamento('p', 'neutre'), ociosas: { a: 9, b: 1, c: 0.0001 } }
     const rnd = aleatorioDe(3)
     const cont: Record<string, number> = { a: 0, b: 0, c: 0 }
-    for (let i = 0; i < 2000; i++) cont[sorteia(pesado, [], rnd) as string]++
+    for (let i = 0; i < 2000; i++) {
+      const k = sorteia(pesado, [], rnd) as string
+      cont[k] = (cont[k] ?? 0) + 1
+    }
     expect(cont.a as number).toBeGreaterThan((cont.b as number) * 5)
   })
 })
