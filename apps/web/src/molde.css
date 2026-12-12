@@ -1254,10 +1254,19 @@ body {
   flex: none;
 }
 /* resumo de volta (#292): reaproveita a pilha; só o topo com dispensar e a lista de itens */
+.resumo-volta {
+  /* #580: nunca esconde a conversa; o resto rola por dentro */
+  max-height: 45vh;
+  overflow-y: auto;
+}
 .resumo-volta-topo {
   display: flex;
   align-items: center;
   padding-right: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--superficie);
 }
 .resumo-volta-topo .pilha-topo {
   flex: 1;

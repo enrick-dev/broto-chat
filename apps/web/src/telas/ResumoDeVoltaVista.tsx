@@ -30,6 +30,16 @@ export function separa(resumo: Resumo) {
   return { lista, aprovacoes }
 }
 
+/**
+ * O texto do link para a Caixa. Só conta o que sobra dos grupos à vista: com "Feito" recolhido
+ * (e com itens), a contagem enganaria, então vira "Ver tudo na Caixa".
+ */
+export function rotuloCaixa(lista: Record<Chave, ItemResumo[]>, feitoAberto: boolean) {
+  if (!feitoAberto && lista.feito.length > 0) return 'Ver tudo na Caixa'
+  const sobra = GRUPOS.reduce((n, g) => n + Math.max(0, lista[g.chave].length - POR_GRUPO), 0)
+  return sobra > 0 ? `Mais ${sobra} na Caixa` : 'Ver tudo na Caixa'
+}
+
 /** O que o leitor de tela ouve quando o resumo aparece: só a contagem. */
 export function anuncio(resumo: Resumo) {
   const n = resumo.total
@@ -75,7 +85,6 @@ export function ResumoDeVoltaVista({
   const [feitoAberto, setFeitoAberto] = useState(false)
   if (!resumo.mostrar || resumo.total === 0) return null
   const { lista, aprovacoes } = separa(resumo)
-  const sobra = GRUPOS.reduce((n, g) => n + Math.max(0, lista[g.chave].length - POR_GRUPO), 0)
   return (
     <section className="pilha-cartao resumo-volta" aria-label="Enquanto você esteve fora">
       <p className="so-leitor" role="status" aria-live="polite">
@@ -164,7 +173,7 @@ export function ResumoDeVoltaVista({
           })}
           <p className="pilha-linha">
             <button type="button" className="link-botao pequeno" onClick={aoVerCaixa}>
-              {sobra > 0 ? `Mais ${sobra} na Caixa` : 'Ver tudo na Caixa'}
+              {rotuloCaixa(lista, feitoAberto)}
             </button>
           </p>
         </>
