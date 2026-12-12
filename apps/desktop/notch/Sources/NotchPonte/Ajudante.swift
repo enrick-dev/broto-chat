@@ -11,6 +11,13 @@ public enum AcaoPessoa: Equatable {
   case abrir(String?)
 }
 
+/// De onde veio a ação (#504). Decidir só por clique no notch, ou por tecla com o painel em foco:
+/// uma tecla digitada em outro app (atalho global, Esc) nunca permite nem recusa um pedido.
+public enum Origem: Equatable {
+  case clique
+  case teclado(painelEmFoco: Bool)
+}
+
 public final class Ajudante {
   public private(set) var time: [Agente] = []
   public private(set) var pedeVoce = 0
@@ -18,8 +25,38 @@ public final class Ajudante {
   public private(set) var execucoes: [Execucao] = []
   public private(set) var ultimaReacao: (agente: String, reacao: TipoReacao, texto: String)?
   public private(set) var encerrado = false
+  /// pedidos com uma decisão a caminho do servidor: o botão fica desligado até a resposta (#504)
+  public private(set) var decidindo: Set<String> = []
+  /// a última resposta do servidor, para o cartão dizer o que houve
+  public private(set) var ultimoResultado: (id: String, resultado: ResultadoDecisao)?
+
+  /// Pedido pendente segura o notch aberto: ele só recolhe quando não há nada esperando a pessoa.
+  public var seguraAberto: Bool { !pedidos.isEmpty }
+
+  // Movimento (passo 5): a vista vem do painel; energia e movimento reduzido, do sistema.
+  public private(set) var vista: Vista = .recolhido
+  public private(set) var energia: Energia = .tomada
+  public private(set) var reduzMovimento = false
+  /// Chamado quando o movimento muda; o painel e o WKWebView aplicam o novo valor.
+  public var aoMudarMovimento: ((Movimento) -> Void)?
+
+  /// Quanto o Broto se mexe agora.
+  public var movimentoAtual: Movimento {
+    NotchPonte.movimento(vista: vista, energia: energia, reduzMovimento: reduzMovimento)
+  }
 
   public init() {}
+
+  public func mudaVista(_ v: Vista) { mudaMovimento { vista = v } }
+  public func mudaEnergia(_ e: Energia) { mudaMovimento { energia = e } }
+  public func mudaReduzMovimento(_ r: Bool) { mudaMovimento { reduzMovimento = r } }
+
+  private func mudaMovimento(_ muda: () -> Void) {
+    let antes = movimentoAtual
+    muda()
+    let depois = movimentoAtual
+    if depois != antes { aoMudarMovimento?(depois) }
+  }
 
   /// A primeira linha: as versões que o ajudante fala.
   public func inicio() -> String { escreve(.pronto(versoes: [versaoNotch])) }
@@ -43,6 +80,12 @@ public final class Ajudante {
       pedeVoce = n
     case .pedidos(let l):
       pedidos = l
+      // pedido que saiu da lista não espera mais resposta; o que ficou segue travado até ela
+      decidindo = decidindo.filter { id in l.contains(where: { $0.id == id }) }
+    case .decisao(let id, let resultado):
+      guard decidindo.contains(id) else { return }
+      decidindo.remove(id)
+      ultimoResultado = (id, resultado)
     case .execucoes(let l):
       execucoes = l
     case .reacao(let agente, let reacao, let texto):
@@ -54,18 +97,27 @@ public final class Ajudante {
 
   /// A linha para o app quando a pessoa age. Pedido que o app não mandou: nada.
   /// Risco alto não se aprova no notch: permitir vira abrir o app.
-  public func acao(_ a: AcaoPessoa) -> String? {
+  /// Permitir e recusar levam a versão do pedido que está na tela (#557), valem uma vez só até
+  /// o app responder (`decisao`) e só por clique ou por tecla com o painel em foco (#504).
+  public func acao(_ a: AcaoPessoa, origem: Origem = .clique) -> String? {
     switch a {
-    case .permitir(let id):
+    case .permitir(let id), .recusar(let id):
       guard let p = pedidos.first(where: { $0.id == id }) else { return nil }
-      return escreve(p.risco == .alto ? .abrir(id: id) : .permitir(id: id))
-    case .recusar(let id):
-      guard pedidos.contains(where: { $0.id == id }) else { return nil }
-      return escreve(.recusar(id: id))
+      if case .teclado(painelEmFoco: false) = origem { return nil }
+      if decidindo.contains(id) { return nil }
+      if case .permitir = a, p.risco == .alto { return escreve(.abrir(id: id)) }
+      decidindo.insert(id)
+      if case .permitir = a { return escreve(.permitir(id: id, versao: p.versao)) }
+      return escreve(.recusar(id: id, versao: p.versao))
     case .abrir(let id):
       if let id, !pedidos.contains(where: { $0.id == id }) { return nil }
       return escreve(.abrir(id: id))
     }
+  }
+
+  /// Permitir e recusar ficam desligados enquanto a decisão deste pedido não volta.
+  public func podeDecidir(_ id: String) -> Bool {
+    pedidos.contains(where: { $0.id == id }) && !decidindo.contains(id)
   }
 
   /// O botão que o cartão mostra no lugar de Permitir.

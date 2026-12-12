@@ -80,6 +80,7 @@
       "name": "@broto/config",
       "version": "0.0.0",
       "dependencies": {
+        "@broto/tipos": "workspace:*",
         "zod": "4.6.7",
       },
     },

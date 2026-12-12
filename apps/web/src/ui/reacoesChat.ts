@@ -21,26 +21,57 @@ export function reacaoDoEnvio(texto: string, expressao?: string): string {
   return 'le-mensagem'
 }
 
+/** O Broto leva uns 600 ms para sair do sono (o `morph` do estado dormindo no broto-pet). */
+export const ABRE_OLHOS_MS = 600
+
+/**
+ * Envia `texto` com o gesto do Broto antes da resposta, para ele vencer os eventos do servidor
+ * (#554). Se o envio falha, o Broto faz `ops` no lugar, para não ficar comemorando uma mensagem
+ * que não saiu (#579). O erro segue para quem chamou.
+ */
+export async function enviaComGesto(
+  texto: string,
+  envia: (t: string) => Promise<void>,
+  reage: (reacao: string) => void,
+  expressao?: string,
+): Promise<void> {
+  reage(reacaoDoEnvio(texto, expressao))
+  try {
+    await envia(texto)
+  } catch (e) {
+    reage('ops')
+    throw e
+  }
+}
+
 export interface OpcoesDigitacao {
   reage: (reacao: string) => void
+  /**
+   * o agente dormindo acorda na 1ª tecla: devolve true se ele acabou de acordar, e então o
+   * acompanhar espera os olhos abrirem (#554)
+   */
+  acorda?: () => boolean
   set?: (f: () => void, ms: number) => unknown
   clear?: (h: unknown) => void
 }
 
 /**
  * `acompanha-digitacao` na 1ª tecla e a cada 4 s enquanto a pessoa digita; para 1,5 s
- * depois da última tecla. 40 teclas em 5 s dão 2 reações.
+ * depois da última tecla. 40 teclas em 5 s dão 2 reações. `para` também cancela o acompanhar
+ * que ainda esperava os olhos abrirem (campo desmontado ou mensagem enviada, #579).
  */
 export function criarDigitacao(op: OpcoesDigitacao) {
   const set = op.set ?? ((f, ms) => setTimeout(f, ms))
   const clear = op.clear ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>))
   let repete: unknown
   let para: unknown
+  let acordando: unknown
   let ativa = false
   const encerra = () => {
     ativa = false
     clear(repete)
     clear(para)
+    clear(acordando)
   }
   const agenda = () => {
     repete = set(() => {
@@ -53,7 +84,8 @@ export function criarDigitacao(op: OpcoesDigitacao) {
     tecla() {
       if (!ativa) {
         ativa = true
-        op.reage('acompanha-digitacao')
+        if (op.acorda?.()) acordando = set(() => op.reage('acompanha-digitacao'), ABRE_OLHOS_MS)
+        else op.reage('acompanha-digitacao')
         agenda()
       }
       clear(para)

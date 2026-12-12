@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { FaixaSemHttps } from './FaixaSemHttps'
 import { casa, vai } from './rota'
 import { fechaWorkspace, muda, useEstado } from './store'
 import { Agente } from './telas/Agente'
@@ -504,7 +505,10 @@ export function Casca({ caminho }: { caminho: string }) {
             novoAgente={() => novoAgente()}
           />
         )}
-        <main className="app-conteudo">{tela}</main>
+        <main className="app-conteudo">
+          <FaixaSemHttps />
+          {tela}
+        </main>
       </div>
 
       {busca && <Busca fecha={() => setBusca(false)} />}

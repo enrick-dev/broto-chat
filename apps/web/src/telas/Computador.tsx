@@ -201,6 +201,22 @@ function Geral({ e, pc }: { e: EstadoComputador; pc: Ponte }) {
           >
             <Interruptor rotulo="Não dormir" ligado={e.naoDormir} muda={(v) => pc.muda({ naoDormir: v })} />
           </Linha>
+          {mac && e.notch?.disponivel && (
+            <Linha
+              titulo="Broto no notch"
+              texto={
+                e.notch.temNotch
+                  ? 'O time e os pedidos de ok no topo da tela. Fica parado para poupar bateria.'
+                  : 'Este Mac não tem notch: o Broto fica numa pílula no topo da tela.'
+              }
+            >
+              <Interruptor
+                rotulo="Broto no notch"
+                ligado={e.notch.ligado}
+                muda={(v) => pc.muda({ notch: v })}
+              />
+            </Linha>
+          )}
         </div>
       </section>
     </>
@@ -401,14 +417,21 @@ function Servidor({ e, pc }: { e: EstadoComputador; pc: Ponte }) {
                 {e.tailscale.ligado && e.tailscale.nome ? ` Este computador é ${e.tailscale.nome}.` : ''}
               </small>
               {!e.tailscale.instalado && tipo === 'tailscale' && (
-                <a
-                  className="botao botao-secundario botao-p"
-                  href={e.tailscale.download}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Icone nome="download" tamanho={14} /> Baixar o Tailscale
-                </a>
+                <>
+                  <ol className="passos-tailscale">
+                    <li>Instale o Tailscale neste Mac e entre na sua conta.</li>
+                    <li>Instale o Tailscale no celular e entre na mesma conta.</li>
+                    <li>Volte aqui e escolha esta opção de novo.</li>
+                  </ol>
+                  <a
+                    className="botao botao-secundario botao-p"
+                    href={e.tailscale.download}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Icone nome="download" tamanho={14} /> Baixar o Tailscale
+                  </a>
+                </>
               )}
               {e.tailscale.instalado && !e.tailscale.ligado && tipo === 'tailscale' && (
                 <small className="atencao-texto">Abra o Tailscale e entre na sua conta antes.</small>

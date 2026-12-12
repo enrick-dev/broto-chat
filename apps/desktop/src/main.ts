@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { join } from 'node:path'
 import type { AjustesApp, AlcanceApp, EstadoComputador } from '@broto/tipos'
+import { avisoDeVersao } from '@broto/tipos/versoes'
 import {
   app,
   BrowserWindow,
@@ -55,6 +56,7 @@ import {
 } from './computador'
 import { cifra, config, salva } from './config'
 import { agendaCopias, copiaAgora, copias, pastaDasCopias, restaura } from './copias'
+import { criaPonteNotch, notchLigado, type PonteNotch, perguntaTemNotch } from './notch'
 import {
   dados,
   defineEnderecoTailscale,
@@ -67,6 +69,7 @@ import {
   recursos,
   registros,
   rodando,
+  saudeDoBroto,
   sistema,
 } from './servidorLocal'
 
@@ -213,6 +216,16 @@ async function liga() {
     const versao = await ehBroto(c.endereco, 8000)
     if (!versao) throw new Error(`não alcancei ${c.endereco}`)
     registra({ tipo: 'app', texto: `Conectado a ${c.endereco}` })
+    // app e servidor em versões que não combinam: avisa em vez de quebrar em silêncio
+    const aviso = avisoDeVersao(app.getVersion(), (await saudeDoBroto(c.endereco, 8000)) ?? {})
+    if (aviso) {
+      registra({ tipo: 'erro', texto: aviso.texto })
+      void dialog.showMessageBox({
+        type: 'warning',
+        title: aviso.quem === 'app' ? 'O app precisa de atualização' : 'O servidor precisa de atualização',
+        message: aviso.texto,
+      })
+    }
   }
   carrega()
   await ligaMaquinasSalvas()
@@ -544,6 +557,7 @@ async function estado(): Promise<EstadoComputador> {
     atualizacao: c.atualizacao,
     naoDormir: c.naoDormir,
     acordado: acordado(),
+    notch: { disponivel: temAjudante, temNotch: temNotch(), ligado: notchAgora() },
     maquinas: c.maquinas
       .filter((m) => m.servidor === origem())
       .map(({ token: _, ...m }) => ({ ...m, conectada: conectorLigado({ ...m, token: '' }) })),
@@ -572,6 +586,7 @@ trata('muda', (a: AjustesApp) => {
   if (typeof a.abreAoLigar === 'boolean') mudaAbreAoLigar(a.abreAoLigar)
   salva({
     ...(typeof a.naoDormir === 'boolean' ? { naoDormir: a.naoDormir } : {}),
+    ...(typeof a.notch === 'boolean' && temAjudante ? { notch: a.notch } : {}),
     ...(a.copias
       ? {
           copias: {
@@ -589,6 +604,7 @@ trata('muda', (a: AjustesApp) => {
       ? { atualizacao: { ...c.atualizacao, automatica: a.atualizacao.automatica } }
       : {}),
   })
+  if (typeof a.notch === 'boolean') aplicaNotch()
   avisa()
   atualizaBandeja()
 })
@@ -707,6 +723,37 @@ trata('abre', (caminho: unknown) => {
   console.warn('[abre] caminho recusado: fora das pastas do app')
 })
 
+// ---- Broto no notch (ADR 0039, passo 5): só Mac, com o ajudante dentro do app
+
+const ajudanteNotch = join(recursos, 'broto-notch')
+const temAjudante = mac && existsSync(ajudanteNotch)
+/** Se alguma tela tem notch. Até o ajudante responder (uma vez só, na abertura), conta como não. */
+let temNotchCache = false
+const temNotch = () => temNotchCache
+let ponteNotch: PonteNotch | null = null
+const notchAgora = () =>
+  notchLigado({ plataforma: process.platform, temAjudante, escolha: config().notch, temNotch: temNotch() })
+
+/** Liga ou desliga o ajudante conforme o ajuste. Desligar encerra o processo dele. */
+function aplicaNotch() {
+  if (!notchAgora()) {
+    if (ponteNotch && ponteNotch.estado !== 'desligada') {
+      ponteNotch.desliga()
+      registra({ tipo: 'app', texto: 'Broto no notch desligado' })
+    }
+    return
+  }
+  ponteNotch ??= criaPonteNotch(ajudanteNotch, {
+    registra: (texto) => console.warn(`[notch] ${texto}`),
+    // aprovar e recusar pelo notch chegam no passo 4; até lá, qualquer ação abre o app
+    aoAgir: () => abreJanela(),
+  })
+  if (ponteNotch && (ponteNotch.estado === 'desligada' || ponteNotch.estado === 'desistiu')) {
+    ponteNotch.liga()
+    registra({ tipo: 'app', texto: 'Broto no notch ligado' })
+  }
+}
+
 // ---- ciclo de vida
 
 app.on('second-instance', abreJanela)
@@ -719,6 +766,7 @@ app.on('before-quit', (e) => {
   saindo = true
   e.preventDefault()
   encerraConectores()
+  ponteNotch?.desliga()
   paraServidor().then(() => app.quit())
 })
 
@@ -755,6 +803,13 @@ app.whenReady().then(async () => {
   })
   montaMenu()
   atualizaBandeja()
+  // a pergunta ao ajudante não trava a abertura; o ajuste vale assim que ele responde
+  if (temAjudante)
+    perguntaTemNotch(ajudanteNotch).then((sim) => {
+      temNotchCache = sim
+      aplicaNotch()
+    })
+  else aplicaNotch()
   atualizaFerramentas().then(avisa)
   agendaCopias(() => config().modo === 'local' && rodando())
   agendaAtualizacao(async () => !(await trabalhando()))

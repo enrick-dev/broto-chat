@@ -403,6 +403,11 @@ export interface Execucao {
   tentativas: number
   /** não roda antes disto (espera entre tentativas) */
   tentarEm: number | null
+  /**
+   * conversa de outra pessoa: só id, estado e agente vão para quem não participa (#662); pedido,
+   * título, passos, erro e conversa saem vazios
+   */
+  reservada?: boolean
   /** o cérebro que atendeu (guardado ao criar; execuções antigas ficam sem) */
   provedor: Provedor | null
   modelo: string | null
@@ -506,6 +511,11 @@ export interface Aprovacao {
   motivo: string
   /** "aprovar e liberar sempre" resolve (nenhuma regra de perguntar no caminho) */
   liberavel: boolean
+  /**
+   * conversa de outra pessoa e quem lê não decide o pedido: ferramenta, argumentos, título, resumo,
+   * motivo e conversa saem vazios (#662)
+   */
+  reservada?: boolean
   /** decidido só pelo servidor: ação que não volta (apagar, dinheiro, enviar); pede "segurar para aprovar" */
   irreversivel?: boolean
   estado: 'pendente' | 'aprovada' | 'recusada' | 'expirada'
@@ -524,7 +534,8 @@ export interface Aprovacao {
   criadoEm: number
 }
 
-export type LugarDecisao = 'conversa' | 'caixa' | 'celular'
+/** Onde a pessoa decidiu; 'notch' é o painel do Mac (#655). */
+export type LugarDecisao = 'conversa' | 'caixa' | 'celular' | 'notch'
 
 export type MetodoDecisao = 'toque' | 'segurar' | 'segurar_teclado' | 'dois_passos'
 

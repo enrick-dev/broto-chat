@@ -1254,10 +1254,29 @@ body {
   flex: none;
 }
 /* resumo de volta (#292): reaproveita a pilha; só o topo com dispensar e a lista de itens */
+.resumo-volta {
+  /* #580: nunca esconde a conversa; o resto rola por dentro */
+  max-height: 45vh;
+  overflow-y: auto;
+  /* sombra no fim só enquanto há mais para rolar: a capa (local) a esconde ao chegar no fim */
+  background:
+    linear-gradient(var(--superficie), var(--superficie)) center bottom / 100% 24px no-repeat local,
+    linear-gradient(transparent, color-mix(in srgb, var(--texto) 12%, transparent)) center bottom / 100% 20px
+    no-repeat scroll,
+    var(--superficie);
+}
+/* com pedido pendente, quem cede espaço é o resumo: o "Precisa de você" vem primeiro */
+.resumo-volta.com-pedido {
+  max-height: 25vh;
+}
 .resumo-volta-topo {
   display: flex;
   align-items: center;
   padding-right: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--superficie);
 }
 .resumo-volta-topo .pilha-topo {
   flex: 1;
@@ -4187,6 +4206,32 @@ button.painel-linha {
   justify-content: center;
 }
 
+/* #460: servidor sem HTTPS, fixa no alto para o dono */
+.faixa-https {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--atencao) 14%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--atencao) 45%, transparent);
+}
+.faixa-https .comando-maquina {
+  flex: 1;
+  min-width: 260px;
+  width: auto;
+  padding: 4px 6px 4px 10px;
+}
+.faixa-https code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
 /* perfil: faixa de pausado, versões das instruções, limite e sites */
 .aviso-faixa {
   display: flex;
@@ -5705,6 +5750,27 @@ html[data-app="mac"] .app-topo :is(button, a, input, nav, [role="button"], .topo
   background: none;
   accent-color: var(--principal);
   margin: 3px 0 0;
+}
+.alcance .passos-tailscale {
+  list-style: none;
+  counter-reset: passo;
+  margin: 2px 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 0.8333em;
+  color: var(--texto-suave);
+}
+.alcance .passos-tailscale li {
+  counter-increment: passo;
+  display: flex;
+  gap: 8px;
+}
+.alcance .passos-tailscale li::before {
+  content: counter(passo) ".";
+  flex: none;
+  min-width: 1.2em;
+  font-variant-numeric: tabular-nums;
 }
 .alcance .opcao-alcance .entrada {
   width: min(360px, 100%);

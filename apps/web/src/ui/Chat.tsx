@@ -1,7 +1,7 @@
 import type { Agente, Aprovacao, Execucao, Mensagem as Msg, Parte, Passo } from '@broto/tipos'
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { api, ErroApi } from '../api'
-import { useEstado } from '../store'
+import { api, erroDaDecisao } from '../api'
+import { recarrega, useEstado } from '../store'
 import { aprovo, cuidaDe } from '../telas/equipe/comum'
 import { BotaoAprovar, type ComoAprovou } from './BotaoAprovar'
 import { acorda, Broto, COR_HEX, reage } from './Broto'
@@ -11,7 +11,7 @@ import { CartaoDelegacao } from './Delegacao'
 import { CartaoProposta } from './Gestao'
 import { Icone } from './Icone'
 import { CartaoMemoria, CartaoMudanca, CartaoPagina, FormSegredo, nomeDoAutor } from './pecas'
-import { criarDigitacao, reacaoDoEnvio } from './reacoesChat'
+import { criarDigitacao, enviaComGesto } from './reacoesChat'
 import { Texto } from './Texto'
 
 /** Data do separador: "hoje, 20:47", "ontem, 09:10" ou "qua, 9 de dez, 20:47". */
@@ -445,12 +445,8 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
     try {
       await api.decide(ws, ap.id, d, sempre, como, ap.versao)
     } catch (e) {
-      // 409: o pedido mudou ou já foi decidido; o servidor diz o que fazer
-      setErro(
-        e instanceof ErroApi && e.status === 409
-          ? e.message
-          : 'Não deu para registrar sua decisão. Tente de novo.',
-      )
+      // 409: o pedido mudou ou já foi decidido; recarrega e o servidor diz o que fazer
+      setErro(erroDaDecisao(e, () => recarrega().catch(() => {})))
     } finally {
       setOcupado('')
     }
@@ -540,9 +536,6 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
 }
 
 /** O campo de mensagem: uma pílula com + à esquerda e enviar (ou parar) à direita. */
-/** O Broto leva uns 600 ms para sair do sono (o `morph` do estado dormindo no broto-pet). */
-const ABRE_OLHOS_MS = 600
-
 export function CampoMensagem({
   para,
   envia,
@@ -577,10 +570,12 @@ export function CampoMensagem({
       criarDigitacao({
         reage: (r) => {
           if (!agenteId) return
-          // dormindo: a 1ª tecla abre os olhos e o acompanhar vem depois que eles abrem (#554)
-          if (dormindo.current && acorda(agenteId)) setTimeout(() => reage(agenteId, r), ABRE_OLHOS_MS)
-          else reage(agenteId, r)
+          // cada acompanhar mantém os olhos abertos enquanto a pessoa digita
+          if (dormindo.current) acorda(agenteId)
+          reage(agenteId, r)
         },
+        // dormindo: a 1ª tecla abre os olhos e o acompanhar vem depois que eles abrem (#554)
+        acorda: () => (agenteId !== undefined && dormindo.current ? acorda(agenteId) : false),
       }),
     [agenteId],
   )
@@ -627,11 +622,18 @@ export function CampoMensagem({
     if (!t || enviando) return
     setEnviando(true)
     setErro('')
-    // o gesto do envio sai antes da resposta e vence os eventos do servidor dele (#554)
+    // o gesto do envio sai antes da resposta e vence os eventos do servidor dele (#554);
+    // se o envio falha, o Broto faz `ops` no lugar (#579)
     digitacao.para()
-    if (agenteId) reage(agenteId, reacaoDoEnvio(t, expressao), { daPessoa: true })
     try {
-      await envia(t)
+      await enviaComGesto(
+        t,
+        envia,
+        (r) => {
+          if (agenteId) reage(agenteId, r, { daPessoa: true })
+        },
+        expressao,
+      )
       setTexto('')
     } catch (e) {
       setErro((e as Error).message)
