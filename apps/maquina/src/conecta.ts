@@ -215,7 +215,7 @@ export function conectaMaquina(op: OpcoesMaquina) {
         return
       }
       if (m.t === 'pede') {
-        andamento.comeca(m.id, m.ordem.tipo)
+        andamento.comeca(conexao, m.id, m.ordem.tipo)
         let resposta: DaMaquina
         try {
           resposta = { t: 'resposta', id: m.id, ok: true, dados: await obedece(m.ordem) }
@@ -223,7 +223,7 @@ export function conectaMaquina(op: OpcoesMaquina) {
           resposta = { t: 'resposta', id: m.id, ok: false, erro: (erro as Error).message }
         }
         // a conexão caiu no meio: o servidor já deu a ordem como falha, a resposta não vale mais
-        if (andamento.termina(m.id)) manda(resposta)
+        if (andamento.termina(conexao, m.id) && socket === s) manda(resposta)
       } else if (m.t === 'abre-tela') abreTela(m.sessao, m.agente, m.somenteVer)
       else if (m.t === 'fecha-tela') {
         const st = streams.get(m.sessao)
@@ -236,12 +236,14 @@ export function conectaMaquina(op: OpcoesMaquina) {
       }
     }
     s.onclose = (e) => {
-      if (socket === s) socket = null
+      // só a conexão atual agenda a próxima: o fechamento atrasado de uma velha não duplica
+      const eraAtual = socket === s
+      if (eraAtual) socket = null
       for (const o of andamento.interrompidas(conexao))
         log(`ordem interrompida pela queda da conexão: ${o.tipo} (${o.id})`)
       if (parado) return
       // uma conexão velha, já trocada por outra ao acordar: não agenda nada
-      if (socket !== null) return
+      if (!eraAtual) return
       // token recusado: não adianta tentar de novo
       if (e.code === 4001) {
         log('o servidor recusou o token desta máquina')

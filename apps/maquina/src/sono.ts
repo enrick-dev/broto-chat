@@ -56,7 +56,8 @@ export interface OrdemEmAndamento {
 /**
  * As ordens em andamento por conexão. Quando a conexão cai (sono, rede), as que estavam nela
  * ficam interrompidas: o servidor já falhou o pedido com motivo, e a resposta atrasada não vai
- * para a conexão nova (lá esse id não existe).
+ * para a conexão nova. A chave é conexão mais id, porque os ids do servidor (o1, o2...) recomeçam
+ * do zero quando ele reinicia: um o1 velho não pode apagar nem engolir o o1 da conexão nova.
  */
 export class Andamento {
   private ordens = new Map<string, OrdemEmAndamento>()
@@ -74,25 +75,35 @@ export class Andamento {
     return this.conexao
   }
 
-  comeca(id: string, tipo: string) {
-    const o = { id, tipo, conexao: this.conexao, desde: this.agora() }
-    this.ordens.set(id, o)
+  /** a ordem chegou pela conexão `conexao` (a da mensagem, não a atual) */
+  comeca(conexao: number, id: string, tipo: string) {
+    const o = { id, tipo, conexao, desde: this.agora() }
+    this.ordens.set(chave(conexao, id), o)
     return o
   }
 
-  /** a ordem terminou: diz se a resposta ainda pode ir (a conexão é a mesma de quando chegou) */
-  termina(id: string) {
-    const o = this.ordens.get(id)
-    this.ordens.delete(id)
-    return Boolean(o && o.conexao === this.conexao)
+  /** a ordem terminou: diz se a resposta ainda pode ir (a conexão dela é a atual) */
+  termina(conexao: number, id: string) {
+    const k = chave(conexao, id)
+    const o = this.ordens.get(k)
+    this.ordens.delete(k)
+    return Boolean(o && conexao === this.conexao)
   }
 
-  /** a conexão caiu: devolve as ordens dela que ficaram sem resposta */
+  /** a conexão caiu: tira da lista e devolve as ordens dela que ficaram sem resposta */
   interrompidas(conexao: number) {
-    return [...this.ordens.values()].filter((o) => o.conexao === conexao)
+    const fora: OrdemEmAndamento[] = []
+    for (const [k, o] of this.ordens) {
+      if (o.conexao !== conexao) continue
+      fora.push(o)
+      this.ordens.delete(k)
+    }
+    return fora
   }
 
   get total() {
     return this.ordens.size
   }
 }
+
+const chave = (conexao: number, id: string) => `${conexao}:${id}`
