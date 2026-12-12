@@ -3091,8 +3091,11 @@ export function criaApp(d: Dependencias) {
     if (!feita) throw new ErroPedido(409, 'Essa aprovação já foi decidida.')
     if (b.sempre && b.decisao === 'aprovada' && ap.liberavel) {
       const a = db.agente(ap.agenteId)
-      if (a && !a.sempreAprovado.includes(ap.ferramenta)) {
-        const novo = db.atualizaAgente(a.id, { sempreAprovado: [...a.sempreAprovado, ap.ferramenta] })
+      // ferramenta de app: o "sempre" fica preso à impressão da definição de agora (ADR 0047)
+      const imp = a ? apps.impressaoDe(a, ap.ferramenta) : undefined
+      const chave = imp ? `${ap.ferramenta}@${imp}` : ap.ferramenta
+      if (a && !a.sempreAprovado.includes(chave)) {
+        const novo = db.atualizaAgente(a.id, { sempreAprovado: [...a.sempreAprovado, chave] })
         if (novo) avisa(ws.id, { tipo: 'agente', agente: novo })
       }
     }
@@ -4739,6 +4742,28 @@ export function criaApp(d: Dependencias) {
       })
     if (nova) avisa(ws.id, { tipo: 'conexao', conexao: nova })
     return c.json(nova)
+  })
+
+  // a pessoa decide que uma ferramenta de app só lê (a anotação do servidor não decide, ADR 0047)
+  w.put('/conexoes/:id/ferramentas/:nome/leitura', async (c) => {
+    exige(c, 'apps.conectar')
+    const conexao = doWs(db.conexao(c.req.param('id')), c.get('workspace'))
+    const b = await corpo(c, z.object({ soLeitura: z.boolean() }))
+    const nome = c.req.param('nome')
+    const feita = apps.marcaLeitura(conexao, nome, b.soLeitura)
+    if (!feita) throw new ErroPedido(404, 'Ferramenta não encontrada neste app.')
+    registraMudancaDaTela(c, {
+      alvoTipo: 'conexao',
+      alvoId: conexao.id,
+      alvoNome: conexao.nome,
+      acao: 'alterar',
+      antes: {
+        ferramenta: nome,
+        soLeitura: Boolean(conexao.ferramentas.find((x) => x.nome === nome)?.leituraDaPessoa),
+      },
+      depois: { ferramenta: nome, soLeitura: b.soLeitura, impressao: feita.impressao },
+    })
+    return c.json(feita.conexao)
   })
 
   w.post('/conexoes/:id/testar', async (c) => {

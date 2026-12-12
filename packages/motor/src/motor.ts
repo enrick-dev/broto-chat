@@ -1396,7 +1396,7 @@ export class Motor {
             const c: Chamada = { id: `ponte-${randomBytes(6).toString('hex')}`, nome, argumentos }
             const v = decide(
               acaoDe(f, argumentos),
-              camadasDe(agente, ws, agente.setorId ? db.setor(agente.setorId) : null),
+              camadasDe(agente, ws, agente.setorId ? db.setor(agente.setorId) : null, kit),
             )
             if (v.decisao === 'negar')
               return {
@@ -1507,7 +1507,7 @@ export class Motor {
         const resultados: Resultado[] = []
         const pendentes: { c: Chamada; v: Veredito }[] = []
         const aguardando: Id[] = []
-        const camadas = camadasDe(agente, ws, agente.setorId ? db.setor(agente.setorId) : null)
+        const camadas = camadasDe(agente, ws, agente.setorId ? db.setor(agente.setorId) : null, kit)
         for (const c of r.chamadas) {
           const f = acha(c.nome)
           const v = f ? decide(acaoDe(f, c.argumentos), camadas) : null
