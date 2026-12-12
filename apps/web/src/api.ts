@@ -39,6 +39,7 @@ import type {
   Tarefa,
   Workspace,
 } from '@broto/tipos'
+import { rascunhos } from './telas/rascunhoNoAparelho'
 
 export class ErroApi extends Error {
   constructor(
@@ -361,7 +362,12 @@ export const api = {
     id: string,
     d: { nome?: string; descricao?: string; permissoes?: ExcecaoCanal[] },
   ) => pede<Conversa>('PATCH', w(ws, `/conversas/${id}`), d),
-  apagaConversa: (ws: string, id: string) => pede('DELETE', w(ws, `/conversas/${id}`)),
+  apagaConversa: async (ws: string, id: string) => {
+    const r = await pede('DELETE', w(ws, `/conversas/${id}`))
+    // a conversa se foi: o rascunho dela (e das threads) some deste aparelho (#683)
+    rascunhos.apagaDaConversa(ws, id)
+    return r
+  },
   editaMensagem: (ws: string, id: string, texto: string) =>
     pede<Mensagem>('PATCH', w(ws, `/mensagens/${id}`), { texto }),
   refaz: (ws: string, id: string, threadId: string | null = null) =>
