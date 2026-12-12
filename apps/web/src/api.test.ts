@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { api, ErroApi } from './api'
+import { api, ErroApi, erroDaDecisao, FALHA_DECISAO } from './api'
 
 const fetchOriginal = globalThis.fetch
 afterEach(() => {
@@ -59,5 +59,30 @@ describe('api.guardaSegredo (#560)', () => {
     const corpos = fetchFalso()
     await api.guardaSegredo('ws1', 'ap1', 'segredo')
     expect(corpos[0]).toEqual({ decisao: 'aprovada', valor: 'segredo' })
+  })
+})
+
+describe('erro ao decidir uma aprovação (#557)', () => {
+  test('409: recarrega o cartão e mostra o texto do servidor', () => {
+    let recarregou = 0
+    const msg = erroDaDecisao(new ErroApi(409, 'Esse pedido mudou.'), () => recarregou++)
+    expect(msg).toBe('Esse pedido mudou.')
+    expect(recarregou).toBe(1)
+  })
+
+  test('outro erro: não recarrega e usa o texto padrão', () => {
+    let recarregou = 0
+    expect(erroDaDecisao(new ErroApi(500, 'x'), () => recarregou++)).toBe(FALHA_DECISAO)
+    expect(erroDaDecisao(new Error('rede'), () => recarregou++, 'rede')).toBe('rede')
+    expect(recarregou).toBe(0)
+  })
+
+  test('as telas de aprovação usam o mesmo tratamento', async () => {
+    const { readFileSync } = await import('node:fs')
+    for (const f of ['ui/Chat.tsx', 'ui/pecas.tsx', 'telas/Caixa.tsx']) {
+      const src = readFileSync(new URL(f, import.meta.url), 'utf8')
+      expect(src).toContain('erroDaDecisao(')
+      expect(src).not.toContain('e.status === 409')
+    }
   })
 })

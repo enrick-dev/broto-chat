@@ -30,6 +30,9 @@ Processo filho com stdin/stdout, um JSON por linha, com a versão primeiro: `{"v
   cartão), `execucoes` (passo atual), `reacao` (pedido, entrega ou falha) e `encerrar`.
 - Ajudante → app: `pronto` (as versões que fala, logo ao abrir), `permitir`, `recusar` e `abrir`
   com o id do pedido, e `erro` quando recusa uma linha.
+- Cada pedido traz a sua `versao` (#533). Permitir e recusar devolvem a versão que está na tela; se
+  ela não é mais a atual, o app não decide e manda a lista de novo. Se o servidor responde 409, o
+  app recarrega os pedidos (#557).
 - Versão desconhecida: o ajudante responde `erro` com `versao_desconhecida` e a versão recebida;
   o app registra e segue.
 - Risco alto não se aprova no notch: permitir vira abrir o app (nos dois lados).

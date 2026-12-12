@@ -1,8 +1,8 @@
 import type { Agente, Aprovacao, Mensagem as Msg, Parte, Passo } from '@broto/tipos'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, erroDaDecisao } from '../api'
 import { vai } from '../rota'
-import { useEstado } from '../store'
+import { recarrega, useEstado } from '../store'
 import { BotaoAprovar, type ComoAprovou } from './BotaoAprovar'
 import { Broto } from './Broto'
 import { Botao, Etiqueta, hora, horaMensagem, iniciais } from './base'
@@ -11,6 +11,9 @@ import { CartaoProposta, DesfazerMudanca } from './Gestao'
 import { Icone } from './Icone'
 import { nomeDoModelo } from './Modelo'
 import { Texto } from './Texto'
+
+/** 409 na aprovação: traz o pedido na versão nova (#557) */
+const atualiza = () => recarrega().catch(() => {})
 
 const RISCO: Record<Aprovacao['risco'], string> = {
   baixo: 'pede aprovação',
@@ -38,7 +41,7 @@ export function FormSegredo({ aprovacao, compacto }: { aprovacao: Aprovacao; com
       await api.guardaSegredo(ws, aprovacao.id, valor, login ? usuario : undefined, aprovacao.versao)
       setValor('')
     } catch (e) {
-      setErro((e as Error).message)
+      setErro(erroDaDecisao(e, atualiza, (e as Error).message))
     } finally {
       setOcupado(false)
     }
@@ -47,7 +50,7 @@ export function FormSegredo({ aprovacao, compacto }: { aprovacao: Aprovacao; com
     setOcupado(true)
     await api
       .decide(ws, aprovacao.id, 'recusada', false, undefined, aprovacao.versao)
-      .catch((e) => setErro((e as Error).message))
+      .catch((e) => setErro(erroDaDecisao(e, atualiza, (e as Error).message)))
     setOcupado(false)
   }
   return (
@@ -121,7 +124,7 @@ export function CartaoAprovacao({
     try {
       await api.decide(ws, aprovacao.id, d, sempre, como, aprovacao.versao)
     } catch (e) {
-      setErro((e as Error).message)
+      setErro(erroDaDecisao(e, atualiza, (e as Error).message))
     } finally {
       setOcupado(false)
     }

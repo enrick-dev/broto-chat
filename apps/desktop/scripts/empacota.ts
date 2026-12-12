@@ -18,7 +18,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { join, resolve } from 'node:path'
 import { packager } from '@electron/packager'
 import { $ } from 'bun'
-import { AJUDANTE_NOTCH, assinaApp } from './assinaturaMac'
+import { AJUDANTE_NOTCH, assinaApp, entitlementsPara } from './assinaturaMac'
 
 const aqui = resolve(import.meta.dir, '..')
 const raiz = resolve(aqui, '..', '..')
@@ -78,7 +78,12 @@ if (process.argv.includes('--servidor')) {
 }
 
 rmSync(join(build, 'app'), { recursive: true, force: true })
-rmSync(join(build, 'pacote'), { recursive: true, force: true })
+// só a pasta deste sistema e arquitetura: o lançamento empacota arm64 e x64 em seguida, e o
+// notarizaMac.ts precisa dos dois apps depois (ADR 0043)
+rmSync(join(build, 'pacote', `${pkg.productName}-${SO[plataforma]}-${arch}`), {
+  recursive: true,
+  force: true,
+})
 mkdirSync(join(build, 'app', 'dist'), { recursive: true })
 
 passo('interface')
@@ -188,13 +193,13 @@ const zip = join(build, `broto.chat-${pkg.version}-${plataforma}-${arch}.zip`)
 rmSync(zip, { force: true })
 if (plataforma === 'mac') {
   const appPath = join(saida, `${pkg.productName}.app`)
-  // sem assinatura, o macOS em Apple Silicon recusa abrir; ad-hoc basta para rodar
-  // (não é notarização: na primeira vez o Gatekeeper pede confirmação)
+  // sem assinatura, o macOS em Apple Silicon recusa abrir; ad-hoc basta para rodar, mas o
+  // Gatekeeper pede confirmação. Com Developer ID, o scripts/notarizaMac.ts notariza depois (ADR 0043)
   const identidade = process.env.MAC_IDENTIDADE || '-'
   passo(identidade === '-' ? 'assinatura ad-hoc, de dentro para fora' : 'assinatura, de dentro para fora')
   const rcodesign = process.env.RCODESIGN
   if (process.platform === 'darwin')
-    await assinaApp(appPath, { identidade, entitlements: join(recursos, 'entitlements.mac.plist') })
+    await assinaApp(appPath, { identidade, entitlements: entitlementsPara(recursos, identidade) })
   else if (rcodesign && existsSync(rcodesign)) await $`${rcodesign} sign ${appPath}`
   else console.log('  sem assinador: no Mac, rode  codesign --force --deep --sign - "broto.chat.app"')
   passo('zip')

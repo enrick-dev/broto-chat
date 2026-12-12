@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { type Config, cadastroAberto, VERSAO } from '@broto/config'
+import { type Config, cadastroAberto, VERSAO, VERSAO_MINIMA_APP } from '@broto/config'
 import type { Banco } from '@broto/db'
 import {
   Apps,
@@ -127,6 +127,7 @@ import { rotasGithubApp } from './githubApp'
 import { BloqueioTotp, ipDoPedido, Limitador, limitaPorIp, recusaComEspera } from './limite'
 import { CentralMaquinas, hashToken, novoToken } from './maquinas'
 import { catalogoDaPessoa, respondeMcp } from './mcp'
+import { notasDaVersao } from './notasVersao'
 import { criaNuvens, inicioDaVps, nomeDeHost, type ProvedorNuvem } from './nuvem'
 import {
   caminhoSeguro,
@@ -640,6 +641,7 @@ export function criaApp(d: Dependencias) {
       ok: true,
       app: 'broto.chat',
       versao: VERSAO,
+      versaoMinimaApp: VERSAO_MINIMA_APP,
       publico: cfg.PUBLIC_URL,
       maquina: { so: process.platform, arquitetura: process.arch },
     }),
@@ -915,6 +917,18 @@ export function criaApp(d: Dependencias) {
     return c.json({ ok: true })
   })
 
+  // "O que há de novo": as notas curtas da versão em uso e se esta pessoa já as viu (#480)
+  app.get('/api/conta/notas-versao', (c) => {
+    const p = eu(c)
+    return c.json({ versao: VERSAO, notas: notasDaVersao(VERSAO), visto: db.notaVista(p.id, VERSAO) })
+  })
+
+  app.post('/api/conta/notas-versao/visto', (c) => {
+    const p = eu(c)
+    db.marcaNotaVista(p.id, VERSAO)
+    return c.json({ ok: true })
+  })
+
   app.post('/api/conta/tokens', async (c) => {
     const p = eu(c)
     const b = await corpo(c, z.object({ nome: z.string().trim().min(1).max(80) }))
@@ -1036,7 +1050,10 @@ export function criaApp(d: Dependencias) {
   app.get('/api/conta', (c) => {
     const p = pessoaDoPedido(c, db)
     if (!p) return c.json({ pessoa: null, primeiroAcesso: db.contaPessoas() === 0 })
-    return c.json({ pessoa: p, workspaces: db.workspacesDe(p.id) })
+    const workspaces = db.workspacesDe(p.id)
+    // #460: só quem é dono recebe o aviso de servidor sem HTTPS (http e endereço que não é local)
+    const semHttps = urlInsegura(cfg.PUBLIC_URL) && workspaces.some((w) => w.cargo === 'dono')
+    return c.json({ pessoa: p, workspaces, ...(semHttps ? { semHttps: true } : {}) })
   })
 
   // ---- gatilho de rotina por webhook: público, protegido pelo segredo do endereço

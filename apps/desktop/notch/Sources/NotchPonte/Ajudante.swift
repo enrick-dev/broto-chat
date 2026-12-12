@@ -54,14 +54,15 @@ public final class Ajudante {
 
   /// A linha para o app quando a pessoa age. Pedido que o app não mandou: nada.
   /// Risco alto não se aprova no notch: permitir vira abrir o app.
+  /// Permitir e recusar levam a versão do pedido que está na tela (#557).
   public func acao(_ a: AcaoPessoa) -> String? {
     switch a {
     case .permitir(let id):
       guard let p = pedidos.first(where: { $0.id == id }) else { return nil }
-      return escreve(p.risco == .alto ? .abrir(id: id) : .permitir(id: id))
+      return escreve(p.risco == .alto ? .abrir(id: id) : .permitir(id: id, versao: p.versao))
     case .recusar(let id):
-      guard pedidos.contains(where: { $0.id == id }) else { return nil }
-      return escreve(.recusar(id: id))
+      guard let p = pedidos.first(where: { $0.id == id }) else { return nil }
+      return escreve(.recusar(id: id, versao: p.versao))
     case .abrir(let id):
       if let id, !pedidos.contains(where: { $0.id == id }) { return nil }
       return escreve(.abrir(id: id))
