@@ -1080,6 +1080,21 @@ export class Banco {
     this.roda('DELETE FROM setores WHERE id = ?', id)
   }
 
+  /**
+   * Cópia de um banco em arquivo sem migrar nem escrever nele: abre só para leitura e faz
+   * `VACUUM INTO`. É o que a cópia noturna da VPS usa, com o servidor ligado (#456). Falha se a
+   * origem não existe, em vez de criar um banco vazio.
+   */
+  static copiaDe(origem: string, destino: string) {
+    if (!existsSync(origem)) throw new Error(`banco não encontrado: ${origem}`)
+    const sql = new Database(origem, { readonly: true })
+    try {
+      sql.run(`VACUUM INTO '${destino.replaceAll("'", "''")}'`)
+    } finally {
+      sql.close()
+    }
+  }
+
   /** Uma cópia consistente do banco inteiro num arquivo novo (o banco segue em uso). */
   copia(destino: string) {
     this.sql.run(`VACUUM INTO '${destino.replaceAll("'", "''")}'`)
