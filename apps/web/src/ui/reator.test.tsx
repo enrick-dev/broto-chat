@@ -11,6 +11,9 @@ const CAT: InfoReacao[] = [
   { id: 'ops', grupo: 'plataforma', duracao: 1.9 },
   { id: 'segue-ponteiro', grupo: 'ponteiro', duracao: 4 },
   { id: 'varre-sala', grupo: 'olhar', duracao: 3.4 },
+  { id: 'timido', grupo: 'emocao', duracao: 2.6 },
+  { id: 'pensa-rapido', grupo: 'plataforma', duracao: 2 },
+  { id: 'confere-lista', grupo: 'plataforma', duracao: 3.2 },
 ]
 
 function monta(extra = {}) {
@@ -105,6 +108,33 @@ describe('reator', () => {
     expect(a.tocou).toEqual(['ops'])
     avanca(1000)
     expect(a.tocou).toEqual(['ops', 'olha-baixo'])
+  })
+
+  test('reação da pessoa no envio vence os eventos do servidor que chegam logo depois (#554)', () => {
+    const { r, avanca, alvo } = monta()
+    const a = alvo()
+    r.registra('ag', a.a)
+    expect(r.reage('ag', 'timido', { daPessoa: true })).toBe(true)
+    avanca(200)
+    r.reage('ag', 'pensa-rapido')
+    avanca(300)
+    r.reage('ag', 'confere-lista')
+    expect(a.tocou).toEqual(['timido'])
+    avanca(1500)
+    expect(a.tocou).toEqual(['timido'])
+    // o elogio toca inteiro (2,6 s) e só então entra o último evento
+    avanca(600)
+    expect(a.tocou).toEqual(['timido', 'confere-lista'])
+  })
+
+  test('reação da pessoa não espera a janela de um evento que acabou de tocar', () => {
+    const { r, avanca, alvo } = monta()
+    const a = alvo()
+    r.registra('ag', a.a)
+    r.reage('ag', 'pensa-rapido')
+    avanca(300)
+    r.reage('ag', 'timido', { daPessoa: true })
+    expect(a.tocou).toEqual(['pensa-rapido', 'timido'])
   })
 
   test('a troca do temperamento vale antes de tocar', () => {
