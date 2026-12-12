@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { config, VERSAO } from '@broto/config'
+import { config, VERSAO, VERSAO_MINIMA_APP } from '@broto/config'
 import { Banco } from '@broto/db'
 import { criaApp } from './app'
 import { criaCifra } from './cifra'
@@ -46,6 +46,8 @@ describe('api', () => {
     const r = await pede('GET', '/api/health')
     expect(r.status).toBe(200)
     expect(r.dados.versao).toBe(VERSAO)
+    expect(r.dados.versaoMinimaApp).toBe(VERSAO_MINIMA_APP)
+    expect(typeof r.dados.publico).toBe('string')
   })
 
   test('cadastro cria workspace, #geral e a Seiva', async () => {

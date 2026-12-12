@@ -10,6 +10,7 @@ import { NOME_CARGO } from '../ui/Gente'
 import { Icone } from '../ui/Icone'
 import { nomeDoModelo } from '../ui/Modelo'
 import { ComputadorAba as Computador } from './agente/ComputadorAba'
+import { CartaoComPonteiro } from './CartaoComPonteiro'
 import { PermissoesCanal, resumoPermissoes } from './equipe/PermissoesCanal'
 import { ComputadorDoAgente, MiniaturaTela } from './maquinas/ComputadorDoAgente'
 
@@ -107,7 +108,7 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
       <div className={`painel-rolagem ${sub !== 'raiz' ? 'painel-sub' : ''}`}>
         {sub === 'raiz' && (
           <>
-            <div className="painel-identidade">
+            <CartaoComPonteiro agente={agente} className="painel-identidade">
               <Broto
                 cor={agente.cor}
                 estado={agente.estado}
@@ -126,7 +127,7 @@ export function PainelAgente({ agenteId }: { agenteId: string }) {
               {agente.atividade && agente.estado !== 'parado' && (
                 <span className="painel-atividade">{agente.atividade}</span>
               )}
-            </div>
+            </CartaoComPonteiro>
 
             <MiniaturaTela agente={agente} abre={() => setSub('computador')} />
 

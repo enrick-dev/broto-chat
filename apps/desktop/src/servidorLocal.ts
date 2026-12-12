@@ -9,6 +9,7 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync }
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import type { SaudeServidor } from '@broto/tipos/versoes'
 import { app, safeStorage } from 'electron'
 import { config } from './config'
 import { confiaNoProxy, entradaLocalLigada } from './proxy'
@@ -205,6 +206,18 @@ export async function ehBroto(base: string, ms = 2500): Promise<string | null> {
     if (!r.ok) return null
     const j = (await r.json()) as { ok?: boolean; versao?: string }
     return j.ok ? (j.versao ?? 'dev') : null
+  } catch {
+    return null
+  }
+}
+
+/** A saúde completa do servidor (versão e mínima de app), ou null se não é um broto. */
+export async function saudeDoBroto(base: string, ms = 2500): Promise<SaudeServidor | null> {
+  try {
+    const r = await fetch(`${base.replace(/\/$/, '')}/api/health`, { signal: AbortSignal.timeout(ms) })
+    if (!r.ok) return null
+    const j = (await r.json()) as { ok?: boolean } & SaudeServidor
+    return j.ok ? j : null
   } catch {
     return null
   }

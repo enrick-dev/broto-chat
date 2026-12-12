@@ -660,4 +660,26 @@ export const MIGRACOES: string[] = [
     atualizado_em INTEGER NOT NULL
   );
   `,
+  // escopo da Conversa (#294): reduções por conversa e agente; anterior serve ao desfazer
+  `
+  CREATE TABLE conversa_escopo (
+    conversa_id TEXT NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+    agente_id TEXT NOT NULL REFERENCES agentes(id) ON DELETE CASCADE,
+    grupo TEXT NOT NULL,
+    acesso TEXT NOT NULL,
+    anterior TEXT,
+    pessoa_id TEXT,
+    criado_em INTEGER NOT NULL,
+    PRIMARY KEY (conversa_id, agente_id, grupo)
+  );
+  `,
+  // notas de versão vistas por pessoa (#480)
+  `
+  CREATE TABLE notas_vistas (
+    pessoa_id TEXT NOT NULL REFERENCES pessoas(id) ON DELETE CASCADE,
+    versao TEXT NOT NULL,
+    visto_em INTEGER NOT NULL,
+    PRIMARY KEY (pessoa_id, versao)
+  );
+  `,
 ]

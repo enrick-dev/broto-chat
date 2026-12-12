@@ -19,6 +19,8 @@ export const LINHA_MAX_NOTCH = 64 * 1024
 /** Limites de cada campo: o notch mostra pouco, e o ajudante não precisa de mais. */
 export const LIMITES_NOTCH = {
   id: 128,
+  /** a versão do pedido (#533): o servidor aceita até 64 */
+  versao: 64,
   nome: 80,
   texto: 280,
   passo: 140,
@@ -39,6 +41,11 @@ export interface AgenteNotch {
 
 export interface PedidoNotch {
   id: string
+  /**
+   * a versão do pedido que o notch mostra (#533, #557): volta no permitir e no recusar, e o
+   * servidor recusa (409) a decisão sobre uma versão velha
+   */
+  versao: string
   /** nome do agente que pede */
   agente: string
   /** o mesmo texto do cartão no app */
@@ -65,8 +72,8 @@ export type EntradaNotch =
 /** Ajudante → Electron. */
 export type SaidaNotch =
   | { v: 1; tipo: 'pronto'; versoes: number[] }
-  | { v: 1; tipo: 'permitir'; id: string }
-  | { v: 1; tipo: 'recusar'; id: string }
+  | { v: 1; tipo: 'permitir'; id: string; versao: string }
+  | { v: 1; tipo: 'recusar'; id: string; versao: string }
   | { v: 1; tipo: 'abrir'; id: string | null }
   | { v: 1; tipo: 'erro'; motivo: MotivoErroNotch; recebida?: number }
 
@@ -77,6 +84,7 @@ export type LeituraNotch<T> =
   | { ok: false; motivo: MotivoErroNotch; recebida?: number }
 
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/
+const VERSAO = /^[A-Za-z0-9_-]{1,64}$/
 const ESTADOS: readonly string[] = ['trabalhando', 'esperando', 'dormindo']
 const RISCOS: readonly string[] = ['baixo', 'medio', 'alto']
 const REACOES: readonly string[] = ['pedido', 'entrega', 'falha']
@@ -85,6 +93,7 @@ type Obj = Record<string, unknown>
 
 const ehObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x)
 const ehId = (x: unknown): x is string => typeof x === 'string' && ID.test(x)
+const ehVersao = (x: unknown): x is string => typeof x === 'string' && VERSAO.test(x)
 /** Texto curto de uma linha: sem caractere de controle (quebra de linha, tab, escape de terminal). */
 function semControle(x: string): boolean {
   for (let i = 0; i < x.length; i++) {
@@ -119,8 +128,9 @@ function ehAgente(x: unknown): x is AgenteNotch {
 function ehPedido(x: unknown): x is PedidoNotch {
   return (
     ehObj(x) &&
-    soCampos(x, ['id', 'agente', 'texto', 'risco']) &&
+    soCampos(x, ['id', 'versao', 'agente', 'texto', 'risco']) &&
     ehId(x.id) &&
+    ehVersao(x.versao) &&
     ehTexto(x.agente, LIMITES_NOTCH.nome) &&
     ehTexto(x.texto, LIMITES_NOTCH.texto) &&
     typeof x.risco === 'string' &&
@@ -208,7 +218,7 @@ export function leSaidaNotch(linha: string): LeituraNotch<SaidaNotch> {
         )
       case 'permitir':
       case 'recusar':
-        return soCampos(m, ['v', 'tipo', 'id']) && ehId(m.id)
+        return soCampos(m, ['v', 'tipo', 'id', 'versao']) && ehId(m.id) && ehVersao(m.versao)
       case 'abrir':
         return soCampos(m, ['v', 'tipo', 'id']) && (m.id === null || ehId(m.id))
       case 'erro':

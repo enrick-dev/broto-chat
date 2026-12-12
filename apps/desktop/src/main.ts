@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { join } from 'node:path'
 import type { AjustesApp, AlcanceApp, EstadoComputador } from '@broto/tipos'
+import { avisoDeVersao } from '@broto/tipos/versoes'
 import {
   app,
   BrowserWindow,
@@ -67,6 +68,7 @@ import {
   recursos,
   registros,
   rodando,
+  saudeDoBroto,
   sistema,
 } from './servidorLocal'
 
@@ -213,6 +215,16 @@ async function liga() {
     const versao = await ehBroto(c.endereco, 8000)
     if (!versao) throw new Error(`não alcancei ${c.endereco}`)
     registra({ tipo: 'app', texto: `Conectado a ${c.endereco}` })
+    // app e servidor em versões que não combinam: avisa em vez de quebrar em silêncio
+    const aviso = avisoDeVersao(app.getVersion(), (await saudeDoBroto(c.endereco, 8000)) ?? {})
+    if (aviso) {
+      registra({ tipo: 'erro', texto: aviso.texto })
+      void dialog.showMessageBox({
+        type: 'warning',
+        title: aviso.quem === 'app' ? 'O app precisa de atualização' : 'O servidor precisa de atualização',
+        message: aviso.texto,
+      })
+    }
   }
   carrega()
   await ligaMaquinasSalvas()

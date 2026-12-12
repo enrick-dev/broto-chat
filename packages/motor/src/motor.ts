@@ -71,6 +71,7 @@ import {
   definicaoBusca,
   LIMITE_PADRAO,
   liberadasDe,
+  semReferenciasOrfas,
   separa,
   textoDaBusca,
 } from './buscaFerramentas'
@@ -84,6 +85,7 @@ import {
   SISTEMA_AVALIADOR,
   SISTEMA_CURADORIA,
 } from './curadoria'
+import { aplicaReducoes } from './escopo'
 import {
   acaoDe,
   type Contexto,
@@ -609,6 +611,15 @@ export class Motor {
     })
   }
 
+  /** Reduções da conversa para o agente; erro de leitura vira null (o mais restrito). */
+  private reducoes(conversaId: Id, agenteId: Id): unknown {
+    try {
+      return this.o.db.reducoesConversa(conversaId, agenteId)
+    } catch {
+      return null
+    }
+  }
+
   private estado(ws: Id, agenteId: Id, estado: Agente['estado'], atividade = '') {
     const a = this.db.defineEstado(agenteId, estado, atividade)
     if (a) this.avisa(ws, { tipo: 'agente', agente: a })
@@ -1112,12 +1123,21 @@ export class Motor {
 
     // as ferramentas desta execução: as do broto (pelo acesso) e as dos apps conectados
     // sem máquina, nada de tela nem cofre na tela
+    // numa conversa, as reduções dela valem aqui (#561): o que a tela diz que não pode, a execução
+    // não tem. Sem conseguir ler as reduções, nada passa (aplicaReducoes com null)
+    const acessoDaVez = e.conversaId
+      ? aplicaReducoes(agente, ws.ajustes.principalId ?? null, this.reducoes(e.conversaId, agente.id))
+      : {
+          ...agente,
+          acessos: {
+            ...agente.acessos,
+            gestao: acessoEfetivo(agente, 'gestao', ws.ajustes.principalId),
+          },
+        }
+    if (!acessoDaVez.maquinaId) delete ctx.maquina
     const kit = [
-      ...disponiveis({
-        ...agente.acessos,
-        gestao: acessoEfetivo(agente, 'gestao', ws.ajustes.principalId),
-      }).filter((f) => agente.maquinaId || !DA_MAQUINA.has(f.nome)),
-      ...(this.o.apps?.ferramentasPara(agente) ?? []),
+      ...disponiveis(acessoDaVez.acessos).filter((f) => acessoDaVez.maquinaId || !DA_MAQUINA.has(f.nome)),
+      ...(this.o.apps?.ferramentasPara(acessoDaVez) ?? []),
     ]
     // ferramentas demais: as dos conectores ficam adiadas e o modelo as acha pela busca (ADR 0041).
     // a busca só olha este kit, já filtrado pelo acesso: o que o agente não pode usar nunca aparece
@@ -1141,6 +1161,7 @@ export class Motor {
       })
     }
     const acha = (nome: string) => kit.find((f) => f.nome === nome)
+    const nomesDoKit = new Set(kit.map((f) => f.nome))
 
     const executa = async (c: Chamada): Promise<Resultado & { aguarda?: Id }> => {
       const f = acha(c.nome)
@@ -1419,7 +1440,7 @@ export class Motor {
           comLimite('A resposta do provedor', this.o.tempoProvedorMs ?? 30 * 60_000, sinal, (s) =>
             provedor.responde({
               sistema: this.sistema(agente, ws),
-              turnos: aliviaImagens(historico),
+              turnos: aliviaImagens(semReferenciasOrfas(historico, nomesDoKit)),
               ferramentas: ferramentasDaVolta(),
               modelo: cerebro.modelo,
               esforco: agente.esforco,

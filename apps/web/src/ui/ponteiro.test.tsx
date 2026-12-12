@@ -75,6 +75,17 @@ describe('ponteiro no card', () => {
     expect(v.tocou).toEqual(['vigia-ponteiro'])
   })
 
+  test('rapido: false (lista): mouse rápido não reage, a pausa sim', () => {
+    const m = monta({ rapido: false })
+    m.p.entra()
+    m.p.mexe(0, 0)
+    m.avanca(100)
+    m.p.mexe(400, 0)
+    expect(m.tocou).toEqual([])
+    m.avanca(600)
+    expect(m.tocou).toEqual(['segue-ponteiro'])
+  })
+
   test('agente ocupado e mouse insistindo por 3 s: ignora, uma vez', () => {
     const m = monta({ ocupado: () => true })
     m.p.entra()
