@@ -1,7 +1,7 @@
 import type { Agente, Aprovacao, Execucao, Mensagem as Msg, Parte, Passo } from '@broto/tipos'
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { api, ErroApi } from '../api'
-import { useEstado } from '../store'
+import { api, erroDaDecisao } from '../api'
+import { recarrega, useEstado } from '../store'
 import { aprovo, cuidaDe } from '../telas/equipe/comum'
 import { BotaoAprovar, type ComoAprovou } from './BotaoAprovar'
 import { acorda, Broto, COR_HEX, reage } from './Broto'
@@ -445,12 +445,8 @@ export function PrecisaDeVoce({ aprovacoes }: { aprovacoes: Aprovacao[] }) {
     try {
       await api.decide(ws, ap.id, d, sempre, como, ap.versao)
     } catch (e) {
-      // 409: o pedido mudou ou já foi decidido; o servidor diz o que fazer
-      setErro(
-        e instanceof ErroApi && e.status === 409
-          ? e.message
-          : 'Não deu para registrar sua decisão. Tente de novo.',
-      )
+      // 409: o pedido mudou ou já foi decidido; recarrega e o servidor diz o que fazer
+      setErro(erroDaDecisao(e, () => recarrega().catch(() => {})))
     } finally {
       setOcupado('')
     }

@@ -51,6 +51,21 @@ export class ErroApi extends Error {
   }
 }
 
+/** O que a pessoa lê quando uma decisão de aprovação falha. */
+export const FALHA_DECISAO = 'Não deu para registrar sua decisão. Tente de novo.'
+
+/**
+ * Erro ao decidir uma aprovação. No 409 o pedido mudou ou já foi decidido: recarrega o cartão
+ * (o painel) para a pessoa ver a versão nova e mostra o texto do servidor (#557).
+ */
+export function erroDaDecisao(e: unknown, recarregar: () => unknown, padrao = FALHA_DECISAO) {
+  if (e instanceof ErroApi && e.status === 409) {
+    recarregar()
+    return e.message
+  }
+  return padrao
+}
+
 async function pede<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
   const r = await fetch(`/api${caminho}`, {
     method: metodo,
