@@ -291,7 +291,7 @@ function atualizaBandeja() {
     if (mac) img.setTemplateImage(true)
     bandeja = new Tray(mac ? img : img.resize({ width: 16, height: 16 }))
     bandeja.setToolTip(NOME)
-    if (!mac) bandeja.on('click', abreJanela)
+    if (!mac) bandeja.on('click', () => abreJanela())
   }
   const c = config()
   const usando = emUso()
@@ -320,7 +320,7 @@ function atualizaBandeja() {
           ]
         : []),
       { type: 'separator' },
-      { label: 'Abrir o broto.chat', click: abreJanela },
+      { label: 'Abrir o broto.chat', click: () => abreJanela() },
       { label: 'Este computador…', enabled: Boolean(c.modo), click: () => vai('ajustes/computador') },
       { label: 'Abrir no navegador', enabled: Boolean(origem()), click: () => shell.openExternal(origem()) },
       { type: 'separator' },
@@ -784,8 +784,8 @@ function aplicaNotch() {
 
 // ---- ciclo de vida
 
-app.on('second-instance', abreJanela)
-app.on('activate', abreJanela)
+app.on('second-instance', () => abreJanela())
+app.on('activate', () => abreJanela())
 app.on('window-all-closed', () => {
   // o broto continua na barra de menu (ou na bandeja)
 })
