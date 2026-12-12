@@ -61,9 +61,31 @@ describe('BotaoAprovar', () => {
       <BotaoAprovar irreversivel estado="decidido" decidiu={{ nome: 'Ana' }} onAprova={() => {}} />,
     )
     expect(h).toContain('Já decidido por Ana')
-    expect(h).toContain('disabled')
+    expect(h).toContain('aria-disabled="true"')
+    expect(h).not.toContain('disabled=""')
+    expect(h).toContain('role="status"')
     expect(h).toContain('botao-decidido')
     expect(h).not.toContain('Segurar para')
+    expect(h).not.toContain('<svg')
+  })
+  test('já decidido: ícone segue o resultado', () => {
+    const ok = renderToStaticMarkup(
+      <BotaoAprovar
+        estado="decidido"
+        decidiu={{ porVoce: true, resultado: 'aprovada' }}
+        onAprova={() => {}}
+      />,
+    )
+    const x = renderToStaticMarkup(
+      <BotaoAprovar
+        estado="decidido"
+        decidiu={{ porVoce: true, resultado: 'recusada' }}
+        onAprova={() => {}}
+      />,
+    )
+    expect(ok).toContain('m5 12 5 5')
+    expect(x).toContain('M6 6l12 12')
+    expect(x).toContain('Recusado por você')
   })
   test('texto do já decidido', () => {
     expect(textoDecidido()).toBe('Já decidido')

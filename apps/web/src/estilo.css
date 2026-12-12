@@ -4677,6 +4677,7 @@ kbd {
   gap: 4px;
 }
 .botao-segurar {
+  min-height: 44px;
   position: relative;
   overflow: hidden;
   touch-action: none;
@@ -4709,9 +4710,6 @@ kbd {
 .segurar-erro {
   max-width: 32ch;
 }
-.botao-segurar {
-  min-height: 44px;
-}
 .botao-rotulos {
   display: inline-grid;
 }
@@ -4729,7 +4727,8 @@ kbd {
   transition: none;
 }
 .botao.botao-decidido,
-.botao.botao-decidido:disabled {
+.botao.botao-decidido:hover,
+.botao.botao-decidido:active {
   background: transparent;
   border-color: var(--linha);
   color: var(--texto-suave);

@@ -125,10 +125,17 @@ export function BotaoAprovar({
   ) : null
 
   if (decidido) {
+    // Sem `disabled`: o foco do teclado fica no botão depois de aprovar (no disabled ele cairia no body).
+    const icone = decidiu?.resultado === 'aprovada' ? 'ok' : decidiu?.resultado === 'recusada' ? 'x' : null
     return (
-      <button type="button" className={`${classe} botao-decidido`} disabled>
-        <Icone nome="ok" tamanho={tamanho} />
-        {textoDecidido(decidiu)}
+      <button
+        type="button"
+        className={`${classe} botao-decidido`}
+        aria-disabled="true"
+        onClick={(e) => e.preventDefault()}
+      >
+        {icone ? <Icone nome={icone} tamanho={tamanho} /> : null}
+        <span role="status">{textoDecidido(decidiu)}</span>
       </button>
     )
   }
