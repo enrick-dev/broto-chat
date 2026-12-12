@@ -65,7 +65,16 @@ let nivelDoNotch = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWin
 final class Notch {
   let painel: PainelNotch
   private let vista = VistaIlha()
+  /// A página do broto (WKWebView). Sem os arquivos dela, o painel cai na ilha preta de antes.
+  private var pagina: PaginaDoNotch?
   private(set) var posicaoAtual: Posicao?
+  private var areaVista: AreaVista = .recolhido
+  private var ultimaCena: String?
+  /// o mouse entrou na área do notch (abre) ou saiu dela (fecha); roda na linha principal
+  var aoMouse: ((Bool) -> Void)?
+  /// a pessoa clicou em algo da página
+  var aoAgir: ((PedidoDaPagina) -> Void)?
+  private var mouseDentro = false
   /// UUID da tela escolhida pela pessoa (o ajuste vem no passo 5); nil: a de notch ou a da barra
   var telaEscolhida: String? {
     didSet { if telaEscolhida != oldValue { atualiza() } }
@@ -99,6 +108,16 @@ final class Notch {
     painel.ignoresMouseEvents = true
     vista.autoresizingMask = [.width, .height]
     painel.contentView = vista
+    if let pasta = pastaDaPagina() {
+      let p = PaginaDoNotch(pasta: pasta)
+      p.vista.frame = vista.bounds
+      p.vista.autoresizingMask = [.width, .height]
+      p.aoAgir = { [weak self] a in self?.aoAgir?(a) }
+      vista.addSubview(p.vista)
+      pagina = p
+    } else {
+      FileHandle.standardError.write(Data("broto-notch: sem a pasta notch-web; só a ilha preta\n".utf8))
+    }
 
     observa(NotificationCenter.default, NSApplication.didChangeScreenParametersNotification)
     let ws = NSWorkspace.shared.notificationCenter
@@ -163,8 +182,10 @@ final class Notch {
     if p != posicaoAtual {
       posicaoAtual = p
       painel.setFrame(p.painel, display: false)
-      vista.ilha = p.ilha.offsetBy(dx: -p.painel.minX, dy: -p.painel.minY)
+      // com a página, é ela que desenha; sem ela, a ilha preta
+      vista.ilha = pagina == nil ? p.ilha.offsetBy(dx: -p.painel.minX, dy: -p.painel.minY) : .zero
       vista.temNotch = p.temNotch
+      empurra()
     }
     // a tela da barra de menu é a origem das coordenadas CG
     let alturaPrincipal = telas.first?.frame.height ?? 0
@@ -179,10 +200,29 @@ final class Notch {
     acompanhaMouse()
   }
 
+  /// A cena nova do ajudante e a vista dela. Na linha principal.
+  func aplica(cena: String, vista nova: AreaVista) {
+    ultimaCena = cena
+    areaVista = nova
+    empurra()
+    acompanhaMouse()
+  }
+
+  /// Manda a cena e a geometria da vista de agora para a página.
+  private func empurra() {
+    guard let p = posicaoAtual, let cena = ultimaCena else { return }
+    pagina?.envia(cena: cena, geo: geoJSON(p, area: areaDaVista(p, areaVista)))
+  }
+
   private func acompanhaMouse() {
     guard let p = posicaoAtual, painel.isVisible else { return }
-    let dentro = p.ilha.contains(NSEvent.mouseLocation)
+    let dentro = areaDaVista(p, areaVista).contains(NSEvent.mouseLocation)
     if painel.ignoresMouseEvents == dentro { painel.ignoresMouseEvents = !dentro }
+    // aberto, vale a área aberta; recolhido ou aviso, entrar na área abre
+    if dentro != mouseDentro {
+      mouseDentro = dentro
+      aoMouse?(dentro)
+    }
   }
 
   static func dados(_ s: NSScreen) -> DadosTela {

@@ -136,3 +136,65 @@ final class AjudanteTests: XCTestCase {
     XCTAssertTrue(a.encerrado)
   }
 }
+
+final class CenaTests: XCTestCase {
+  private func objeto(_ a: Ajudante) -> [String: Any] {
+    (try? JSONSerialization.jsonObject(with: Data(cenaJSON(a).utf8))) as? [String: Any] ?? [:]
+  }
+
+  func testComecaRecolhidoEQuieto() {
+    let c = objeto(Ajudante())
+    XCTAssertEqual(c["vista"] as? String, "recolhido")
+    XCTAssertEqual((c["movimento"] as? [String: Any])?["fps"] as? Int, quadrosRecolhido)
+    XCTAssertNil(c["aviso"])
+  }
+
+  func testReacaoAbreOAvisoEDepoisVoltaARecolher() {
+    let a = Ajudante()
+    var mudancas = 0
+    a.aoMudar = { mudancas += 1 }
+    _ = a.recebe("{\"v\":1,\"tipo\":\"reacao\",\"agente\":\"Lia\",\"reacao\":\"entrega\",\"texto\":\"Pronto\"}")
+    XCTAssertEqual(a.vistaAtual, .aviso)
+    XCTAssertEqual(a.movimentoAtual, .cheio)
+    let c = objeto(a)
+    XCTAssertEqual(c["vista"] as? String, "aviso")
+    XCTAssertEqual((c["aviso"] as? [String: Any])?["texto"] as? String, "Pronto")
+    XCTAssertGreaterThan(mudancas, 0)
+    a.fimDoAviso(seq: a.avisoSeq)
+    XCTAssertEqual(a.vistaAtual, .recolhido)
+    XCTAssertNil(objeto(a)["aviso"])
+  }
+
+  func testReacaoMaisNovaSegueOAvisoQueOTempoAntigoNaoTira() {
+    let a = Ajudante()
+    _ = a.recebe("{\"v\":1,\"tipo\":\"reacao\",\"agente\":\"Lia\",\"reacao\":\"entrega\",\"texto\":\"Um\"}")
+    let velho = a.avisoSeq
+    _ = a.recebe("{\"v\":1,\"tipo\":\"reacao\",\"agente\":\"Max\",\"reacao\":\"falha\",\"texto\":\"Dois\"}")
+    a.fimDoAviso(seq: velho)
+    XCTAssertEqual(a.vistaAtual, .aviso)
+    a.fimDoAviso(seq: a.avisoSeq)
+    XCTAssertEqual(a.vistaAtual, .recolhido)
+  }
+
+  func testMouseAbreEVenceOAviso() {
+    let a = Ajudante()
+    _ = a.recebe("{\"v\":1,\"tipo\":\"reacao\",\"agente\":\"Lia\",\"reacao\":\"pedido\",\"texto\":\"Pede ok\"}")
+    a.mudaAberto(true)
+    XCTAssertEqual(a.vistaAtual, .aberto)
+    a.mudaAberto(false)
+    XCTAssertEqual(a.vistaAtual, .aviso)
+  }
+
+  func testPedidoDeRiscoAltoVaiSemPermitir() {
+    let a = Ajudante()
+    _ = a.recebe(pedidos)
+    let l = objeto(a)["pedidos"] as? [[String: Any]] ?? []
+    XCTAssertEqual(l.map { $0["podePermitir"] as? Bool }, [true, false])
+  }
+
+  func testMovimentoParadoComEconomiaDeEnergia() {
+    let a = Ajudante()
+    a.mudaEnergia(Energia(naBateria: true, nivel: 50, economia: true))
+    XCTAssertEqual((objeto(a)["movimento"] as? [String: Any])?["tipo"] as? String, "parado")
+  }
+}

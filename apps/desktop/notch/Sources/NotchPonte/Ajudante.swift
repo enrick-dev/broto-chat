@@ -39,6 +39,18 @@ public final class Ajudante {
   public private(set) var reduzMovimento = false
   /// Chamado quando o movimento muda; o painel e o WKWebView aplicam o novo valor.
   public var aoMudarMovimento: ((Movimento) -> Void)?
+  /// Chamado quando qualquer coisa que a tela mostra mudou (estado, pedidos, vista, movimento).
+  /// O painel refaz a cena. Roda na fila do ajudante.
+  public var aoMudar: (() -> Void)?
+
+  /// O aviso (3 s) está na tela: veio uma reação e o tempo ainda não acabou.
+  public private(set) var avisoAtivo = false
+  /// Conta cada reação nova: o painel agenda o fim do aviso e só vale se a conta não mudou.
+  public private(set) var avisoSeq = 0
+  /// O mouse está sobre o notch aberto (ou a pessoa o abriu por atalho).
+  public private(set) var abertoPelaPessoa = false
+  /// Quanto dura o aviso, em segundos.
+  public static let duracaoAviso: Double = 3
 
   /// Quanto o Broto se mexe agora.
   public var movimentoAtual: Movimento {
@@ -46,6 +58,32 @@ public final class Ajudante {
   }
 
   public init() {}
+
+  /// A vista que vale agora: aberto vence aviso, aviso vence recolhido.
+  public var vistaAtual: Vista {
+    if abertoPelaPessoa { return .aberto }
+    return avisoAtivo ? .aviso : .recolhido
+  }
+
+  /// Mouse entrou ou saiu da área do notch aberto. Saindo com pedido pendente, recolhe igual:
+  /// o pedido segue na lista e o "pede você" continua no notch recolhido.
+  public func mudaAberto(_ aberto: Bool) {
+    guard aberto != abertoPelaPessoa else { return }
+    abertoPelaPessoa = aberto
+    atualizaVista()
+  }
+
+  /// O tempo do aviso acabou. `seq` é o que o painel agendou: reação mais nova segura o aviso.
+  public func fimDoAviso(seq: Int) {
+    guard seq == avisoSeq, avisoAtivo else { return }
+    avisoAtivo = false
+    atualizaVista()
+  }
+
+  private func atualizaVista() {
+    mudaVista(vistaAtual)
+    aoMudar?()
+  }
 
   public func mudaVista(_ v: Vista) { mudaMovimento { vista = v } }
   public func mudaEnergia(_ e: Energia) { mudaMovimento { energia = e } }
@@ -55,7 +93,10 @@ public final class Ajudante {
     let antes = movimentoAtual
     muda()
     let depois = movimentoAtual
-    if depois != antes { aoMudarMovimento?(depois) }
+    if depois != antes {
+      aoMudarMovimento?(depois)
+      aoMudar?()
+    }
   }
 
   /// A primeira linha: as versões que o ajudante fala.
@@ -69,6 +110,7 @@ public final class Ajudante {
       return [escreve(.erro(motivo: motivo, recebida: recebida))]
     case .ok(let m):
       aplica(m)
+      aoMudar?()
       return []
     }
   }
@@ -90,6 +132,9 @@ public final class Ajudante {
       execucoes = l
     case .reacao(let agente, let reacao, let texto):
       ultimaReacao = (agente, reacao, texto)
+      avisoSeq += 1
+      avisoAtivo = true
+      mudaVista(vistaAtual)
     case .encerrar:
       encerrado = true
     }
@@ -107,6 +152,7 @@ public final class Ajudante {
       if decidindo.contains(id) { return nil }
       if case .permitir = a, p.risco == .alto { return escreve(.abrir(id: id)) }
       decidindo.insert(id)
+      aoMudar?()
       if case .permitir = a { return escreve(.permitir(id: id, versao: p.versao)) }
       return escreve(.recusar(id: id, versao: p.versao))
     case .abrir(let id):

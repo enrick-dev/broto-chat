@@ -1,4 +1,4 @@
-// Ajudante do notch do Mac (ADR 0039). Passo 2: o painel no notch, sem o broto ainda (passo 3).
+// Ajudante do notch do Mac (ADR 0039). Passo 3: o painel com o broto (WKWebView, sem rede).
 // Lê do stdin um JSON por linha, responde no stdout. Sai quando o app manda encerrar ou fecha o
 // stdin. Não abre rede, não lê arquivo, não guarda nada.
 //
@@ -11,6 +11,7 @@
 import AppKit
 import Foundation
 import NotchPonte
+import NotchTela
 
 if CommandLine.arguments.dropFirst().first == "--tem-notch" {
   print(temNotch() ? "1" : "0")
@@ -43,7 +44,43 @@ let sistema = Sistema(fila: fila) { energia, reduz in
   ajudante.mudaEnergia(energia)
   ajudante.mudaReduzMovimento(reduz)
 }
+// a cena que a página desenha: refeita a cada mudança do ajudante (roda na fila dele)
+func areaDe(_ v: Vista) -> AreaVista {
+  switch v {
+  case .recolhido: return .recolhido
+  case .aviso: return .aviso
+  case .aberto: return .aberto
+  }
+}
+var avisoAgendado = 0
+ajudante.aoMudar = {
+  let cena = cenaJSON(ajudante)
+  let area = areaDe(ajudante.vistaAtual)
+  DispatchQueue.main.async { notch.aplica(cena: cena, vista: area) }
+  // o aviso dura 3 s; reação mais nova adia, e o tempo velho não tira
+  if ajudante.avisoAtivo, ajudante.avisoSeq != avisoAgendado {
+    avisoAgendado = ajudante.avisoSeq
+    let seq = avisoAgendado
+    fila.asyncAfter(deadline: .now() + Ajudante.duracaoAviso) { ajudante.fimDoAviso(seq: seq) }
+  }
+}
+// entrar na área do notch abre; sair fecha
+notch.aoMouse = { dentro in fila.async { ajudante.mudaAberto(dentro) } }
+// o que a pessoa fez na página: permitir, recusar ou abrir; o ajudante decide e manda ao app
+notch.aoAgir = { pedido in
+  fila.async {
+    let a: AcaoPessoa
+    switch pedido {
+    case .permitir(let id): a = .permitir(id)
+    case .recusar(let id): a = .recusar(id)
+    case .abrir(let id): a = .abrir(id)
+    }
+    if let linha = ajudante.acao(a, origem: .clique) { manda(linha) }
+  }
+}
+
 fila.sync {
+  ajudante.aoMudar?()
   ajudante.mudaEnergia(energiaAgora())
   ajudante.mudaReduzMovimento(reduzMovimentoAgora())
   manda(ajudante.inicio())

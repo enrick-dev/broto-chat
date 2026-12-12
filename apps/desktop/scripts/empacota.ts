@@ -19,6 +19,7 @@ import { join, resolve } from 'node:path'
 import { packager } from '@electron/packager'
 import { $ } from 'bun'
 import { AJUDANTE_NOTCH, assinaApp, entitlementsPara } from './assinaturaMac'
+import { montaNotchWeb, PASTA_NOTCH_WEB } from './notchWeb'
 
 const aqui = resolve(import.meta.dir, '..')
 const raiz = resolve(aqui, '..', '..')
@@ -143,6 +144,8 @@ async function ajudanteNotch(): Promise<string | undefined> {
   return binario
 }
 const notch = await ajudanteNotch()
+// a página do notch (broto-pet.js e tokens) vai ao lado do binário, em Contents/Resources
+const notchWeb = notch ? montaNotchWeb(raiz, join(build, PASTA_NOTCH_WEB)) : undefined
 
 passo(`empacotando para ${plataforma} ${arch}`)
 const versaoElectron = pkg.devDependencies.electron as string
@@ -178,6 +181,7 @@ const [saida] = await packager({
     join(recursos, 'trayTemplate.png'),
     join(recursos, 'trayTemplate@2x.png'),
     ...(notch ? [notch] : []),
+    ...(notchWeb ? [notchWeb] : []),
   ],
   extendInfo: {
     NSMicrophoneUsageDescription: 'Para ditar mensagens aos agentes.',
