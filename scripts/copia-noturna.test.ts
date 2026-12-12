@@ -106,3 +106,11 @@ test('o serviço da cópia não recebe o ambiente do servidor (BROTO_SECRET)', (
   expect(unit).toContain('ProtectHome=true')
   expect(unit).toContain('PrivateTmp=true')
 })
+
+test('se a cópia falha, não sobra arquivo .parcial', () => {
+  const p = prepara()
+  writeFileSync(p.bin, '#!/bin/sh\necho "pela metade" > "$2"\nexit 1\n')
+  const r = roda(p)
+  expect(r.exitCode).not.toBe(0)
+  expect(readdirSync(join(p.dados, 'copias'))).toEqual([])
+})

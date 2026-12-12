@@ -13,7 +13,7 @@ O banco guarda os segredos do cofre cifrados com chaves que derivam do `BROTO_SE
 
 ## Enviar uma cópia cifrada para fora (opcional)
 
-Um disco perdido leva as cópias locais junto. Para mandar uma cópia para outro lugar, crie `/etc/broto-chat-copia.env` (leitura só do root) com o que quiser:
+Um disco perdido leva as cópias locais junto. Para mandar uma cópia para outro lugar, crie `/etc/broto-chat-copia.env` com o que quiser. Ele guarda chaves, então só o root lê: dono `root:root` e permissão `600` (o systemd lê como root e passa para o serviço).
 
 ```
 # senha da cifra (AES-256). Obrigatória para enviar. NÃO use o BROTO_SECRET; guarde fora da VPS.
@@ -30,6 +30,8 @@ AWS_SECRET_ACCESS_KEY=...
 Crie a senha: `head -c 32 /dev/urandom | base64 | sudo tee /etc/broto-chat-copia.senha`, depois `sudo chown broto /etc/broto-chat-copia.senha && sudo chmod 600 /etc/broto-chat-copia.senha`, e **copie essa senha para fora da VPS**: sem ela a cópia cifrada não abre.
 
 Sem a senha o script não envia nada (nunca sobe sem cifrar). Os arquivos vão como `broto-….db.enc`; na pasta de fora ficam as 14 mais novas, no S3 a limpeza é por regra de ciclo de vida do bucket.
+
+A cifra deixa a cópia de fora privada, mas ainda não protege contra alteração: quem consegue escrever no bucket ou na pasta de fora pode trocar o arquivo, e o restaurar não percebe. A conferência de integridade (HMAC ou `age`) vem na #556. Até lá, deixe a escrita no destino só para a VPS.
 
 ## Restaurar
 
