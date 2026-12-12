@@ -771,7 +771,6 @@ export class Banco {
     return r.changes > 0
   }
 
-  /** Fecha as outras sessões do navegador (depois de trocar a senha, por exemplo). */
   /** Apaga os tokens pessoais da pessoa; devolve quantos eram. */
   apagaTokens(pessoaId: Id): number {
     return this.roda("DELETE FROM sessoes WHERE pessoa_id = ? AND tipo = 'token'", pessoaId).changes
@@ -787,6 +786,7 @@ export class Banco {
     )
   }
 
+  /** Fecha as outras sessões do navegador (depois de trocar a senha, por exemplo). */
   fechaOutrasSessoes(pessoaId: Id, manterHash: string | null) {
     this.roda(
       "DELETE FROM sessoes WHERE pessoa_id = ? AND tipo = 'navegador' AND token_hash != ?",

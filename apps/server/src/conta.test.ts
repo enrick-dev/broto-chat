@@ -126,6 +126,14 @@ describe('conta, convites e preferências', () => {
       codigo: codigoTotp(i.dados.segredo, Date.now() - 30_000),
     })
     expect(ok.dados.doisFatores).toBe(true)
+    // com 2FA ligado, a sessão sozinha não troca o autenticador
+    const antes = await dona('GET', '/api/conta')
+    const troca = await dona('POST', '/api/conta/dois-fatores/ligar', {
+      segredo: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+      codigo: codigoTotp('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'),
+    })
+    expect(troca.status).toBe(409)
+    expect((await dona('GET', '/api/conta')).dados.pessoa.doisFatores).toBe(antes.dados.pessoa.doisFatores)
     const outro = navegador()
     const sem = await outro('POST', '/api/conta/entrar', { email: 'rita@ex.com', senha: '12345678' })
     expect(sem.status).toBe(401)
@@ -153,6 +161,10 @@ describe('conta, convites e preferências', () => {
       (await dona('POST', '/api/conta/dois-fatores/desligar', { senha: '12345678', codigo: '000000' }))
         .status,
     ).toBe(401)
+    // trocar a senha com 2FA ligado também pede o código
+    const senhaSemCodigo = await dona('POST', '/api/conta/senha', { atual: '12345678', nova: 'novasenha1' })
+    expect(senhaSemCodigo.status).toBe(401)
+    expect(senhaSemCodigo.dados.precisaCodigo).toBe(true)
     const off = await dona('POST', '/api/conta/dois-fatores/desligar', {
       senha: '12345678',
       codigo: codigoTotp(i.dados.segredo, Date.now() + 30_000),

@@ -930,9 +930,11 @@ export function criaApp(d: Dependencias) {
         atual: z.string(),
         nova: z.string().min(8, 'a senha precisa de pelo menos 8 caracteres').max(200),
         apagarTokens: z.boolean().optional(),
+        codigo: z.string().max(20).optional(),
       }),
     )
-    const recusa = await confereDeNovo(c, p, b.atual, 'A senha atual não confere.')
+    // com 2FA ligado, trocar a senha também pede o código: sessão mais senha não bastam (#577)
+    const recusa = await confereDeNovo(c, p, b.atual, 'A senha atual não confere.', b.codigo ?? '')
     if (recusa) return recusa
     db.atualizaPessoa(p.id, { senhaHash: await hashSenha(b.nova) })
     // quem tinha a senha antiga em outro navegador sai
@@ -973,8 +975,19 @@ export function criaApp(d: Dependencias) {
   app.post('/api/conta/dois-fatores/ligar', async (c) => {
     const p = eu(c)
     const b = await corpo(c, z.object({ segredo: z.string().min(16).max(64), codigo: z.string() }))
+    // com 2FA já ligado, trocar o autenticador só depois de desligar (que pede senha e código):
+    // sem isso a sessão sozinha trocaria o segredo e desfaria o resto (#577)
+    if (db.credenciais(p.id)?.totp)
+      throw new ErroPedido(409, 'O 2FA já está ligado. Desligue antes de trocar o autenticador.')
+    const chave = p.email.trim().toLowerCase()
+    const espera = totp.espera(chave)
+    if (espera) return recusaComEspera(c, espera)
     const passo = passoTotp(b.segredo, b.codigo)
-    if (passo === null) throw new ErroPedido(400, 'Esse código não confere. Tente o próximo.')
+    if (passo === null) {
+      totp.falhou(chave)
+      throw new ErroPedido(400, 'Esse código não confere. Tente o próximo.')
+    }
+    totp.acertou(chave)
     db.atualizaPessoa(p.id, { totp: await cifra.cifra(b.segredo) })
     // o código que ligou não serve para entrar logo depois
     db.gastaPassoTotp(p.id, passo)
