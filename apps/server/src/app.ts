@@ -127,7 +127,7 @@ import {
   type VisaoDoAviso,
 } from './avisoVisivel'
 import type { Cifra } from './cifra'
-import { criaEnviador } from './email'
+import { criaEnviador, type Enviador } from './email'
 import { recusaEnderecoLocal } from './enderecoLocal'
 import {
   Bilhetes,
@@ -191,6 +191,8 @@ export interface Dependencias {
   buscaGithub?: typeof fetch
   /** troca a consulta de registros TXT da prova de domínio do SSO (testes) */
   txt?: (nome: string) => Promise<string[][]>
+  /** troca o envio de e-mail (testes) */
+  enviador?: Enviador
 }
 
 const hashDe = (x: string) => createHash('sha256').update(x).digest()
@@ -509,7 +511,7 @@ export function criaApp(d: Dependencias) {
       comandos: { segundos: cfg.COMANDO_TIMEOUT_S, maxSaidaKb: cfg.COMANDO_MAX_SAIDA_KB },
       enderecoPonte: () => cfg.ENDERECO_INTERNO ?? `http://localhost:${cfg.PORT}`,
     })
-  const enviador = criaEnviador(cfg.SMTP_URL, cfg.SMTP_DE)
+  const enviador = d.enviador ?? criaEnviador(cfg.SMTP_URL, cfg.SMTP_DE)
   ganchosGestao.convidou = (cv, ws, quem) => {
     if (!enviador) return
     const nome = (quem && db.pessoa(quem)?.nome) || 'Alguém'
@@ -594,9 +596,36 @@ export function criaApp(d: Dependencias) {
     for (const m of db.quemQuerAviso(wsId, tipo)) {
       if (so && m.id !== so) continue
       if (para && !para.includes(m.id)) continue
+      // a mesma regra das rotas e do /eventos (#698); na dúvida, não manda
+      let pode = false
+      try {
+        pode = emailVisivel(ws, m.id, a)
+      } catch {}
+      if (!pode) continue
       if (emSilencio(db.preferencias(wsId, m.id), ws.ajustes.fuso)) continue
       enviador({ para: m.email, assunto, texto }).catch((e) => log.error('e-mail', { erro: descreveErro(e) }))
     }
+  }
+  /**
+   * O e-mail deste aviso pode ir para esta pessoa (#698)? Falha só para quem vê o agente e, se a
+   * execução é de uma conversa, participa dela ou decide os pedidos do agente; entrega pela regra
+   * da Biblioteca. Pedido de ok e menção já têm destino certo.
+   */
+  const emailVisivel = (ws: Workspace, pessoaId: Id, a: Aviso) => {
+    if (a.tipo === 'execucao') {
+      if (!visaoDe(ws, pessoaId).ve(a.execucao.agenteId)) return false
+      return leitorDe(ws, pessoaId, permissoesDe(contextoDe(ws, pessoaId))).trabalho(a.execucao)
+    }
+    if (a.tipo === 'entrega') {
+      const l = leitorDe(ws, pessoaId, permissoesDe(contextoDe(ws, pessoaId)))
+      return entregaVisivel(
+        a.entrega,
+        { ve: visaoDe(ws, pessoaId).ve, decide: l.decide },
+        l.participa,
+        conversaDaExecucao,
+      )
+    }
+    return true
   }
   const avisa = (ws: Id, a: Aviso) => {
     central.avisa(ws, a)
@@ -1334,20 +1363,18 @@ export function criaApp(d: Dependencias) {
   const permissoes = (c: Context<{ Variables: Vars }>) => permissoesDe(contexto(c))
 
   /** O que esta pessoa vê: escopo, setores e agentes (os da conversa dela sempre entram). */
-  const visao = (c: Context<{ Variables: Vars }>) => {
-    const ws = c.get('workspace')
-    const p = c.get('pessoa')
-    const m = db.membro(ws.id, p.id)
+  const visaoDe = (ws: Workspace, pessoaId: Id) => {
+    const m = db.membro(ws.id, pessoaId)
     const q = {
-      pessoaId: p.id,
+      pessoaId,
       escopo: m?.escopo ?? null,
       setores: m?.setores ?? [],
-      permissoes: permissoes(c),
+      permissoes: permissoesDe(contextoDe(ws, pessoaId)),
     }
     const escopo = escopoDe(q, ws.ajustes.visibilidade)
     const setores = db.setores(ws.id)
     if (escopo === 'tudo') return { escopo, setores, agentes: db.agentes(ws.id), ve: (_id: Id) => true }
-    const nasConversas = db.agentesDasConversasDe(ws.id, p.id)
+    const nasConversas = db.agentesDasConversasDe(ws.id, pessoaId)
     const agentes = agentesVisiveis(q, ws.ajustes.visibilidade, db.agentes(ws.id), setores, {
       principalId: ws.ajustes.principalId,
       nasConversas,
@@ -1360,6 +1387,7 @@ export function criaApp(d: Dependencias) {
       ve: (id: Id) => ids.has(id),
     }
   }
+  const visao = (c: Context<{ Variables: Vars }>) => visaoDe(c.get('workspace'), c.get('pessoa').id)
   /**
    * Corta uma lista pelo escopo da pessoa: fica o que é de um agente que ela vê, ou de nenhum
    * agente (uma tarefa só de pessoas, uma habilidade do time todo).
@@ -3093,7 +3121,9 @@ export function criaApp(d: Dependencias) {
   /** Arquiva de uma vez as tarefas feitas. */
   w.post('/tarefas/arquivar-feitas', (c) => {
     const ws = c.get('workspace')
-    for (const t of db.tarefas(ws.id).filter((x) => x.estado === 'feita' && !x.arquivada)) {
+    // só as do escopo da pessoa, como a lista de tarefas (#700)
+    const feitas = db.tarefas(ws.id).filter((x) => x.estado === 'feita' && !x.arquivada)
+    for (const t of doEscopo(c, feitas, (x) => x.agenteId)) {
       const x = db.atualizaTarefa(t.id, { arquivada: true })
       if (x) avisa(ws.id, { tipo: 'tarefa', tarefa: x })
     }
@@ -5459,7 +5489,7 @@ export function criaApp(d: Dependencias) {
       }
   }
 
-  return { app, motor, central, apps, maquinas, religaMaquinas, githubApp }
+  return { app, motor, central, apps, maquinas, religaMaquinas, githubApp, avisa }
 }
 
 function tipoDe(caminho: string) {

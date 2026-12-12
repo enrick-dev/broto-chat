@@ -60,7 +60,7 @@ input:focus,
 select:focus,
 textarea:focus {
   border-color: var(--ao-vivo);
-  outline: none;
+  outline: 2px solid transparent;
 }
 textarea {
   resize: vertical;
