@@ -30,12 +30,21 @@ export interface OpcoesApps {
   /** troca o transporte (testes) */
   transporteDe?: (c: Conexao) => Transport
   /**
+   * conexões por comando local (stdio) podem rodar neste servidor? Sem valor, não (#691): quem
+   * cria o Apps decide pela config, e uma conexão antiga não roda num servidor exposto.
+   */
+  stdio?: boolean
+  /**
    * Conferência de destino do MCP por HTTP e do OAuth (#527): toda requisição, e cada
    * redirecionamento, passa por buscaSegura. Exceções da rede interna (ex.: um servidor MCP
    * local) vêm do servidor, de forma explícita. Padrão: DNS do sistema, sem exceção.
    */
   rede?: Omit<OpcoesRede, 'confere'>
 }
+
+/** Texto da recusa de comando local, igual na rota e no motor. */
+export const STDIO_DESLIGADO =
+  'Este servidor não roda apps por comando local. Use um app por endereço (https://).'
 
 /** O que fica guardado (cifrado) de uma conexão OAuth. */
 interface DadosOAuth {
@@ -167,6 +176,7 @@ export class Apps {
   }
 
   private async transporte(c: Conexao): Promise<Transport> {
+    if (c.transporte === 'stdio' && !this.o.stdio) throw new Error(STDIO_DESLIGADO)
     if (this.o.transporteDe) return this.o.transporteDe(c)
     if (c.transporte === 'stdio') {
       const args = c.args.map((a) => (a.startsWith('~/') ? `${homedir()}${a.slice(1)}` : a))

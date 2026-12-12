@@ -95,6 +95,12 @@ export const esquema = z.object({
    * loopback, APP_TOKEN definido e pedido vindo do próprio computador, sem proxy.
    */
   ENTRAR_NESTE_COMPUTADOR: z.enum(['ligado', 'desligado']).default('desligado'),
+  /**
+   * conexões com apps por comando local (MCP stdio), que rodam no processo do servidor (#691, ADR
+   * 0044). Sem valor: ligadas só quando o servidor escuta em loopback e o endereço público também é
+   * deste computador (app de computador); num servidor exposto ficam desligadas.
+   */
+  CONEXOES_STDIO: z.enum(['ligado', 'desligado']).optional(),
   /** busca por embeddings na memória: desligada por padrão, só por escolha da pessoa */
   MEMORIA_EMBEDDINGS: z.enum(['ligado', 'desligado']).default('desligado'),
   /** modelo de embedding do Ollama usado na busca por similaridade da memória */
@@ -171,6 +177,28 @@ export function enderecoLocal(url: string): boolean {
 /** Quem não tem convite pode criar conta? Sempre pode no primeiro acesso (decidido na rota). */
 export function cadastroAberto(c: Pick<Config, 'CADASTRO_ABERTO' | 'PUBLIC_URL'>): boolean {
   return c.CADASTRO_ABERTO ? c.CADASTRO_ABERTO === 'true' : enderecoLocal(c.PUBLIC_URL)
+}
+
+/** O nome aponta só para este computador (loopback)? Rede privada não conta. */
+export function soEsteComputador(host: string): boolean {
+  const h = host.replace(/^\[|\]$/g, '').toLowerCase()
+  return h === 'localhost' || h === '::1' || /^127(\.\d{1,3}){3}$/.test(h)
+}
+
+/**
+ * Conexões por comando local podem rodar? Com `CONEXOES_STDIO` vale o que foi escolhido. Sem ele,
+ * só quando o servidor escuta em loopback e o endereço público também é deste computador: um túnel
+ * (funnel) ou um proxy expõem o servidor mesmo com HOST em loopback.
+ */
+export function conexoesStdio(c: Pick<Config, 'CONEXOES_STDIO' | 'HOST' | 'PUBLIC_URL'>): boolean {
+  if (c.CONEXOES_STDIO) return c.CONEXOES_STDIO === 'ligado'
+  let publico: string
+  try {
+    publico = new URL(c.PUBLIC_URL).hostname
+  } catch {
+    return false
+  }
+  return soEsteComputador(c.HOST) && soEsteComputador(publico)
 }
 
 let cache: Config | undefined
