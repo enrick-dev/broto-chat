@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { conferirDestino, enderecoPrivado, type Resolver } from './destinoSeguro'
+import { buscaSegura, conferirDestino, enderecoPrivado, type Resolver } from './destinoSeguro'
+import { type Contexto, FERRAMENTAS } from './ferramentas'
 
 const dns =
   (mapa: Record<string, string[]>): Resolver =>
@@ -106,5 +107,168 @@ describe('conferirDestino', () => {
     const saltos = ['https://exemplo.com/r', 'http://169.254.169.254/']
     const resultados = await Promise.all(saltos.map((s) => conferirDestino(s, resolver)))
     expect(resultados.map((r) => r.ok)).toEqual([true, false])
+  })
+})
+
+describe('buscaSegura', () => {
+  const dns: Record<string, string[]> = {
+    'publico.exemplo': ['93.184.216.34'],
+    'outro.exemplo': ['93.184.216.35'],
+    'rebind.exemplo': ['127.0.0.1'],
+  }
+  const resolver: Resolver = async (h) => dns[h] ?? []
+  const roteiro = (respostas: Record<string, () => Response>) => {
+    const pedidos: Array<{ url: string; init: RequestInit }> = []
+    const f = async (url: string, init: RequestInit) => {
+      pedidos.push({ url, init })
+      const r = respostas[url]
+      if (!r) throw new Error(`sem resposta para ${url}`)
+      return r()
+    }
+    return { f, pedidos }
+  }
+  const vai =
+    (para: string, status = 302) =>
+    () =>
+      new Response(null, { status, headers: { location: para } })
+
+  test('segue redirecionamento público e devolve a resposta final', async () => {
+    const { f, pedidos } = roteiro({
+      'http://publico.exemplo/a': vai('/b'),
+      'http://publico.exemplo/b': () => new Response('ok'),
+    })
+    const r = await buscaSegura('http://publico.exemplo/a', {}, { resolver, fetch: f })
+    expect(await r.text()).toBe('ok')
+    expect(pedidos.map((p) => p.url)).toEqual(['http://publico.exemplo/a', 'http://publico.exemplo/b'])
+    expect(pedidos.every((p) => p.init.redirect === 'manual')).toBe(true)
+  })
+
+  test('redirecionamento para metadados da nuvem é recusado antes do pedido', async () => {
+    const { f, pedidos } = roteiro({
+      'http://publico.exemplo/a': vai('http://169.254.169.254/latest/meta-data/'),
+    })
+    await expect(buscaSegura('http://publico.exemplo/a', {}, { resolver, fetch: f })).rejects.toThrow(
+      'rede interna',
+    )
+    expect(pedidos).toHaveLength(1)
+  })
+
+  test('nome que resolve para loopback é recusado sem pedido nenhum', async () => {
+    const { f, pedidos } = roteiro({})
+    await expect(buscaSegura('http://rebind.exemplo/', {}, { resolver, fetch: f })).rejects.toThrow(
+      'rede interna',
+    )
+    expect(pedidos).toHaveLength(0)
+  })
+
+  test('redirecionamento para nome que resolve para loopback também é recusado', async () => {
+    const { f } = roteiro({ 'http://publico.exemplo/a': vai('http://rebind.exemplo:8080/api') })
+    await expect(buscaSegura('http://publico.exemplo/a', {}, { resolver, fetch: f })).rejects.toThrow(
+      'rede interna',
+    )
+  })
+
+  test('exceção explícita libera o host interno', async () => {
+    const { f } = roteiro({ 'http://localhost:11434/api/tags': () => new Response('modelos') })
+    const r = await buscaSegura(
+      'http://localhost:11434/api/tags',
+      {},
+      { resolver, fetch: f, excecoes: ['localhost:11434'] },
+    )
+    expect(await r.text()).toBe('modelos')
+  })
+
+  test('para depois de 5 saltos', async () => {
+    const { f } = roteiro({ 'http://publico.exemplo/laco': vai('/laco') })
+    await expect(buscaSegura('http://publico.exemplo/laco', {}, { resolver, fetch: f })).rejects.toThrow(
+      'Redirecionamentos demais',
+    )
+  })
+
+  test('303 vira GET sem corpo; credencial não segue para outra origem', async () => {
+    const { f, pedidos } = roteiro({
+      'http://publico.exemplo/a': vai('http://outro.exemplo/b', 303),
+      'http://outro.exemplo/b': () => new Response('ok'),
+    })
+    await buscaSegura(
+      'http://publico.exemplo/a',
+      {
+        method: 'POST',
+        body: '{}',
+        headers: { authorization: 'Bearer x', 'content-type': 'application/json' },
+      },
+      { resolver, fetch: f },
+    )
+    const segundo = pedidos[1]?.init
+    expect(segundo?.method).toBe('GET')
+    expect(segundo?.body).toBeUndefined()
+    const h = new Headers(segundo?.headers)
+    expect(h.get('authorization')).toBeNull()
+    expect(h.get('content-type')).toBe('application/json')
+  })
+
+  test('confere de quem chama roda em cada salto', async () => {
+    const vistos: string[] = []
+    const { f } = roteiro({
+      'http://publico.exemplo/a': vai('http://outro.exemplo/b'),
+      'http://outro.exemplo/b': () => new Response('ok'),
+    })
+    await expect(
+      buscaSegura(
+        'http://publico.exemplo/a',
+        {},
+        {
+          resolver,
+          fetch: f,
+          confere: (u) => {
+            vistos.push(u)
+            if (u.includes('outro.exemplo')) throw new Error('site fora da lista')
+          },
+        },
+      ),
+    ).rejects.toThrow('site fora da lista')
+    expect(vistos).toEqual(['http://publico.exemplo/a', 'http://outro.exemplo/b'])
+  })
+})
+
+describe('ferramentas de rede', () => {
+  const ferramenta = (nome: string) => {
+    const f = FERRAMENTAS.find((x) => x.nome === nome)
+    if (!f) throw new Error(nome)
+    return f
+  }
+  const ctx = (sitesLiberados: string[] | null, pedidos: string[]) =>
+    ({
+      agente: { sitesLiberados },
+      rede: {
+        resolver: async () => ['127.0.0.1'],
+        fetch: async (u: string) => {
+          pedidos.push(u)
+          return new Response('<p>dentro</p>', { headers: { 'content-type': 'text/html' } })
+        },
+      },
+    }) as unknown as Contexto
+
+  test('abrir_pagina e chamar_api não alcançam a rede interna com a lista vazia', async () => {
+    const pedidos: string[] = []
+    await expect(
+      ferramenta('abrir_pagina').executa(ctx(null, pedidos), { url: 'http://127.0.0.1:4310/api/conta' }),
+    ).rejects.toThrow('rede interna')
+    await expect(
+      ferramenta('chamar_api').executa(ctx(null, pedidos), {
+        url: 'http://169.254.169.254/latest/api/token',
+        metodo: 'PUT',
+      }),
+    ).rejects.toThrow('rede interna')
+    expect(pedidos).toHaveLength(0)
+  })
+
+  test('host interno escrito na lista de sites do agente vale como exceção', async () => {
+    const pedidos: string[] = []
+    const r = await ferramenta('abrir_pagina').executa(ctx(['http://localhost:11434'], pedidos), {
+      url: 'http://localhost:11434/api/tags',
+    })
+    expect(String(r)).toContain('dentro')
+    expect(pedidos).toEqual(['http://localhost:11434/api/tags'])
   })
 })
