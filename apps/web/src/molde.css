@@ -4538,6 +4538,41 @@ button.painel-linha {
   letter-spacing: 0.2em;
   font-variant-numeric: tabular-nums;
 }
+.form-senha .campo-codigo {
+  flex: 0 0 auto;
+  width: 9.5em;
+  min-width: 0;
+}
+.campo-codigo:placeholder-shown {
+  letter-spacing: normal;
+}
+/* aviso dos tokens na troca de senha (#597): linha inteira, texto neutro e ícone de atenção */
+.aviso-tokens {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.aviso-tokens-texto {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--texto-suave);
+}
+.aviso-tokens-texto svg {
+  flex: none;
+  color: var(--atencao);
+}
+.aviso-tokens-opcao {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  font-size: 13px;
+  cursor: pointer;
+}
 .campo-curto {
   width: 96px;
 }

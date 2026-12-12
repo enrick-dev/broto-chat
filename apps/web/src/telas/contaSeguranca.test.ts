@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import {
   avisoTokens,
+  esperaDoErro,
   mensagemDeErro,
   pedeCodigo,
+  relogio,
   rotuloApagar,
   senhaTrocada,
   tempoDeEspera,
@@ -14,6 +16,16 @@ describe('senha e 2FA na Conta (#597)', () => {
     expect(mensagemDeErro({ status: 429, espera: 125 })).toBe('Muitas tentativas. Tente de novo em 3 min.')
     expect(mensagemDeErro({ status: 429 })).toBe('Muitas tentativas. Espere um pouco e tente de novo.')
     expect(tempoDeEspera(0.2)).toBe('1 s')
+  })
+  test('contagem do botão no 429', () => {
+    expect(relogio(179)).toBe('2:59')
+    expect(relogio(60)).toBe('1:00')
+    expect(relogio(5.2)).toBe('0:06')
+    expect(relogio(-3)).toBe('0:00')
+    expect(esperaDoErro({ status: 429, espera: 180 })).toBe(180)
+    expect(esperaDoErro({ status: 429 })).toBe(0)
+    expect(esperaDoErro({ status: 401, espera: 30 })).toBe(0)
+    expect(esperaDoErro(null)).toBe(0)
   })
   test('outros erros usam a mensagem do servidor', () => {
     expect(mensagemDeErro({ status: 403, message: 'A senha não confere.' })).toBe('A senha não confere.')

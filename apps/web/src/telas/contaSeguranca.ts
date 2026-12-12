@@ -7,6 +7,18 @@ export function tempoDeEspera(segundos: number) {
   return `${Math.ceil(s / 60)} min`
 }
 
+/** "2:59": o que falta, no botão, enquanto o 429 segura a nova tentativa. */
+export function relogio(segundos: number) {
+  const s = Math.max(0, Math.ceil(segundos))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+/** Segundos que o servidor pediu para esperar (Retry-After de um 429); 0 se não pediu. */
+export function esperaDoErro(x: unknown) {
+  const e = (x ?? {}) as ErroLike
+  return e.status === 429 && e.espera && e.espera > 0 ? e.espera : 0
+}
+
 interface ErroLike {
   status?: number
   message?: string
