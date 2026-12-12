@@ -144,6 +144,10 @@ por busca vetorial e o adaptador Postgres para vários servidores.
 Para entrar com OAuth nos apps, `PUBLIC_URL` precisa ser o endereço que o seu navegador usa
 (o padrão é `http://localhost:3000`).
 
+## Contribuir
+
+Como abrir issue e pull request, rodar e testar: [CONTRIBUTING.md](CONTRIBUTING.md). Convivência: [Código de Conduta](CODE_OF_CONDUCT.md). Falha de segurança vai em privado: [SECURITY.md](SECURITY.md).
+
 ## Licença
 
 AGPL-3.0. Contribuições de fora entram pelo acordo em [CLA.md](CLA.md). O nome e o mascote são marcas do broto.chat (ver [NOTICE](NOTICE)).
