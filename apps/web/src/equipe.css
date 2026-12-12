@@ -224,10 +224,22 @@
   border-left: 0;
   transform: none;
 }
+/* caixa e rádio desabilitados mantêm a borda de campo (pequenos demais para a linha leve);
+ * a opacidade de 0,55 vale para o controle e o rótulo juntos, como nos campos */
 .caixinha:disabled {
-  border-color: var(--linha);
-  opacity: 0.4;
+  opacity: 0.55;
   cursor: default;
+}
+.caixinha:disabled:not(:checked) {
+  border-color: var(--linha-campo);
+}
+label:has(> .caixinha:disabled):not(.desativada),
+.opcao-radio:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+label:has(> .caixinha:disabled) > .caixinha:disabled {
+  opacity: 1;
 }
 
 /* chips */
@@ -816,8 +828,11 @@ label.linha-marcavel:hover {
   border-color: var(--ao-vivo);
 }
 .opcao-radio input:disabled {
-  border-color: var(--linha);
+  opacity: 1;
   cursor: default;
+}
+.opcao-radio input:disabled:not(:checked) {
+  border-color: var(--linha-campo);
 }
 .opcao-radio input:checked::after {
   transform: scale(1);
