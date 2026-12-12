@@ -23,6 +23,25 @@ Leia antes de mexer. Vale para qualquer agente (Claude Code, Codex, etc.).
 - **Autoria:** tudo que vai ao GitHub (commits e PRs) leva co-author do Claude, e somente dele (`Co-Authored-By: Claude ...`). Nenhum nome de agente como autor ou co-autor. Não reescrever o histórico antigo.
 - **Teste o fluxo, não só os testes:** caminhos em `docs/como-testar.md`. Nunca digite a senha de alguém.
 
+## Fronteiras entre pacotes
+
+Cada app ou pacote só importa o que está na linha dele. O CI confere com `bun scripts/fronteiras.ts`.
+
+| Quem | Pode importar |
+| --- | --- |
+| `packages/tipos`, `packages/tokens` | nada do repositório |
+| `packages/config` | tipos |
+| `packages/db` | tipos, config |
+| `packages/motor` | tipos, config, db |
+| `apps/server` | tipos, config, db, motor, tokens |
+| `apps/web` | tipos, tokens (nunca server, db, motor ou config) |
+| `apps/desktop`, `apps/maquina` | tipos, config |
+| `apps/broto` | maquina, tipos, config |
+
+Pacote nunca importa app. Ler o `package.json` (versão) vale em qualquer lugar. Exceção só com motivo e issue, na lista `EXCECOES` do script.
+
+Dependência nova precisa de licença compatível com a AGPL-3.0 (`bun scripts/licencas.ts`) e de justificativa na issue.
+
 ## Onde ler antes
 
 - `docs/produto.md`: princípios, cores por papel, estrutura das telas e o Broto vivo.
