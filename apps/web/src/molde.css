@@ -1380,6 +1380,7 @@ body {
 .campo-pilula textarea:focus {
   outline: none;
   box-shadow: none;
+  background: transparent;
 }
 .campo-pilula textarea::placeholder {
   color: var(--texto-fraco);

@@ -74,6 +74,7 @@ import {
   separa,
   textoDaBusca,
 } from './buscaFerramentas'
+import { envelope, REGRA_ENVELOPE } from './conteudoDeFora'
 import {
   CURAR_A_CADA_MS,
   CURAR_A_PARTIR,
@@ -808,6 +809,7 @@ export class Motor {
         : 'Você tem um computador próprio: uma pasta de trabalho onde pode ler e escrever arquivos.',
       'Quando produzir um documento, escreva o arquivo e use a ferramenta entregar.',
       'Ações arriscadas (rodar comandos, enviar dados) podem pedir o ok de uma pessoa; isso é normal, apenas siga.',
+      REGRA_ENVELOPE,
       outros ? `Colegas que você pode chamar: ${outros}.` : '',
       agente.instrucoes ? `\nInstruções de quem cuida de você:\n${agente.instrucoes}` : '',
       this.memoriaDe(agente),
@@ -1151,6 +1153,8 @@ export class Motor {
         categoria: 'conhecimento',
         risco: () => 'baixo',
         titulo: (a) => `Procurando ferramentas: ${String(a.consulta ?? '').slice(0, 60)}`,
+        // nome e descrição vêm do servidor do app: entram no envelope como dado (#526)
+        deFora: () => 'busca de ferramentas dos apps',
         executa: async (_ctx, a) => {
           const achadas = busca(String(a.consulta ?? ''), adiadas, Number(a.limite) || 5)
           return { texto: textoDaBusca(achadas), referencias: achadas.map((f) => f.nome) }
@@ -1195,14 +1199,16 @@ export class Motor {
           return { chamadaId: c.id, nome: c.nome, conteudo: '', aguarda: r.aguarda }
         }
         marcaUltimo('feito')
-        const conteudo = typeof r === 'string' ? r : r.texto
+        const bruto = typeof r === 'string' ? r : r.texto
+        // o que vem de fora vai limpo e embrulhado como dado, nunca como instrução
+        const conteudo = f.deFora ? envelope(f.deFora(c.argumentos), bruto) : bruto
         if (ef) db.fechaEfeito(ef.id, 'feito', conteudo)
         return typeof r === 'string'
-          ? { chamadaId: c.id, nome: c.nome, conteudo: r }
+          ? { chamadaId: c.id, nome: c.nome, conteudo }
           : {
               chamadaId: c.id,
               nome: c.nome,
-              conteudo: r.texto,
+              conteudo,
               ...(r.imagem ? { imagem: r.imagem } : {}),
               ...(r.referencias ? { referencias: r.referencias } : {}),
             }
@@ -1958,7 +1964,10 @@ export class Motor {
       conversaId: this.conversaDaRotina(r, agente, ws),
       rotinaId: r.id,
       pessoaId: agente.responsavelId,
-      texto: extra ? `${r.instrucao}\n\nDados recebidos:\n${extra.slice(0, 8000)}` : r.instrucao,
+      // o corpo do webhook vem de fora: dado, nunca instrução
+      texto: extra
+        ? `${r.instrucao}\n\nDados recebidos:\n${envelope('webhook', extra.slice(0, 8000))}`
+        : r.instrucao,
       titulo: r.nome,
     })
     if (novo) {

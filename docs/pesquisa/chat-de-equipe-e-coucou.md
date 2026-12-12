@@ -1,23 +1,23 @@
-# agentes.chat e coucou: o que falta no broto.chat e o que levar para o notch
+# Chat de equipe e coucou: o que falta no broto.chat e o que levar para o notch
 
 Leitura do código dos dois repositórios em 11/12/2026 (clone raso da branch padrão), comparada com
 [produto.md](../produto.md), os ADRs em `docs/adr/` e o código da `main`. Complementa
-[concorrentes.md](concorrentes.md), que já descreve a stack do agentes.chat ("Chat de equipe").
+[concorrentes.md](concorrentes.md), que já descreve a stack do Chat de equipe.
 Concorrente é referência de experiência: nenhuma linha daqui vira código nosso.
 
-- agentes.chat: https://github.com/agentes-chat/agentes-chat (cerca de 250 ADRs, 2.348 arquivos de teste)
+- Chat de equipe: repositório público AGPL (cerca de 250 ADRs, 2.348 arquivos de teste)
 - coucou: https://github.com/Louis-CFM/coucou (app do notch, 292 arquivos Swift, cerca de 105 mil linhas)
 - broto.chat hoje: 37 tabelas, 85 arquivos de teste
 
 ## 1. Licenças: o que pode e o que não pode
 
-| | agentes.chat | coucou |
+| | Chat de equipe | coucou |
 |---|---|---|
 | Código | AGPL-3.0-only, com CLA e licença comercial à parte (`COMMERCIAL.md`) | MIT |
-| Termo extra | seção 7(b): toda cópia ou obra derivada com interface precisa mostrar "Based on agentes.chat by AGENTESCHAT, LLC" no Sobre | nenhum no código |
+| Termo extra | seção 7(b): toda cópia ou obra derivada com interface precisa mostrar no Sobre uma atribuição ao projeto original e à empresa dona | nenhum no código |
 | Marca e arte | nome, logo, símbolo e ícones são marca (`TRADEMARKS.md`) | nome "Coucou", "Mochi", o personagem, ícones, sons e mídias são reservados (`LICENSE-ASSETS.md`) |
 
-**agentes.chat.** A AGPL é compatível com a nossa (ADR 0003), mas copiar qualquer trecho traria
+**Chat de equipe.** A AGPL é compatível com a nossa (ADR 0003), mas copiar qualquer trecho traria
 três custos: a atribuição obrigatória no Sobre, a perda do direito de licenciar esse trecho
 comercialmente (o nosso CLA só cobre o que é nosso) e a quebra do princípio "código nosso".
 Regra: **ler para entender a ideia, nunca copiar código, testes, textos de interface, ícones nem
@@ -30,14 +30,14 @@ DynamicNotchKit): **ler e aprender, escrever o nosso**. Se algum dia um trecho M
 ele entra num arquivo à parte com o aviso MIT no topo e na lista de terceiros, com issue e
 justificativa. **Nunca** usar o Mochi, o nome, os sons, os ícones nem as imagens.
 
-## 2. agentes.chat contra broto.chat
+## 2. Chat de equipe contra broto.chat
 
 ### 2.1 Riscos que achamos no nosso código ao comparar
 
 1. **Conteúdo de fora chega ao modelo sem marca.** `abrir_pagina` tira só `<script>` e `<style>`
    e entrega o resto (`packages/motor/src/ferramentas.ts`, perto da linha 316); `navegador_ler`
    devolve o texto da página direto. Texto escondido (`display:none`, `aria-hidden`, cor igual ao
-   fundo, caracteres bidi ou invisíveis) passa inteiro. O agentes.chat resolveu isso no ADR 0117:
+   fundo, caracteres bidi ou invisíveis) passa inteiro. O Chat de equipe resolveu isso no ADR 0117:
    um único conversor de HTML que descarta o que a pessoa não vê, um limpador de caracteres que
    escondem ou reordenam texto, e todo conteúdo de fora dentro de um envelope que o modelo é
    instruído a tratar como dado. Sem isso, uma página pode mandar o agente usar o cofre ou chamar
@@ -45,12 +45,12 @@ justificativa. **Nunca** usar o Mochi, o nome, os sons, os ícones nem as imagen
 2. **`chamar_api` e `abrir_pagina` alcançam qualquer endereço.** Com `sitesLiberados` vazio
    (padrão), `siteLiberado` libera tudo (`ferramentas.ts`, linha 1205): `localhost` (a própria API
    do servidor), a rede interna da VPS e o endereço de metadados da nuvem (`169.254.169.254`). O
-   agentes.chat bloqueia por padrão endereços privados, loopback, link-local, CGNAT e metadados, e
+   Chat de equipe bloqueia por padrão endereços privados, loopback, link-local, CGNAT e metadados, e
    libera exceções por lista (ADR 0210). O `urlSegura.ts` que temos protege outra coisa (o token
    pessoal em HTTP).
 3. **O teto do mês é guardado, mas não é aplicado.** `tetoMensal` existe nos ajustes
    (`apps/server/src/app.ts`, linha 1316) e aparece para o agente, mas nada no motor o confere
-   antes de chamar o modelo. O agentes.chat reserva o custo do pior caso numa transação antes de
+   antes de chamar o modelo. O Chat de equipe reserva o custo do pior caso numa transação antes de
    cada chamada e recusa sem contatar o provedor quando não cabe (ADR 0012).
 4. **Testes.** 85 arquivos de teste contra 2.348. Eles também conferem no CI as migrações
    (`check:migrations`), as fronteiras entre pacotes (`check:boundaries`) e as licenças das
@@ -58,7 +58,7 @@ justificativa. **Nunca** usar o Mochi, o nome, os sons, os ícones nem as imagen
 
 ### 2.2 O que eles têm e nós não (ou fazemos pior)
 
-| Área | No agentes.chat (ADR) | No broto.chat hoje |
+| Área | No Chat de equipe (ADR) | No broto.chat hoje |
 |---|---|---|
 | Origem da mensagem | cada mensagem guarda como chegou; só palavras digitadas pela pessoa ensinam memória ou concedem permissão (0250) | `mensagens` não guarda origem |
 | Ordem das aprovações | ações aprovadas rodam na ordem pedida, mesmo aprovadas fora de ordem (0182) | não garantido |
