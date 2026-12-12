@@ -8,8 +8,6 @@ import type { CSSProperties } from 'react'
 export const CORES_JARDIM = ['ouro', 'bleu', 'vert', 'violet', 'orange', 'rose', 'turquoise', 'ambre']
 export const EXPRESSOES_JARDIM = ['heureux', 'curieux', 'neutre', 'attentif', 'timide', 'fier', 'somnolent']
 export const TOTAL_JARDIM = 22
-/** no celular só os primeiros aparecem (o cartão ocupa quase tudo) */
-export const TOTAL_JARDIM_CELULAR = 10
 
 export interface PlantaJardim {
   cor: string
@@ -74,7 +72,7 @@ export function Jardim() {
         <span
           // biome-ignore lint/suspicious/noArrayIndexKey: a lista é fixa e a ordem é o sorteio
           key={i}
-          className={`jardim-broto${i >= TOTAL_JARDIM_CELULAR ? ' so-largo' : ''}`}
+          className="jardim-broto"
           style={
             {
               left: `${p.esquerda}%`,

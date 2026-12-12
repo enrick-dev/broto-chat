@@ -232,23 +232,6 @@
   }
 }
 
-/* celular: poucos Brotos, menores; o cartão vai de borda a borda */
-@media (max-width: 63.99rem) {
-  .jardim-broto.so-largo {
-    display: none;
-  }
-  .jardim-broto {
-    scale: 0.8;
-  }
-  .entrada-cena {
-    padding: 56px 12px 24px;
-  }
-  .entrada-cartao {
-    border-radius: 16px;
-    padding: 20px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .jardim-broto,
   .entrada-cartao {

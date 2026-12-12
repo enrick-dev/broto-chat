@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CartaoEntrada, MEDIDAS_ENTRADA, TrioEntrada } from './CartaoEntrada'
-import { Jardim, sorteiaJardim, TOTAL_JARDIM, TOTAL_JARDIM_CELULAR } from './Jardim'
+import { Jardim, sorteiaJardim, TOTAL_JARDIM } from './Jardim'
 
 const lê = (caminho: string) => readFileSync(new URL(caminho, import.meta.url), 'utf8')
 const inicioCss = lê('../../../desktop/recursos/inicio/inicio.css')
@@ -47,11 +47,10 @@ describe('jardim das telas de entrada', () => {
     }
   })
 
-  test('são 22 Brotos escondidos dos leitores de tela; só 10 no celular', () => {
+  test('são 22 Brotos escondidos dos leitores de tela', () => {
     const h = renderToStaticMarkup(<Jardim />)
     expect(h).toContain('aria-hidden="true"')
     expect(h.match(/<broto-pet/g)?.length).toBe(TOTAL_JARDIM)
-    expect(h.match(/so-largo/g)?.length).toBe(TOTAL_JARDIM - TOTAL_JARDIM_CELULAR)
   })
 })
 
