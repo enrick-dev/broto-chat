@@ -304,7 +304,7 @@ button.chip-agente:hover {
 /* realce de soltar (arrastar e soltar em todas as visões) */
 
 /* ---- página */
-.pagina-equipe {
+.pagina.pagina-equipe {
   padding-top: 26px;
 }
 .pagina-equipe > * {
@@ -1866,7 +1866,7 @@ span.mapa-canal {
 
 /* ---- celular e telas estreitas: tabelas viram cartões, colunas rolam */
 @media (max-width: 63.99rem) {
-  .pagina-equipe {
+  .pagina.pagina-equipe {
     padding: 18px 14px 90px;
   }
   .tabela-equipe .te-so-largo {
