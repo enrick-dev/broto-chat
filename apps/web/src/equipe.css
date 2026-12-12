@@ -189,7 +189,7 @@
   min-height: 0;
   padding: 0;
   flex: none;
-  border: 1.5px solid color-mix(in srgb, var(--texto) 35%, transparent);
+  border: 1.5px solid var(--linha-campo);
   border-radius: 5px;
   background: transparent;
   cursor: pointer;
@@ -224,9 +224,22 @@
   border-left: 0;
   transform: none;
 }
+/* caixa e rádio desabilitados mantêm a borda de campo (pequenos demais para a linha leve);
+ * a opacidade de 0,55 vale para o controle e o rótulo juntos, como nos campos */
 .caixinha:disabled {
-  opacity: 0.4;
+  opacity: 0.55;
   cursor: default;
+}
+.caixinha:disabled:not(:checked) {
+  border-color: var(--linha-campo);
+}
+label:has(> .caixinha:disabled):not(.desativada),
+.opcao-radio:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+label:has(> .caixinha:disabled) > .caixinha:disabled {
+  opacity: 1;
 }
 
 /* chips */
@@ -796,7 +809,7 @@ label.linha-marcavel:hover {
   margin-top: 2px;
   flex: none;
   border-radius: 999px;
-  border: 1.5px solid color-mix(in srgb, var(--texto) 35%, transparent);
+  border: 1.5px solid var(--linha-campo);
   background: transparent;
   display: inline-grid;
   place-content: center;
@@ -813,6 +826,13 @@ label.linha-marcavel:hover {
 }
 .opcao-radio input:checked {
   border-color: var(--ao-vivo);
+}
+.opcao-radio input:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.opcao-radio input:disabled:not(:checked) {
+  border-color: var(--linha-campo);
 }
 .opcao-radio input:checked::after {
   transform: scale(1);

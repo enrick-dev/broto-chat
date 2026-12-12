@@ -1,7 +1,8 @@
 /**
  * Tokens do broto.chat (system design, seção Cores). Grafite neutro faz quase tudo: a moldura
  * mais escura em volta, o cartão do conteúdo e as bolhas por cima. O azul (acento) é o que você
- * escreve e escolhe; o ouro é do Broto e do que precisa de você.
+ * escreve e escolhe; o ouro é do Broto e do que precisa de você. A linha é dos divisores; a
+ * linhaCampo é a borda de campo, seleção e caixa de marcar, e passa 3:1 em todos os fundos.
  */
 export const escuro = {
   moldura: '#0e0e0e',
@@ -10,6 +11,7 @@ export const escuro = {
   elevada: '#2a2a2a',
   bolha: '#262626',
   linha: '#2d2d2d',
+  linhaCampo: '#737373',
   texto: '#f5f5f5',
   textoSuave: '#a8a8a8',
   textoFraco: '#919191',
@@ -33,6 +35,7 @@ export const claro = {
   elevada: '#ececec',
   bolha: '#f1f1f1',
   linha: '#e3e3e3',
+  linhaCampo: '#858585',
   texto: '#141414',
   textoSuave: '#575757',
   textoFraco: '#6b6b6b',
