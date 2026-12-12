@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { criarDigitacao, reacaoDoEnvio, temElogio, temRiso } from './reacoesChat'
+import {
+  ABRE_OLHOS_MS,
+  criarDigitacao,
+  enviaComGesto,
+  reacaoDoEnvio,
+  temElogio,
+  temRiso,
+} from './reacoesChat'
 
 function relogio() {
   let agora = 0
@@ -66,5 +73,47 @@ describe('riso e elogio', () => {
     expect(reacaoDoEnvio('valeu', 'fier')).toBe('orgulhoso')
     expect(reacaoDoEnvio('a'.repeat(401))).toBe('ouve-atento')
     expect(reacaoDoEnvio('oi')).toBe('le-mensagem')
+  })
+})
+
+describe('acordar e enviar (#579)', () => {
+  test('dormindo: o acompanhar espera os olhos abrirem', () => {
+    const r = relogio()
+    const vistas: string[] = []
+    const d = criarDigitacao({ reage: (x) => vistas.push(x), acorda: () => true, set: r.set, clear: r.clear })
+    d.tecla()
+    expect(vistas).toEqual([])
+    r.avanca(ABRE_OLHOS_MS)
+    expect(vistas).toEqual(['acompanha-digitacao'])
+  })
+  test('para (campo desmontado) cancela o acompanhar que esperava os olhos abrirem', () => {
+    const r = relogio()
+    const vistas: string[] = []
+    const d = criarDigitacao({ reage: (x) => vistas.push(x), acorda: () => true, set: r.set, clear: r.clear })
+    d.tecla()
+    d.para()
+    r.avanca(10000)
+    expect(vistas).toEqual([])
+  })
+  test('envio que dá certo: só o gesto do envio', async () => {
+    const vistas: string[] = []
+    await enviaComGesto(
+      'valeu',
+      async () => {},
+      (x) => vistas.push(x),
+    )
+    expect(vistas).toEqual(['timido'])
+  })
+  test('envio que falha: o Broto faz ops e o erro segue', async () => {
+    const vistas: string[] = []
+    const falha = enviaComGesto(
+      'kkk',
+      async () => {
+        throw new Error('sem rede')
+      },
+      (x) => vistas.push(x),
+    )
+    await expect(falha).rejects.toThrow('sem rede')
+    expect(vistas).toEqual(['ri', 'ops'])
   })
 })
