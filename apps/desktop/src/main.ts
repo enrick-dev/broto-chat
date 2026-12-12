@@ -157,9 +157,7 @@ function abreJanela(daInicio?: BrowserWindow | null) {
     if (daInicio && !daInicio.isDestroyed()) daInicio.destroy()
     return
   }
-  const herdada =
-    daInicio && !daInicio.isDestroyed() ? { ...daInicio.getBounds() } : null
-  const larga = herdada ? { ...herdada, x: herdada.x, y: herdada.y } : { width: 1320, height: 860 }
+  const larga = daInicio && !daInicio.isDestroyed() ? daInicio.getBounds() : { width: 1320, height: 860 }
   janela = new BrowserWindow({
     ...larga,
     minWidth: 760,
