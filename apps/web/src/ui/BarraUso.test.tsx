@@ -31,6 +31,14 @@ describe('BarraUso', () => {
     expect(h).toContain('aria-valuenow="100"')
   })
 
+  test('teto 0 é barra cheia e mantém o "de 0"', () => {
+    const h = renderToString(<BarraUso rotulo="Gasto do mês" usado={0} teto={0} />)
+    expect(h).toContain('0 de 0')
+    expect(h).toContain('Parado no teto')
+    expect(h).toContain('aria-valuenow="100"')
+    expect(h).toContain('width:100%')
+  })
+
   test('sem teto não desenha trilho', () => {
     const h = renderToString(<BarraUso rotulo="Gasto do mês" usado={3} teto={null} />)
     expect(h).not.toContain('progressbar')

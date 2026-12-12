@@ -2100,6 +2100,10 @@ kbd {
 .nivel-no-teto .barra-uso-preenche {
   background: var(--risco);
 }
+.nivel-erro .barra-uso-texto {
+  white-space: normal;
+  overflow: visible;
+}
 .barra-uso-tentar {
   padding: 0;
   border: 0;

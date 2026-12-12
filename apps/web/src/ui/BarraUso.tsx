@@ -68,9 +68,10 @@ export function BarraUso({
   }
   const limite = teto ?? null
   const nivel = nivelDoUso(usado, limite, avisarEm)
-  const fracao = limite ? Math.min(1, usado / limite) : 0
+  // Teto 0 é parado no teto: barra cheia, não 2% de vermelho.
+  const fracao = limite === null ? 0 : limite <= 0 ? 1 : Math.min(1, usado / limite)
   const pct = Math.round(fracao * 100)
-  const valores = limite ? `${formata(usado)} de ${formata(limite)}` : formata(usado)
+  const valores = limite === null ? formata(usado) : `${formata(usado)} de ${formata(limite)}`
   const aviso = AVISO[nivel]
   return (
     <div className={`barra-uso-caixa nivel-${nivel}`}>
