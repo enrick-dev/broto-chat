@@ -109,6 +109,7 @@ import {
   novoTokenPessoal,
   pessoaDoPedido,
 } from './auth'
+import { avisoVisivel, MUDA_VISAO, type VisaoDoAviso } from './avisoVisivel'
 import type { Cifra } from './cifra'
 import { criaEnviador } from './email'
 import { recusaEnderecoLocal } from './enderecoLocal'
@@ -4922,11 +4923,43 @@ export function criaApp(d: Dependencias) {
 
   w.get('/eventos', (c) => {
     const ws = c.get('workspace')
+    const eu = c.get('pessoa').id
+    // a mesma regra das rotas (#593): a visão é refeita quando algo que a muda passa, ou a cada 30 s
+    let vista: { v: VisaoDoAviso; em: number } | null = null
+    const visaoAgora = () => {
+      if (!vista || Date.now() - vista.em > 30_000) {
+        const v = visao(c)
+        vista = {
+          em: Date.now(),
+          v: {
+            pessoaId: eu,
+            tudo: v.escopo === 'tudo',
+            ve: v.ve,
+            setores: new Set(v.setores.map((x) => x.id)),
+            auditoria: permissoes(c).has('auditoria.ver'),
+          },
+        }
+      }
+      return vista.v
+    }
+    const participa = (id: Id) => {
+      const conv = db.conversa(id)
+      if (!conv || conv.workspaceId !== ws.id) return null
+      return db.participantes(id).some((x) => x.tipo === 'pessoa' && x.id === eu)
+    }
     return streamSSE(c, async (s) => {
       const fila: Aviso[] = []
       let acorda: (() => void) | null = null
       const para = central.ouve(ws.id, (a) => {
-        fila.push(a)
+        if (MUDA_VISAO.has(a.tipo)) vista = null
+        let filtrado: Aviso | null = null
+        try {
+          filtrado = avisoVisivel(a, visaoAgora(), participa)
+        } catch {
+          // na dúvida, não entrega
+        }
+        if (!filtrado) return
+        fila.push(filtrado)
         acorda?.()
       })
       s.onAbort(() => {
