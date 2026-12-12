@@ -52,6 +52,7 @@ import {
   deSkillMd,
   descreveErro,
   destinoDoPedido,
+  type Entrega,
   type Evento,
   EXPRESSOES_BROTO,
   type Execucao,
@@ -116,7 +117,14 @@ import {
   passoTotp,
   pessoaDoPedido,
 } from './auth'
-import { aprovacaoPara, avisoVisivel, execucaoPara, MUDA_VISAO, type VisaoDoAviso } from './avisoVisivel'
+import {
+  aprovacaoPara,
+  avisoVisivel,
+  entregaVisivel,
+  execucaoPara,
+  MUDA_VISAO,
+  type VisaoDoAviso,
+} from './avisoVisivel'
 import type { Cifra } from './cifra'
 import { criaEnviador } from './email'
 import { recusaEnderecoLocal } from './enderecoLocal'
@@ -549,6 +557,13 @@ export function criaApp(d: Dependencias) {
       assunto = `${ag?.nome ?? 'Um agente'} não conseguiu: ${a.execucao.titulo}`
       texto = `${a.execucao.erro ?? 'Algo deu errado.'}\n\n${cfg.PUBLIC_URL}/w/${wsId}`
     } else if (a.tipo === 'entrega') {
+      // arquivo que saiu de uma conversa: só para quem está nela (#675)
+      const conversaId = a.entrega.execucaoId ? (db.execucao(a.entrega.execucaoId)?.conversaId ?? null) : null
+      if (conversaId)
+        para = db
+          .participantes(conversaId)
+          .filter((x) => x.tipo === 'pessoa')
+          .map((x) => x.id)
       tipo = 'entregas'
       assunto = `Pronto: ${a.entrega.titulo}`
       texto = `${a.entrega.formato.toUpperCase()} pronto na Biblioteca:\n${cfg.PUBLIC_URL}/w/${wsId}/biblioteca`
@@ -1238,11 +1253,20 @@ export function criaApp(d: Dependencias) {
       participa,
       decide,
       execucao: (e: Execucao) => execucaoPara(e, participa),
+      /** Pode parar ou ver o trabalho inteiro? De conversa alheia, só quem decide os pedidos (#662, #675). */
+      trabalho: (e: Execucao) => !e.conversaId || participa(e.conversaId) === true || decide(e.agenteId),
       aprovacao: (ap: Aprovacao) => aprovacaoPara(ap, participa, decide),
     }
   }
   const leitor = (c: Context<{ Variables: Vars }>) =>
     leitorDe(c.get('workspace'), c.get('pessoa').id, permissoes(c))
+  const conversaDaExecucao = (id: Id) => db.execucao(id)?.conversaId ?? null
+  /** Entregas que esta pessoa vê: agente no escopo e, se vieram de uma conversa, a conversa dela (#675). */
+  const entregasPara = (c: Context<{ Variables: Vars }>) => {
+    const v = visao(c)
+    const l = leitor(c)
+    return (e: Entrega) => entregaVisivel(e, { ve: v.ve, decide: l.decide }, l.participa, conversaDaExecucao)
+  }
 
   /** Os pedidos de ok que esta pessoa decide (responsável, setor ou permissão). */
   const pedidosDe = (ws: Workspace, pessoaId: Id) => {
@@ -1832,7 +1856,7 @@ export function criaApp(d: Dependencias) {
         db.execucoes(ws.id, { estados: ['rodando', 'na_fila', 'esperando'] }),
         (e) => e.agenteId,
       ).map(l.execucao),
-      entregas: doEscopo(c, db.entregas(ws.id, 6), (e) => e.agenteId),
+      entregas: db.entregas(ws.id, 100).filter(entregasPara(c)).slice(0, 6),
       rotinas: db
         .rotinas(ws.id)
         .filter(
@@ -2701,9 +2725,7 @@ export function criaApp(d: Dependencias) {
     const e = doWs(db.execucao(c.req.param('id')), c.get('workspace'))
     if (!visao(c).ve(e.agenteId)) throw new ErroPedido(404, 'Não encontrado.')
     // o detalhe é o trabalho inteiro: de conversa alheia, só quem decide os pedidos do agente (#662)
-    const l = leitor(c)
-    if (e.conversaId && l.participa(e.conversaId) !== true && !l.decide(e.agenteId))
-      throw new ErroPedido(404, 'Não encontrado.')
+    if (!leitor(c).trabalho(e)) throw new ErroPedido(404, 'Não encontrado.')
     return c.json({
       execucao: e,
       eventos: db.eventosDaExecucao(e.id),
@@ -2715,6 +2737,8 @@ export function criaApp(d: Dependencias) {
 
   w.post('/execucoes/:id/parar', (c) => {
     const e = doWs(db.execucao(c.req.param('id')), c.get('workspace'))
+    // a mesma regra do detalhe (#675): fora do escopo ou de conversa alheia, como se não existisse
+    if (!visao(c).ve(e.agenteId) || !leitor(c).trabalho(e)) throw new ErroPedido(404, 'Não encontrado.')
     return c.json(motor.para(e.id))
   })
 
@@ -4325,11 +4349,18 @@ export function criaApp(d: Dependencias) {
 
   // ---- entregas
 
-  w.get('/entregas', (c) => c.json(doEscopo(c, db.entregas(c.get('workspace').id, 100), (e) => e.agenteId)))
+  w.get('/entregas', (c) => c.json(db.entregas(c.get('workspace').id, 100).filter(entregasPara(c))))
+
+  /** A entrega do pedido, ou 404 para quem não a vê (#675). */
+  const entregaDoPedido = (c: Context<{ Variables: Vars }>) => {
+    const e = doWs(db.entrega(c.req.param('id') ?? ''), c.get('workspace'))
+    if (!entregasPara(c)(e)) throw new ErroPedido(404, 'Não encontrado.')
+    return e
+  }
 
   w.post('/entregas/:id/fixar', async (c) => {
     const ws = c.get('workspace')
-    const e = doWs(db.entrega(c.req.param('id')), ws)
+    const e = entregaDoPedido(c)
     const b = await corpo(c, z.object({ fixada: z.boolean() }))
     const nova = db.fixaEntrega(e.id, b.fixada)
     if (nova) avisa(ws.id, { tipo: 'entrega', entrega: nova })
@@ -4337,7 +4368,7 @@ export function criaApp(d: Dependencias) {
   })
 
   w.get('/entregas/:id/arquivo', async (c) => {
-    const e = doWs(db.entrega(c.req.param('id')), c.get('workspace'))
+    const e = entregaDoPedido(c)
     const alvo = dentro(pastaDoAgente(cfg.DATA_DIR, e.agenteId), e.caminho)
     const conteudo = await readFile(alvo).catch(() => null)
     if (!conteudo) throw new ErroPedido(404, 'O arquivo não está mais no computador do agente.')
@@ -5256,7 +5287,7 @@ export function criaApp(d: Dependencias) {
         if (MUDA_VISAO.has(a.tipo)) vista = null
         let filtrado: Aviso | null = null
         try {
-          filtrado = avisoVisivel(a, visaoAgora(), participa)
+          filtrado = avisoVisivel(a, visaoAgora(), participa, conversaDaExecucao)
         } catch {
           // na dúvida, não entrega
         }
